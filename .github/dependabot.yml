@@ -8,6 +8,9 @@ updates:
       time: "06:00"
       timezone: "America/Sao_Paulo"
     open-pull-requests-limit: 5
+    cooldown:
+      default-days: 3
+      semver-major-days: 14
     labels:
       - "dependencies"
     groups:
@@ -18,6 +21,10 @@ updates:
         update-types:
           - "minor"
           - "patch"
+      security-updates:
+        applies-to: security-updates
+        patterns:
+          - "*"
   - package-ecosystem: "npm"
     directory: "/frontend"
     schedule:
@@ -26,6 +33,9 @@ updates:
       time: "06:00"
       timezone: "America/Sao_Paulo"
     open-pull-requests-limit: 5
+    cooldown:
+      default-days: 3
+      semver-major-days: 14
     labels:
       - "dependencies"
     groups:
@@ -45,6 +55,10 @@ updates:
         update-types:
           - "minor"
           - "patch"
+      security-updates:
+        applies-to: security-updates
+        patterns:
+          - "*"
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
@@ -53,6 +67,9 @@ updates:
       time: "06:00"
       timezone: "America/Sao_Paulo"
     open-pull-requests-limit: 5
+    cooldown:
+      default-days: 3
+      semver-major-days: 14
     labels:
       - "dependencies"
     groups:
@@ -63,6 +80,10 @@ updates:
         update-types:
           - "minor"
           - "patch"
+      security-updates:
+        applies-to: security-updates
+        patterns:
+          - "*"
   - package-ecosystem: "docker"
     directory: "/"
     schedule:
@@ -71,6 +92,9 @@ updates:
       time: "06:00"
       timezone: "America/Sao_Paulo"
     open-pull-requests-limit: 5
+    cooldown:
+      default-days: 3
+      semver-major-days: 14
     labels:
       - "dependencies"
     groups:
@@ -81,6 +105,10 @@ updates:
         update-types:
           - "minor"
           - "patch"
+      security-updates:
+        applies-to: security-updates
+        patterns:
+          - "*"
   - package-ecosystem: "docker-compose"
     directories:
       - "/"
@@ -91,6 +119,9 @@ updates:
       time: "06:00"
       timezone: "America/Sao_Paulo"
     open-pull-requests-limit: 5
+    cooldown:
+      default-days: 3
+      semver-major-days: 14
     labels:
       - "dependencies"
     groups:
@@ -101,3 +132,7 @@ updates:
         update-types:
           - "minor"
           - "patch"
+      security-updates:
+        applies-to: security-updates
+        patterns:
+          - "*"
