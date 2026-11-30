@@ -50,7 +50,9 @@ class ImportService(
 
     // Re-importing the identical file is a no-op: the hash is the file's identity, so the existing
     // import (whatever its status) is returned untouched rather than staged again, and `created`
-    // tells the caller whether this request made it. The destination is recorded with the file so a
+    // tells the caller whether this request made it. The one exception is a pending import that
+    // staged no rows: that is a file a parser claimed but could not read, not the file's identity, so
+    // the same bytes are read again and replace it. The destination is recorded with the file so a
     // parked session can resume and an apply can land on the object the record names. A destination
     // whose own pipeline has not landed yet is refused before anything is written.
     suspend fun stage(
@@ -61,15 +63,35 @@ class ImportService(
         destination: ImportDestination,
         original: ByteArray? = null,
     ): StagingResult {
-        repository.fetchByHash(fileHash)?.let { return StagingResult(it, created = false) }
+        val existing = repository.fetchByHash(fileHash)
+        if (existing != null && !replacesEmptyStaging(existing, rows)) {
+            return StagingResult(existing, created = false)
+        }
         requireSupported(destination)
-        return StagingResult(
-            repository.save(
-                ImportCreation(source, fileName, fileHash, resolveDescriptions(rows), destination, original),
-            ),
-            created = true,
+        val creation = ImportCreation(
+            source,
+            fileName,
+            fileHash,
+            resolveDescriptions(rows),
+            destination,
+            original,
         )
+        val saved = if (existing == null) {
+            repository.save(creation)
+        } else {
+            // Delete and re-save together so the unique hash index never sees both rows.
+            transaction.execute {
+                repository.deleteStaging(existing.id)
+                repository.save(creation)
+            }
+        }
+        return StagingResult(saved, created = true)
     }
+
+    // A pending import with no rows is a parser's empty read; a pending or applied import that
+    // already carries rows keeps the idempotent no-op.
+    private suspend fun replacesEmptyStaging(existing: Import, rows: List<ImportRowPayload>): Boolean =
+        rows.isNotEmpty() && existing.status.isPending && repository.fetchRows(existing.id).isEmpty()
 
     // A broker note prints an asset description rather than a ticker. The parser keeps the raw
     // description, and this boundary resolves it once through the Broker Asset Alias — against the
