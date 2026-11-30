@@ -14,6 +14,10 @@ interface IImportRepository {
 
     suspend fun save(creation: ImportCreation): Import
 
+    // Removes a pending import that staged no rows, so a fixed parser can read the same bytes again
+    // instead of the hash no-op returning the empty staging forever. Children go first.
+    suspend fun deleteStaging(importId: Int)
+
     suspend fun fetchAll(status: ImportStatus? = null, source: ImportSource? = null): List<Import>
 
     suspend fun fetchById(id: Int): Import?

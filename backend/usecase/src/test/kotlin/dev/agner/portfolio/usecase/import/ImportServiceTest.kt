@@ -72,6 +72,39 @@ class ImportServiceTest : StringSpec({
         coVerify(exactly = 0) { repository.save(any()) }
     }
 
+    "stage should keep the no-op for a pending import that already has rows" {
+        coEvery { repository.fetchByHash(HASH) } returns stagedImport
+        coEvery { repository.fetchRows(stagedImport.id) } returns listOf(row)
+
+        service.stage(ImportSource.B3_TRADES, "neg.xlsx", HASH, listOf(payload), destination) shouldBe
+            StagingResult(stagedImport, created = false)
+
+        coVerify(exactly = 0) { repository.deleteStaging(any()) }
+        coVerify(exactly = 0) { repository.save(any()) }
+    }
+
+    "stage should replace a pending import that staged no rows so a fixed parser can read the same bytes" {
+        coEvery { repository.fetchByHash(HASH) } returns stagedImport
+        coEvery { repository.fetchRows(stagedImport.id) } returns emptyList()
+        coEvery { repository.save(any()) } returns stagedImport
+
+        service.stage(ImportSource.RICO_NOTES, "nota.pdf", HASH, listOf(payload), destination) shouldBe
+            StagingResult(stagedImport, created = true)
+
+        coVerify(exactly = 1) { repository.deleteStaging(stagedImport.id) }
+        coVerify(exactly = 1) { repository.save(any()) }
+        transaction.count shouldBe 1
+    }
+
+    "stage should leave a failed staging alone rather than replace it" {
+        coEvery { repository.fetchByHash(HASH) } returns failedImport
+
+        service.stage(ImportSource.B3_TRADES, "neg.xlsx", HASH, listOf(payload), destination) shouldBe
+            StagingResult(failedImport, created = false)
+
+        coVerify(exactly = 0) { repository.deleteStaging(any()) }
+    }
+
     "stage should persist a new staged import with its destination, original and rows" {
         coEvery { repository.fetchByHash(HASH) } returns null
         val captured = slot<ImportCreation>()

@@ -33,7 +33,9 @@ class RicoNotaParser : IImportParser {
     private fun isRicoPage(page: String): Boolean =
         page.contains("RICO", ignoreCase = true) && page.contains("Nota de Corretagem", ignoreCase = true)
 
-    private fun parsePage(page: String): List<ImportRowPayload> {
+    // Internal so a unit test can pin the row and header regexes against the exact page text a real
+    // Rico export yields, without a committed PDF of personal data.
+    internal fun parsePage(page: String): List<ImportRowPayload> {
         val noteNumber = NOTE_NUMBER.find(page)?.groupValues?.get(1)
         val noteDate = NOTE_DATE.find(page)
             ?.groupValues
@@ -47,22 +49,24 @@ class RicoNotaParser : IImportParser {
 
     private fun MatchResult.toPayload(noteNumber: String?, noteDate: LocalDate?): ImportRowPayload {
         val type = groupValues[1].uppercase()
-        val venue = venueFrom(groupValues[2])
-        val rawDescription = groupValues[3].trim()
-        val quantity = parsePtBrDecimal(groupValues[4])
-        val unitPrice = parsePtBrDecimal(groupValues[5])
-        val gross = parsePtBrDecimal(groupValues[6])
-        val direction = groupValues[7].uppercase()
+        val separatedDirection = groupValues[2].uppercase()
+        val venue = venueFrom(groupValues[3])
+        val rawDescription = groupValues[4].trim()
+        val quantity = parsePtBrDecimal(groupValues[5])
+        val unitPrice = parsePtBrDecimal(groupValues[6])
+        val gross = parsePtBrDecimal(groupValues[7])
+        val direction = groupValues[8].uppercase()
         val side = if (direction == "D") TradeSide.BUY else TradeSide.SELL
 
-        // Every row-level problem stages the row with an `error`; none blocks the file. The D/C
-        // column is the note's cash direction, so a LISTADOC/LISTADOV that names the other side is a
-        // misread line, not a trade to write.
+        // Every row-level problem stages the row with an `error`; none blocks the file. The C/V
+        // marker is the trade side and D/C is the note's cash direction, so a row that names the
+        // other side is a misread line, not a trade to write.
+        val declaredSide = typeSide(type, separatedDirection)
         val error = when {
             noteDate == null -> "Missing note date"
             rawDescription.isEmpty() -> "Missing asset description"
             quantity.signum() <= 0 -> "Quantity must be positive"
-            typeSide(type) != side -> "$type disagrees with $direction"
+            declaredSide != null && declaredSide != side -> "$type disagrees with $direction"
             else -> grossMismatch(gross, quantity, unitPrice)
         }
 
@@ -85,20 +89,44 @@ class RicoNotaParser : IImportParser {
         return if (venue == "FRACIONÁRIO" || venue == "FRACIONARIO") "FRACIONARIO" else venue
     }
 
-    private fun typeSide(type: String): TradeSide =
-        if (type == "LISTADOC") TradeSide.BUY else TradeSide.SELL
+    // The C/V marker is merged into the venue token by PDFBox ("LISTADCO"/"LISTADVO") or printed as
+    // its own column ("LISTADO C"); the trailing D/C is the cash direction. A line with no marker is
+    // read from D/C alone. `null` means "no marker to disagree", not a side.
+    private fun typeSide(type: String, separatedDirection: String): TradeSide? {
+        val markers = type + separatedDirection
+        return when {
+            'V' in markers -> TradeSide.SELL
+            'C' in markers -> TradeSide.BUY
+            else -> null
+        }
+    }
 
     private companion object {
         const val INSTITUTION = "RICO INVESTIMENTOS"
 
-        val NOTE_NUMBER = Regex("(?i)n[uú]mero da nota\\s*:?\\s*(\\S+)")
-        val NOTE_DATE = Regex("(?i)data (?:do )?preg[aã]o\\s*:?\\s*(\\d{2}/\\d{2}/\\d{4})")
+        // The note number prints as "Número da nota: 500001" in the synthetic layout, or as a
+        // "Nr. Nota / Folha / Data pregão" header whose values sit on the next line
+        // ("253941 1 02/04/2018"); the first digits after the label are the note number.
+        val NOTE_NUMBER = Regex(
+            "(?i)(?:n[uú]mero\\s+da\\s+nota|nr\\.?\\s*nota)[\\s\\S]{0,40}?(\\d+)",
+        )
 
-        // Q | Tipo | Mercado | Especificação do título | Quantidade | Preço | Valor | D/C. The
-        // description is lazy so a description that itself ends in a number (a rights row prints
+        // The trade date follows "Data pregão" on the same line ("Data pregao: 05/03/2018") or on
+        // the header's value line, after the note number and folio ("253941 1 02/04/2018").
+        val NOTE_DATE = Regex(
+            "(?i)data\\s+(?:do\\s+)?preg[aã]o[\\s\\S]{0,40}?(\\d{2}/\\d{2}/\\d{4})",
+        )
+
+        // Q | Negociação | C/V | Tipo mercado | Prazo | Especificação do título | Obs. | Quantidade
+        // | Preço | Valor | D/C. A resource-generated synthetic row reads "1 LISTADOC VISTA ...",
+        // while a real Rico note prints "B3 RV LISTADO" with the C/V column beside it, which PDFBox
+        // merges into "LISTADCO"/"LISTADVO" (observed) or keeps as a separate "C"/"V" token. The
+        // prazo ("01/00") and obs markers ("CI", "ER", "#") are optional noise before the quantity.
+        // The description is lazy so a description that ends in a number (a rights row prints
         // "DM 88,27") still leaves the three numeric columns and the direction at the line's tail.
         val TRADE_ROW = Regex(
-            "^\\s*\\d+\\s+(LISTADOC|LISTADOV)\\s+([A-Za-zÀ-ÿ]+)\\s+(.+?)\\s+" +
+            "^\\s*(?:B3\\s+RV\\s+)?(?:\\d+\\s+)?(LISTAD[CV]?O[CV]?)(?:\\s+([CV])\\s+)?\\s+" +
+                "([A-Za-zÀ-ÿ]+)(?:\\s+\\d{2}/\\d{2})?\\s+(.+?)\\s+" +
                 "(\\d+(?:[.,]\\d+)?)\\s+([\\d.,]+)\\s+([\\d.,]+)\\s+([DC])\\s*$",
             RegexOption.IGNORE_CASE,
         )
