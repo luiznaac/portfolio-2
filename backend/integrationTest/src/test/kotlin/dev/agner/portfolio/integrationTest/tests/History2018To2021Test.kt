@@ -40,7 +40,8 @@ import java.time.Instant
 
 // The 2018–2021 end-to-end scenario over the real stack: the owner's synthetic Rico notes enter as
 // one import, the two descriptions no alias covers are confirmed in the review, a B3 Movimentação
-// split lands, and the one-off brapi sync fills the rename, the other split and the cash income.
+// split lands, and the one-off brapi sync fills the rename, the other split and the cash income —
+// including the pre-2019-11 dividend the B3 exports cannot reach.
 // Positions, tax and performance are then asserted over the whole window — and a second run proves
 // the sync is a no-op while the B3 event keeps the natural key brapi restates.
 @IntegrationTest
@@ -57,8 +58,8 @@ class History2018To2021Test : StringSpec({
 
         report.get("applied").asInt() shouldBe 2
         report.get("parked").asInt() shouldBe 0
-        report.get("income").asInt() shouldBe 2
-        report.get("fetched").asInt() shouldBe 5
+        report.get("income").asInt() shouldBe 3
+        report.get("fetched").asInt() shouldBe 6
         report.get("ticker_count").asInt() shouldBe 6
         report.get("window_from").asText() shouldBe "2018-03-05"
 
@@ -99,11 +100,17 @@ class History2018To2021Test : StringSpec({
         ledger.get("rows").get(0).get("ticker").asText() shouldBe "INBR32"
         ledger.get("rows").get(0).get("date").asText() shouldBe "2018-03-05"
 
-        val income = income().associateBy { it.get("ticker").asText() }
-        income.keys shouldBe setOf("PETR4", "MXRF11")
-        income.getValue("PETR4").get("gross_amount").decimalValue().compareTo(BigDecimal("100")) shouldBe 0
-        income.getValue("MXRF11").get("gross_amount").decimalValue().compareTo(BigDecimal("10")) shouldBe 0
-        income.values.map { it.get("provenance").asText() }.toSet() shouldBe setOf("BRAPI")
+        // PETR4 carries two payments: the pre-2019-11 dividend (100 units × 0.25) the B3 exports
+        // cannot reach and the 2021 payment (200 units × 0.50) that nets out of the June return.
+        val income = income()
+        val grossByTicker = income.groupBy { it.get("ticker").asText() }
+            .mapValues { (_, rows) ->
+                rows.fold(BigDecimal.ZERO) { total, row -> total + row.get("gross_amount").decimalValue() }
+            }
+        grossByTicker.keys shouldBe setOf("PETR4", "MXRF11")
+        grossByTicker.getValue("PETR4").compareTo(BigDecimal("125")) shouldBe 0
+        grossByTicker.getValue("MXRF11").compareTo(BigDecimal("10")) shouldBe 0
+        income.map { it.get("provenance").asText() }.toSet() shouldBe setOf("BRAPI")
     }
 
     "the rights sale carries the 15% DARF 6015 row and the split the right quantity and basis" {
