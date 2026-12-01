@@ -111,11 +111,14 @@ class BrapiCorporateActionGatewayTest : StringSpec({
         stock.items.stockDividends.map { it.exDate } shouldBe
             listOf(LocalDate.parse("2020-01-10"), LocalDate.parse("2020-02-10"))
         stock.items.stockDividends.map { it.factor?.stripTrailingZeros()?.toPlainString() } shouldBe listOf("2", "3")
-        stock.items.cashDividends.single().let { dividend ->
-            dividend.label shouldBe "DIVIDENDO"
-            dividend.paymentDate shouldBe LocalDate.parse("2021-06-10")
-            dividend.rawRate?.compareTo(BigDecimal("0.5")) shouldBe 0
-        }
+        // The 2018 dividend is the event B3's exports cannot reach (pre-2019-11-12); the 2021 one is
+        // the in-window payment. Both arrive on the same stock endpoint, so the sync sees the gap.
+        stock.items.cashDividends.map { it.label } shouldBe listOf("DIVIDENDO", "DIVIDENDO")
+        stock.items.cashDividends.map { it.paymentDate to it.rawRate?.stripTrailingZeros()?.toPlainString() } shouldBe
+            listOf(
+                LocalDate.parse("2018-11-19") to "0.25",
+                LocalDate.parse("2021-06-10") to "0.5",
+            )
 
         val fundsGateway = gateway { _ ->
             respond(fixture("brapi/scenario-2018-2021/fii-dividends.json"), HttpStatusCode.OK, jsonHeaders())
