@@ -67,6 +67,16 @@ class ImportRepository(
         import.toModel()
     }
 
+    // A zero-row staging has no provenance worth keeping; deleting it (children first) lets the
+    // same bytes stage again once a parser can read them.
+    override suspend fun deleteStaging(importId: Int) {
+        transaction {
+            ImportFileEntity.find { ImportFileTable.importId eq importId }.forEach { it.delete() }
+            ImportRowEntity.find { ImportRowTable.importId eq importId }.forEach { it.delete() }
+            ImportEntity.findById(importId)?.delete()
+        }
+    }
+
     // The optional filters are additive: no argument keeps the whole log, which is what the status
     // aggregate reads. The inbox and the import history narrow with them.
     override suspend fun fetchAll(status: ImportStatus?, source: ImportSource?): List<Import> = transaction {
