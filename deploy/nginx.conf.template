@@ -24,6 +24,12 @@ server {
         proxy_set_header   X-Real-IP         $remote_addr;
         proxy_set_header   X-Forwarded-For   $proxy_add_x_forwarded_for;
         proxy_set_header   X-Forwarded-Proto $scheme;
+        # Uploads arrive through this proxy from the SPA; a whole-window B3 workbook (a multi-year
+        # Negociação/Movimentação export runs several MB) far exceeds nginx's 1m default, which
+        # would answer the browser a 413 before the app ever read the file. 25m is a bounded cap
+        # with wide headroom over the largest real export — deliberately not `0` (unbounded). The
+        # direct API path (the published Ktor port) is untouched.
+        client_max_body_size 25m;
         # The combined catalog/quotes refresh reads B3's year-to-date COTAHIST file, which can take
         # over a minute cold; the 60 s default would answer the SPA with a 504 mid-refresh.
         proxy_read_timeout 330s;
