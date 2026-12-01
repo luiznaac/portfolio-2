@@ -8,6 +8,7 @@ import dev.agner.portfolio.usecase.import.model.ImportRowOutcome
 import dev.agner.portfolio.usecase.import.model.ImportSource
 import dev.agner.portfolio.usecase.import.model.ImportStatus
 import dev.agner.portfolio.usecase.import.repository.IImportRepository
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import org.jetbrains.exposed.v1.core.Op
 import org.jetbrains.exposed.v1.core.SortOrder
@@ -103,8 +104,17 @@ class ImportRepository(
             .map { it.toModel() }
     }
 
-    override suspend fun updateStatus(id: Int, status: ImportStatus): Import? = transaction {
-        ImportEntity.findById(id)?.apply { this.status = status }?.toModel()
+    override suspend fun updateStatus(id: Int, status: ImportStatus): Import? =
+        mutate(id) { this.status = status }
+
+    override suspend fun review(id: Int, snapshotDate: LocalDate?): Import? =
+        mutate(id) {
+            this.status = ImportStatus.REVIEWED
+            this.snapshotDate = snapshotDate
+        }
+
+    private fun mutate(id: Int, block: ImportEntity.() -> Unit): Import? = transaction {
+        ImportEntity.findById(id)?.apply(block)?.toModel()
     }
 
     override suspend fun saveOutcomes(importId: Int, outcomes: Map<Int, ImportRowOutcome>) = transaction {

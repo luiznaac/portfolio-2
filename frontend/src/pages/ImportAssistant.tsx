@@ -32,7 +32,13 @@ import { SituationChip } from "../components/SituationChip.tsx";
 import { type Column, Table } from "../components/Table.tsx";
 import { WizardStepper } from "../components/WizardStepper.tsx";
 import { formatTarget } from "../lib/allocation.ts";
-import { formatCurrency, formatNumber, formatTradeSide, plural } from "../lib/format.ts";
+import {
+  formatCurrency,
+  formatIsoDate,
+  formatNumber,
+  formatTradeSide,
+  plural,
+} from "../lib/format.ts";
 import {
   DESTINATIONS,
   type DestinationMeta,
@@ -268,6 +274,10 @@ export function ImportAssistant() {
   const [file, setFile] = useState<File | null>(null);
   const [sourceChoice, setSourceChoice] = useState<ImportSource | null>(null);
   const [stepOverride, setStepOverride] = useState<number | null>(null);
+  // The custody snapshot's own date. The draft is what the owner is typing before review; once the
+  // review commits it, the record carries it, so a resumed session reads the committed value back
+  // instead of falling to today. Empty means "today", the behaviour before dated snapshots.
+  const [snapshotDateDraft, setSnapshotDateDraft] = useState<string | null>(null);
   const [editionSession, dispatchEdition] = useReducer(
     editionSessionReducer,
     EMPTY_EDITION_SESSION,
@@ -282,9 +292,10 @@ export function ImportAssistant() {
   const variants = importVariants(destination);
   const variant = variantFor(destination, sourceChoice);
   const isCustody = destination.object === "POSITIONS";
-  // The divergence list compares the staged snapshot against the stored projection, so the read is
-  // enabled only for the custody variant.
-  const positions = usePositions(isCustody);
+  const snapshotDate = snapshotDateDraft ?? record.data?.snapshot_date ?? "";
+  // The divergence list compares the staged snapshot against the book at the snapshot's date, so the
+  // read is enabled only for the custody variant and follows the date field.
+  const positions = usePositions(isCustody, snapshotDate === "" ? undefined : snapshotDate);
   const strategy = strategies.data?.find((candidate) => candidate.id === strategyId);
   // Promotion flips the staged edition to ACTIVE in the editions read, so the session keeps the
   // promoted edition's id and derives it from the read instead of holding a stale copy.
@@ -370,9 +381,10 @@ export function ImportAssistant() {
       setStepOverride(4);
       return;
     }
-    reviewImport.mutate(sessionId, {
-      onSuccess: () => setStepOverride(4),
-    });
+    reviewImport.mutate(
+      { importId: sessionId, asOf: snapshotDate === "" ? undefined : snapshotDate },
+      { onSuccess: () => setStepOverride(4) },
+    );
   }
 
   function handleConfirmTicker(rowId: number, ticker: string) {
@@ -496,6 +508,8 @@ export function ImportAssistant() {
                       divergences={divergences}
                       summary={divergenceSummary}
                       loading={rows.isLoading || positions.isLoading}
+                      snapshotDate={snapshotDate}
+                      onSnapshotDateChange={setSnapshotDateDraft}
                     />
                   )
                 : record.data !== undefined && (
@@ -539,6 +553,7 @@ export function ImportAssistant() {
                       summary={divergenceSummary}
                       outcomes={outcomes}
                       pending={applyImport.isPending}
+                      snapshotDate={snapshotDate}
                       onApply={handleApply}
                     />
                   )
@@ -1124,14 +1139,63 @@ function StepDestination({
   );
 }
 
+// The custody snapshot's own date. Blank keeps the today projection the app had before dated
+// snapshots; a date makes the review and the apply reconcile against the book through that day and
+// dates every gap it opens with it.
+function SnapshotDateField({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <div className={`${CALLOUT} flex flex-wrap items-center gap-3`}>
+      <label htmlFor="snapshot-date" className="font-medium text-ink">
+        Data da posição
+      </label>
+      <input
+        id="snapshot-date"
+        data-testid="snapshot-date"
+        type="date"
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        className={FIELD}
+      />
+      <span className="text-ink-dim">
+        {value === ""
+          ? "Sem data, a conferência usa a posição de hoje."
+          : "A conferência e as lacunas usam o livro até esta data."}
+      </span>
+    </div>
+  );
+}
+
+// The date the review already committed: the record carries it into the apply, so this step only
+// states it. Empty means the review confirmed "today", the pre-dated behaviour.
+function SnapshotDateSummary({ value }: { value: string }) {
+  return (
+    <p className={CALLOUT}>
+      Data da posição: <b>{value === "" ? "hoje" : formatIsoDate(value)}</b>.{" "}
+      {value === ""
+        ? "A conferência usa a posição de hoje."
+        : "A conferência e as lacunas usam o livro até esta data."}
+    </p>
+  );
+}
+
 function StepDivergences({
   divergences,
   summary,
   loading,
+  snapshotDate,
+  onSnapshotDateChange,
 }: {
   divergences: CustodyDivergence[];
   summary: CustodyDivergenceSummary;
   loading: boolean;
+  snapshotDate: string;
+  onSnapshotDateChange: (value: string) => void;
 }) {
   const columns: Column<CustodyDivergence>[] = [
     {
@@ -1162,6 +1226,8 @@ function StepDivergences({
 
   return (
     <div className="space-y-4">
+      <SnapshotDateField value={snapshotDate} onChange={onSnapshotDateChange} />
+
       <p className={CALLOUT}>
         A custódia substitui a posição no aplicar. Uma divergência não bloqueia a aplicação: ela
         abre uma lacuna em Ativos · Lacunas, e a venda faltante fica com resultado pendente.
@@ -1213,6 +1279,7 @@ function StepCustodyApply({
   summary,
   outcomes,
   pending,
+  snapshotDate,
   onApply,
 }: {
   destination: DestinationMeta;
@@ -1220,10 +1287,13 @@ function StepCustodyApply({
   summary: CustodyDivergenceSummary;
   outcomes: ReturnType<typeof summarizeOutcomes>;
   pending: boolean;
+  snapshotDate: string;
   onApply: () => void;
 }) {
   return (
     <div className="space-y-4">
+      <SnapshotDateSummary value={snapshotDate} />
+
       <Panel title="O que esta importação muda">
         <ul className="divide-y divide-line-soft text-[12.5px]">
           {destination.changes.map((change) => (

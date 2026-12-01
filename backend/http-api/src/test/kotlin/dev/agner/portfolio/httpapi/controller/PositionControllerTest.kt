@@ -23,6 +23,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.testing.testApplication
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.datetime.LocalDate
@@ -69,6 +70,37 @@ class PositionControllerTest : DescribeSpec({
                 application { installRoutes(controller(service)) }
 
                 client.get("/positions").status shouldBe HttpStatusCode.OK
+            }
+        }
+
+        it("returns the book replayed through an as_of date") {
+            val service = mockk<PositionService>()
+            val asOf = LocalDate.parse("2026-02-28")
+            coEvery { service.fetchThrough(asOf) } returns listOf(position)
+
+            testApplication {
+                application { installRoutes(controller(service)) }
+
+                val response = client.get("/positions?as_of=2026-02-28")
+
+                response.status shouldBe HttpStatusCode.OK
+                coVerify(exactly = 1) { service.fetchThrough(asOf) }
+                coVerify(exactly = 0) { service.fetchAll() }
+            }
+        }
+
+        it("rejects a malformed as_of date with the canonical 400") {
+            val service = mockk<PositionService>()
+
+            testApplication {
+                application { installRoutes(controller(service)) }
+
+                val response = client.get("/positions?as_of=no-date")
+
+                response.status shouldBe HttpStatusCode.BadRequest
+                ObjectMapper().readTree(response.bodyAsText()).get("error").asText() shouldBe
+                    "invalid-parameter"
+                coVerify(exactly = 0) { service.fetchAll() }
             }
         }
     }

@@ -212,16 +212,21 @@ export const api = {
     });
   },
 
-  reviewImport(importId: number): Promise<Import> {
-    return request(`/imports/${importId}/review`, { method: "POST" });
+  // A custody snapshot confirms its own date at review; the record carries it into the apply, so a
+  // resumed session does not fall back to today. Without a date it keeps the today projection.
+  reviewImport(importId: number, asOf?: string): Promise<Import> {
+    const query = asOf === undefined ? "" : `?as_of=${encodeURIComponent(asOf)}`;
+    return request(`/imports/${importId}/review${query}`, { method: "POST" });
   },
 
   applyImport(importId: number): Promise<ImportApplyResult> {
     return request(`/imports/${importId}/apply`, { method: "POST" });
   },
 
-  getPositions(): Promise<Position[]> {
-    return request("/positions");
+  // The stored projection, or the book as it stood at `asOf` when the custody review is dated.
+  getPositions(asOf?: string): Promise<Position[]> {
+    const query = asOf === undefined ? "" : `?as_of=${encodeURIComponent(asOf)}`;
+    return request(`/positions${query}`);
   },
 
   getTrades(): Promise<Trade[]> {

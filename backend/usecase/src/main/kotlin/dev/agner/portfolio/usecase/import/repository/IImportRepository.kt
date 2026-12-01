@@ -6,6 +6,7 @@ import dev.agner.portfolio.usecase.import.model.ImportRow
 import dev.agner.portfolio.usecase.import.model.ImportRowOutcome
 import dev.agner.portfolio.usecase.import.model.ImportSource
 import dev.agner.portfolio.usecase.import.model.ImportStatus
+import kotlinx.datetime.LocalDate
 
 interface IImportRepository {
 
@@ -29,6 +30,10 @@ interface IImportRepository {
 
     // Null when no import has that id.
     suspend fun updateStatus(id: Int, status: ImportStatus): Import?
+
+    // The review transition together with the custody snapshot date it carries: both columns move in
+    // one write, so an apply can never read a REVIEWED record without the date the owner confirmed.
+    suspend fun review(id: Int, snapshotDate: LocalDate?): Import?
 
     // The apply-time decision for each row, written in the same transaction as the ledger writes.
     suspend fun saveOutcomes(importId: Int, outcomes: Map<Int, ImportRowOutcome>)

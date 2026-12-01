@@ -118,6 +118,9 @@ export interface Import {
   destination: ImportDestination;
   has_original: boolean;
   created_at: string;
+  // A custody snapshot's own date, confirmed at review and carried into the apply. Absent on a
+  // ledger import, and on a custody import reconciled against today.
+  snapshot_date?: string;
 }
 
 // What apply did with one staged row; persisted, so a rejected row stays visible as the retry

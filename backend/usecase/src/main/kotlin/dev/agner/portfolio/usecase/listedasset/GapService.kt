@@ -82,8 +82,9 @@ class GapService(
 
     // A record explains the delta only if it is newer than the GAP's watermark: the ledger the gap was
     // measured against already held everything older, so a pre-existing same-size trade is not the
-    // missing record. The date is deliberately not part of the identity — the Posição export gives no
-    // date for the delta, so the GAP is stamped with the run date.
+    // missing record. The date is deliberately not part of the identity — a dated GAP is stamped with
+    // its snapshot's date and an undated one with the run date, and either is retired by a newer
+    // matching record, never by a same-day match.
     private suspend fun retire(
         open: List<Gap>,
         ledger: List<Trade>,

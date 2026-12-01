@@ -252,11 +252,34 @@ class ImportServiceTest : StringSpec({
 
     "review should move a staged import to reviewed" {
         coEvery { repository.fetchById(1) } returns stagedImport
-        coEvery { repository.updateStatus(1, ImportStatus.REVIEWED) } returns reviewedImport
+        coEvery { repository.review(1, null) } returns reviewedImport
 
         service.review(1) shouldBe reviewedImport
 
-        coVerify(exactly = 1) { repository.updateStatus(1, ImportStatus.REVIEWED) }
+        coVerify(exactly = 1) { repository.review(1, null) }
+    }
+
+    "review should carry the custody snapshot date onto the record" {
+        val custodyStaging = stagedImport.copy(destination = ImportDestination(ImportDestinationObject.POSITIONS))
+        val custodyReview = reviewedImport.copy(
+            destination = ImportDestination(ImportDestinationObject.POSITIONS),
+            snapshotDate = AS_OF,
+        )
+        coEvery { repository.fetchById(1) } returns custodyStaging
+        coEvery { repository.review(1, AS_OF) } returns custodyReview
+
+        service.review(1, AS_OF) shouldBe custodyReview
+
+        coVerify(exactly = 1) { repository.review(1, AS_OF) }
+    }
+
+    "review should ignore a snapshot date on a ledger import" {
+        coEvery { repository.fetchById(1) } returns stagedImport
+        coEvery { repository.review(1, null) } returns reviewedImport
+
+        service.review(1, AS_OF) shouldBe reviewedImport
+
+        coVerify(exactly = 1) { repository.review(1, null) }
     }
 
     "review should reject an import that is not staged" {
@@ -264,7 +287,7 @@ class ImportServiceTest : StringSpec({
 
         shouldThrow<InvalidImportStateException> { service.review(1) }
 
-        coVerify(exactly = 0) { repository.updateStatus(any(), any()) }
+        coVerify(exactly = 0) { repository.review(any(), any()) }
     }
 
     "review should return null when the import does not exist" {
@@ -425,6 +448,41 @@ class ImportServiceTest : StringSpec({
         snapshot.captured shouldBe listOf(CustodyPosition("PETR4", BigDecimal("100")))
         coVerify(exactly = 1) { catalogService.upsertTicker("PETR4") }
         coVerify(exactly = 0) { tradeService.reconcile(any(), any()) }
+    }
+
+    "apply should pass the record's snapshot date to the custody snapshot" {
+        val custodyImport = reviewedImport.copy(
+            destination = ImportDestination(ImportDestinationObject.POSITIONS),
+            snapshotDate = AS_OF,
+        )
+        coEvery { repository.fetchById(1) } returns custodyImport
+        coEvery { repository.fetchRows(1) } returns listOf(row)
+        coEvery { repository.updateStatus(1, ImportStatus.APPLIED) } returns custodyImport.copy(
+            status = ImportStatus.APPLIED,
+        )
+
+        service.apply(1)
+
+        coVerify(exactly = 1) {
+            custodySnapshot.apply(listOf(CustodyPosition("PETR4", BigDecimal("100"))), AS_OF)
+        }
+    }
+
+    "apply should keep the today projection when the record carries no snapshot date" {
+        val custodyImport = reviewedImport.copy(
+            destination = ImportDestination(ImportDestinationObject.POSITIONS),
+        )
+        coEvery { repository.fetchById(1) } returns custodyImport
+        coEvery { repository.fetchRows(1) } returns listOf(row)
+        coEvery { repository.updateStatus(1, ImportStatus.APPLIED) } returns custodyImport.copy(
+            status = ImportStatus.APPLIED,
+        )
+
+        service.apply(1)
+
+        coVerify(exactly = 1) {
+            custodySnapshot.apply(listOf(CustodyPosition("PETR4", BigDecimal("100"))), null)
+        }
     }
 
     "apply should run the whole batch inside one transaction" {
@@ -735,6 +793,7 @@ class ImportServiceTest : StringSpec({
 })
 
 private const val HASH = "a1b2c3"
+private val AS_OF = LocalDate.parse("2026-02-28")
 private val STAGED_AT = LocalDateTime.parse("2026-10-14T10:00:00")
 private val LATER_AT = LocalDateTime.parse("2026-10-15T10:00:00")
 private val ORIGINAL = "the original workbook".toByteArray()

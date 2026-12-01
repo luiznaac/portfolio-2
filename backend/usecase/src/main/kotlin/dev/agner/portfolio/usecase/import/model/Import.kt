@@ -1,5 +1,6 @@
 package dev.agner.portfolio.usecase.import.model
 
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 
 // The kind of broker file an import came from. Kept broad enough for the feeds the import
@@ -28,6 +29,8 @@ val ImportStatus.isPending: Boolean
 // One uploaded broker file. Re-importing the identical file is detected by `fileHash` and is a
 // no-op, so the hash is the file's identity. `destination` is where an apply lands; `hasOriginal`
 // says the uploaded bytes are retained for provenance and can be downloaded from the record.
+// `snapshotDate` is a custody snapshot's own date, captured at review so the apply reconciles and
+// dates its GAPs from it; null keeps the today projection. It is null for every ledger import.
 data class Import(
     val id: Int,
     val source: ImportSource,
@@ -37,4 +40,5 @@ data class Import(
     val destination: ImportDestination,
     val hasOriginal: Boolean,
     val createdAt: LocalDateTime,
+    val snapshotDate: LocalDate? = null,
 )

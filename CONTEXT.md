@@ -147,7 +147,7 @@ _UI:_ —
 _Avoid_: Seed position, initial trade
 
 **GAP**:
-A marked reconciliation record for a custody quantity delta the ledger cannot explain: an upward one is a missing buy priced at the market close (so its average price is approximate), a downward one a missing sale whose proceeds are unknown (so its realized result stays `pending`). A GAP is not a Trade — it never feeds the tax ledger; a new trade of the same ticker, side and quantity, or a new quantity Corporate Action, retires it, and either variant's placeholder price can be corrected directly (a missing sale's proceeds make its realized result stop being pending).
+A marked reconciliation record for a custody quantity delta the ledger cannot explain: an upward one is a missing buy priced at the market close (so its average price is approximate), a downward one a missing sale whose proceeds are unknown (so its realized result stays `pending`). A custody snapshot carries its own date: the delta is measured against the ledger replayed through that date and the GAP is dated with it (a missing buy takes the close on or before that day); without a date the comparison is today's projection and the GAP is dated at the run date. A GAP is not a Trade — it never feeds the tax ledger; a new trade of the same ticker, side and quantity, or a new quantity Corporate Action, retires it, and either variant's placeholder price can be corrected directly (a missing sale's proceeds make its realized result stop being pending).
 _UI:_ "Lacuna"
 _Avoid_: Adjustment (that is an RF movement), opening trade
 

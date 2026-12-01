@@ -5,6 +5,7 @@ import dev.agner.portfolio.usecase.corporateaction.model.CorporateActionKind
 import dev.agner.portfolio.usecase.corporateaction.repository.ICorporateActionRepository
 import dev.agner.portfolio.usecase.listedasset.model.Position
 import dev.agner.portfolio.usecase.listedasset.model.Trade
+import dev.agner.portfolio.usecase.listedasset.model.TradeSide
 import dev.agner.portfolio.usecase.listedasset.model.TradeSource
 import dev.agner.portfolio.usecase.listedasset.repository.IGapRepository
 import dev.agner.portfolio.usecase.listedasset.repository.IPositionRepository
@@ -90,6 +91,58 @@ class PositionServiceTest : StringSpec({
         saved.captured shouldBe position
     }
 
+    "fetchThrough replays the whole ledger through a date, excluding later entries" {
+        coEvery { trades.fetchAll() } returns listOf(
+            buy(id = 1, date = "2026-10-01", quantity = "100", unitPrice = "10"),
+            buy(id = 2, date = "2026-10-20", quantity = "50", unitPrice = "20"),
+        )
+        coEvery { corporateActions.fetchApplied() } returns emptyList()
+        coEvery { gaps.fetchAll() } returns emptyList()
+
+        val positions = service.fetchThrough(LocalDate.parse("2026-10-14"))
+
+        positions.single().let {
+            it.ticker shouldBe "PETR4"
+            it.quantity.compareTo(BigDecimal("100")) shouldBe 0
+        }
+    }
+
+    "fetchThrough folds an open gap dated on the day and excludes a later one" {
+        coEvery { trades.fetchAll() } returns listOf(buy(date = "2026-10-01", quantity = "100", unitPrice = "10"))
+        coEvery { corporateActions.fetchApplied() } returns emptyList()
+        coEvery { gaps.fetchAll() } returns listOf(
+            gap(date = LocalDate.parse("2026-10-14"), side = TradeSide.BUY, quantity = "10", unitPrice = "12"),
+            gap(id = 2, date = LocalDate.parse("2026-10-20"), side = TradeSide.BUY, quantity = "99", unitPrice = "12"),
+        )
+
+        val positions = service.fetchThrough(LocalDate.parse("2026-10-14"))
+
+        positions.single().quantity.compareTo(BigDecimal("110")) shouldBe 0
+    }
+
+    "fetchThrough groups an old code and its successor into one canonical position" {
+        val aliased = PositionService(
+            positions,
+            trades,
+            corporateActions,
+            gaps,
+            tickerAliases(rename("OLD3", "NEW3")),
+        )
+        coEvery { trades.fetchAll() } returns listOf(
+            buy(id = 1, ticker = "OLD3", date = "2026-10-01", quantity = "100", unitPrice = "10"),
+            sell(id = 2, ticker = "NEW3", date = "2026-10-14", quantity = "40", unitPrice = "12"),
+        )
+        coEvery { corporateActions.fetchApplied() } returns emptyList()
+        coEvery { gaps.fetchAll() } returns emptyList()
+
+        val positions = aliased.fetchThrough(LocalDate.parse("2026-10-14"))
+
+        positions.single().let {
+            it.ticker shouldBe "NEW3"
+            it.quantity.compareTo(BigDecimal("60")) shouldBe 0
+        }
+    }
+
     "fetchBy looks the ticker up under its normalized key" {
         coEvery { positions.fetchBy("PETR4") } returns storedPosition
 
@@ -152,12 +205,13 @@ private fun rightsAllotment() = corporateAction(
 private fun buy(
     id: Int = 1,
     ticker: String = "PETR4",
+    date: String = "2026-10-14",
     quantity: String = "100",
     unitPrice: String = "10",
 ) = Trade.Buy(
     id = id,
     ticker = ticker,
-    date = LocalDate.parse("2026-10-14"),
+    date = LocalDate.parse(date),
     venue = "VISTA",
     quantity = BigDecimal(quantity),
     unitPrice = BigDecimal(unitPrice),
