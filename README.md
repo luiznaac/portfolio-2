@@ -55,6 +55,9 @@ portfolio-2 registers its recurring consolidation and reporting jobs with [chame
 - [Migration baseline history](docs/migrations.md) — open it when you touch the V1 baseline or diagnose a schema mismatch.
 - [Local development runbook — portfolio-2](docs/runbooks/local-development.md) — open it when you need the backend + SPA dev loop, its env settings and the chameidor hookup.
 - [Acceptance runbook — portfolio-2](docs/runbooks/acceptance.md) — open it when you need the full-stack run, the seeds and the Browser scenarios.
+- [Acceptance runbook — one-off brapi sync](docs/runbooks/acceptance-brapi-sync.md) — open it for the ticket-scoped brapi sync acceptance.
+- [Acceptance runbook — dated custody](docs/runbooks/acceptance-dated-custody.md) — open it for the dated custody reconciliation acceptance.
+- [Acceptance runbook — reconstruct 2018→today](docs/runbooks/acceptance-reconstruct.md) — open it for the real-data go-live reconstruction acceptance.
 
 ## Related projects
 
