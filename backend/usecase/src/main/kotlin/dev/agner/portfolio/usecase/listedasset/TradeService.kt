@@ -47,22 +47,42 @@ class TradeService(
                 rightsAllotments.ensureReceipt(canonical, normalized.date, normalized.quantity)
             }
             val trade = repository.save(normalized, TradeSource.MANUAL, existing.size + 1)
-            positionService.reproject(trade.ticker)
-            gaps.reconcile(trade.ticker)
+            reproject(trade.ticker)
             trade
         }
     }
 
-    // Reconciles one natural tuple's occurrences from a batch against the ledger. The ledger's
+    // Reconciles a batch's occurrences against the ledger, one natural tuple at a time. The ledger's
     // existing occurrences are the ones already applied (their ordinals are contiguous from 1), so
     // skipping them is the dedup — re-exporting content an earlier import already applied is a
     // no-op. A skipped occurrence that is an unconfirmed manual trade is marked confirmed by B3:
     // the manual record wins and keeps its edits. Occurrences past what the ledger holds are new
-    // and are written at that occurrence's ordinal, then the ticker's position is reprojected.
+    // and are written at that occurrence's ordinal. The projection follows the batch, not each
+    // tuple: every tuple is written first, then each affected ticker is reprojected once — a
+    // whole-window file carries thousands of tuples on the same paper, and replaying the growing
+    // ledger per tuple is O(n²).
     //
     // An import keeps the code the file carried — that is provenance — while the projection it
     // feeds resolves the canonical ticker.
-    suspend fun reconcile(key: TradeKey, creations: List<TradeCreation>) {
+    suspend fun reconcile(creations: List<TradeCreation>) {
+        val tickers = creations
+            .groupBy { it.naturalKey() }
+            .mapNotNull { (key, grouped) ->
+                if (writeNewOccurrences(key, grouped)) key.ticker else null
+            }
+            // A file may carry a paper under both its retired and its current code; both keys are
+            // new, but the paper's projection runs once.
+            .map { aliases.canonical(it) }
+            .toSet()
+
+        for (ticker in tickers) {
+            reproject(ticker)
+        }
+    }
+
+    // Writes one natural tuple's new occurrences and says whether the ledger grew, so the batch only
+    // reprojects a ticker that actually changed.
+    private suspend fun writeNewOccurrences(key: TradeKey, creations: List<TradeCreation>): Boolean {
         val existing = repository.fetchByKey(key)
         for (occupant in existing.take(creations.size)) {
             if (occupant.source == TradeSource.MANUAL && !occupant.confirmedByB3) {
@@ -77,10 +97,14 @@ class TradeService(
             }
             repository.save(normalized(creation), TradeSource.B3_IMPORT, existing.size + index + 1)
         }
-        if (newOccurrences.isNotEmpty()) {
-            positionService.reproject(key.ticker)
-            gaps.reconcile(key.ticker)
-        }
+        return newOccurrences.isNotEmpty()
+    }
+
+    // The projection a write feeds: the ticker's position replayed from the ledger, then any open GAP
+    // the new records explain retired.
+    private suspend fun reproject(ticker: String) {
+        positionService.reproject(ticker)
+        gaps.reconcile(ticker)
     }
 
     // The ledger's occurrence count for a natural tuple — the import review reads the same key

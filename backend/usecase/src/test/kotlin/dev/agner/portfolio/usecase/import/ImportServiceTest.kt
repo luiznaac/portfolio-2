@@ -311,7 +311,6 @@ class ImportServiceTest : StringSpec({
 
         coVerify(exactly = 1) {
             tradeService.reconcile(
-                any(),
                 match {
                     it.size == 1 &&
                         it.single().ticker == "PETR4" &&
@@ -361,10 +360,10 @@ class ImportServiceTest : StringSpec({
         service.apply(1)
 
         coVerify(exactly = 1) { institutionService.create(InstitutionCreation("XP INVESTIMENTOS")) }
-        coVerify(exactly = 2) { tradeService.reconcile(any(), any()) }
+        coVerify(exactly = 1) { tradeService.reconcile(match { it.size == 2 }) }
     }
 
-    "apply should group rows that normalize to the same natural tuple into one reconciliation" {
+    "apply should normalize institution names so rows from the same broker share one institution" {
         coEvery { repository.fetchById(1) } returns reviewedImport
         coEvery { repository.fetchRows(1) } returns
             listOf(row, row.copy(id = 12, institutionName = "xp  investimentos"))
@@ -373,8 +372,28 @@ class ImportServiceTest : StringSpec({
 
         service.apply(1)
 
-        coVerify(exactly = 1) { institutionService.create(any()) }
-        coVerify(exactly = 1) { tradeService.reconcile(any(), match { it.size == 2 }) }
+        coVerify(exactly = 1) { institutionService.create(InstitutionCreation("XP INVESTIMENTOS")) }
+        coVerify(exactly = 1) {
+            tradeService.reconcile(
+                match { creations -> creations.size == 2 && creations.all { it.institutionId == 3 } },
+            )
+        }
+    }
+
+    "apply should hand the whole batch to one reconciliation call" {
+        coEvery { repository.fetchById(1) } returns reviewedImport
+        coEvery { repository.fetchRows(1) } returns
+            listOf(
+                row,
+                row.copy(id = 12, date = LocalDate.parse("2026-10-15")),
+                row.copy(id = 13, date = LocalDate.parse("2026-10-16")),
+            )
+        coEvery { institutionService.create(any()) } returns institution
+        coEvery { repository.updateStatus(1, ImportStatus.APPLIED) } returns appliedImport
+
+        service.apply(1)
+
+        coVerify(exactly = 1) { tradeService.reconcile(match { it.size == 3 }) }
     }
 
     "apply should upsert each distinct error-free ticker exactly once" {
@@ -414,7 +433,7 @@ class ImportServiceTest : StringSpec({
 
         shouldThrow<InvalidImportStateException> { service.apply(1) }
 
-        coVerify(exactly = 0) { tradeService.reconcile(any(), any()) }
+        coVerify(exactly = 0) { tradeService.reconcile(any()) }
     }
 
     "apply should refuse a record whose destination has no pipeline" {
@@ -423,7 +442,7 @@ class ImportServiceTest : StringSpec({
 
         shouldThrow<UnsupportedImportDestinationException> { service.apply(1) }
 
-        coVerify(exactly = 0) { tradeService.reconcile(any(), any()) }
+        coVerify(exactly = 0) { tradeService.reconcile(any()) }
         coVerify(exactly = 0) { repository.updateStatus(any(), any()) }
     }
 
@@ -447,7 +466,7 @@ class ImportServiceTest : StringSpec({
 
         snapshot.captured shouldBe listOf(CustodyPosition("PETR4", BigDecimal("100")))
         coVerify(exactly = 1) { catalogService.upsertTicker("PETR4") }
-        coVerify(exactly = 0) { tradeService.reconcile(any(), any()) }
+        coVerify(exactly = 0) { tradeService.reconcile(any()) }
     }
 
     "apply should pass the record's snapshot date to the custody snapshot" {

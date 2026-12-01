@@ -233,13 +233,14 @@ class ImportService(
 
     // Each error-free row becomes a trade unless reconciliation says the ledger already holds it.
     // Unknown tickers auto-enter the catalog and institutions auto-create on first sight. Rows are
-    // grouped by institution name to create/fetch each institution once, and by natural tuple so
-    // the occurrence walk sees one tuple's rows together. A manual trade the import matches is
-    // skipped and marked confirmed by B3; an occurrence the ledger already holds is skipped (dedup).
-    // Flagged rows are skipped, so a row-level problem never blocks the batch. Every row's outcome
-    // is persisted, so the rejected rows stay visible as the retry batch. The whole batch runs in one
-    // transaction, so a failure part way through cannot leave a half-applied ledger behind a
-    // still-REVIEWED import.
+    // grouped by institution name to create/fetch each institution once, then the whole batch is
+    // reconciled: the service groups it by natural tuple for the occurrence walk, writes every
+    // tuple, and reprojects each affected paper once. A manual trade the import
+    // matches is skipped and marked confirmed by B3; an occurrence the ledger already holds is
+    // skipped (dedup). Flagged rows are skipped, so a row-level problem never blocks the batch.
+    // Every row's outcome is persisted, so the rejected rows stay visible as the retry batch. The
+    // whole batch runs in one transaction, so a failure part way through cannot leave a half-applied
+    // ledger behind a still-REVIEWED import.
     private suspend fun applyTrades(import: Import): ImportApplyResult = transaction.execute {
         val rows = repository.fetchRows(import.id).withSituations()
         val errorFreeRows = rows.filter { it.error == null }
@@ -263,9 +264,7 @@ class ImportService(
                 grouped.map { it.toCreation(institution.id) }
             }
 
-        creations
-            .groupBy { it.naturalKey() }
-            .forEach { (key, grouped) -> tradeService.reconcile(key, grouped) }
+        tradeService.reconcile(creations)
 
         completeApply(import.id, rows.outcomes())
     }

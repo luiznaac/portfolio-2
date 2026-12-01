@@ -137,7 +137,7 @@ class TradeServiceTest : StringSpec({
         coEvery { repository.fetchByKey(any()) } returns emptyList()
         coEvery { repository.save(any(), any(), any()) } returns savedImported
 
-        service.reconcile(creation(ticker = "alup11f").naturalKey(), listOf(creation(ticker = "alup11f")))
+        service.reconcile(listOf(creation(ticker = "alup11f")))
 
         coVerify(exactly = 1) { repository.save(match { it.ticker == "ALUP11" }, TradeSource.B3_IMPORT, 1) }
     }
@@ -148,7 +148,7 @@ class TradeServiceTest : StringSpec({
 
         // Two identical rows: the first is already in the ledger (dedup), the second is a new
         // occurrence and is created at ordinal 2.
-        service.reconcile(creation().naturalKey(), listOf(creation(), creation()))
+        service.reconcile(listOf(creation(), creation()))
 
         coVerify(exactly = 1) { repository.save(any(), TradeSource.B3_IMPORT, 2) }
     }
@@ -157,7 +157,7 @@ class TradeServiceTest : StringSpec({
         val manual = manualTrade(1)
         coEvery { repository.fetchByKey(any()) } returns listOf(manual)
 
-        service.reconcile(creation().naturalKey(), listOf(creation()))
+        service.reconcile(listOf(creation()))
 
         coVerify(exactly = 1) { repository.confirmByB3(manual.id) }
         coVerify(exactly = 0) { repository.save(any(), any(), any()) }
@@ -166,7 +166,7 @@ class TradeServiceTest : StringSpec({
     "reconcile leaves an already-confirmed manual trade alone" {
         coEvery { repository.fetchByKey(any()) } returns listOf(manualTrade(1).copy(confirmedByB3 = true))
 
-        service.reconcile(creation().naturalKey(), listOf(creation()))
+        service.reconcile(listOf(creation()))
 
         coVerify(exactly = 0) { repository.confirmByB3(any()) }
         coVerify(exactly = 0) { repository.save(any(), any(), any()) }
@@ -176,7 +176,7 @@ class TradeServiceTest : StringSpec({
         coEvery { repository.fetchByKey(any()) } returns emptyList()
         coEvery { repository.save(any(), any(), any()) } returns savedImported
 
-        service.reconcile(creation().naturalKey(), listOf(creation()))
+        service.reconcile(listOf(creation()))
 
         coVerify(exactly = 1) { positionService.reproject("PETR4") }
     }
@@ -184,9 +184,79 @@ class TradeServiceTest : StringSpec({
     "reconcile leaves the position untouched when nothing new was written" {
         coEvery { repository.fetchByKey(any()) } returns listOf(importedTrade(1))
 
-        service.reconcile(creation().naturalKey(), listOf(creation()))
+        service.reconcile(listOf(creation()))
 
         coVerify(exactly = 0) { positionService.reproject(any()) }
+    }
+
+    "reconcile reprojects each distinct ticker once across a batch's natural keys" {
+        coEvery { repository.fetchByKey(any()) } returns emptyList()
+        coEvery { repository.save(any(), any(), any()) } returns savedImported
+        val first = LocalDate.parse("2026-10-14")
+        val second = LocalDate.parse("2026-10-15")
+        val third = LocalDate.parse("2026-10-16")
+
+        // Three keys on PETR4 (one per day) plus one on VALE3: the whole-window shape that made the
+        // apply O(n²). Each key's first occurrence is written at ordinal 1.
+        service.reconcile(
+            listOf(
+                creation(date = first),
+                creation(date = second),
+                creation(date = third),
+                creation(ticker = "VALE3", date = first),
+            ),
+        )
+
+        coVerify(exactly = 1) {
+            repository.save(match { it.ticker == "PETR4" && it.date == first }, TradeSource.B3_IMPORT, 1)
+        }
+        coVerify(exactly = 1) {
+            repository.save(match { it.ticker == "PETR4" && it.date == second }, TradeSource.B3_IMPORT, 1)
+        }
+        coVerify(exactly = 1) {
+            repository.save(match { it.ticker == "PETR4" && it.date == third }, TradeSource.B3_IMPORT, 1)
+        }
+        coVerify(exactly = 1) {
+            repository.save(match { it.ticker == "VALE3" }, TradeSource.B3_IMPORT, 1)
+        }
+        coVerify(exactly = 1) { positionService.reproject("PETR4") }
+        coVerify(exactly = 1) { positionService.reproject("VALE3") }
+        coVerify(exactly = 1) { gaps.reconcile("PETR4") }
+        coVerify(exactly = 1) { gaps.reconcile("VALE3") }
+    }
+
+    "reconcile reprojects one paper once when its batch carries a retired and a current code" {
+        val aliased = TradeService(
+            repository,
+            positionService,
+            gaps,
+            tickerAliases(rename("OLD3", "NEW3")),
+            rightsAllotments,
+            transaction,
+        )
+        coEvery { repository.fetchByKey(any()) } returns emptyList()
+        coEvery { repository.save(any(), any(), any()) } returns savedImported
+
+        aliased.reconcile(listOf(creation(ticker = "OLD3"), creation(ticker = "NEW3")))
+
+        coVerify(exactly = 1) { positionService.reproject("NEW3") }
+        coVerify(exactly = 0) { positionService.reproject("OLD3") }
+        coVerify(exactly = 1) { gaps.reconcile("NEW3") }
+        coVerify(exactly = 0) { gaps.reconcile("OLD3") }
+    }
+
+    "reconcile leaves a ticker's position untouched when its whole batch is deduplicated" {
+        coEvery { repository.fetchByKey(any()) } returns listOf(importedTrade(1))
+
+        service.reconcile(
+            listOf(
+                creation(date = LocalDate.parse("2026-10-14")),
+                creation(date = LocalDate.parse("2026-10-15")),
+            ),
+        )
+
+        coVerify(exactly = 0) { positionService.reproject(any()) }
+        coVerify(exactly = 0) { gaps.reconcile(any()) }
     }
 
     "fetchAllBy looks the ticker up under its normalized key" {
@@ -269,10 +339,11 @@ private fun creation(
     ticker: String = "PETR4",
     side: TradeSide = TradeSide.BUY,
     quantity: String = "100",
+    date: LocalDate = LocalDate.parse("2026-10-14"),
 ) = TradeCreation(
     ticker = ticker,
     side = side,
-    date = LocalDate.parse("2026-10-14"),
+    date = date,
     venue = "VISTA",
     quantity = BigDecimal(quantity),
     unitPrice = BigDecimal("48.92"),
