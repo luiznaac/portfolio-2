@@ -28,6 +28,15 @@ Bootstrap-only runbook for the `self-served-acceptance` runner. The runner owns 
 
 ## Setup prose
 
+- **Dependency-smoke manifest**: `docs/acceptance/dependency-smoke.json` drives the core
+  import → positions/portfolio journey — upload `b3-negociacao-2020.xlsx`, review, apply, then read
+  Ativos · Posições and Carteira · Visão geral — and is the regression gate for a dependency-update
+  bundle. A reproducible import needs both the **Clean database** step (`docker compose down -v`
+  before the first boot) and the **Token injection** override below: chameidor is not booted, so the
+  app only boots with `CHAMEIDOR_TOKEN` supplied through the gitignored `docker-compose.override.yml`.
+  No `docs/acceptance/fixtures/*.sql` seed is applied — the clean volume plus the uploaded workbook
+  is the whole book, so the run exercises the real parser and position reprojection end to end.
+
 - **Clean database**: run `docker compose down -v` before the first boot. A named volume left by an
   earlier acceptance run carries prior imports, and re-uploading a file whose hash is already known
   resumes the old record instead of staging a fresh one. The app migrates and seeds an empty MySQL

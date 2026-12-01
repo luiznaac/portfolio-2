@@ -44,3 +44,5 @@ Surfaces: **HTTP + Browser**.
 Run story: combined Docker image — `docker compose up --build` at the repo root (`mysql` + `app`), run in the acceptance session; `CHAMEIDOR_TOKEN` injected as the dev fixture via a gitignored `docker-compose.override.yml`; chameidor is not booted.
 
 Runbook: [`docs/runbooks/acceptance.md`](docs/runbooks/acceptance.md).
+
+Dependency-smoke manifest: [`docs/acceptance/dependency-smoke.json`](docs/acceptance/dependency-smoke.json) — the committed import → positions/portfolio regression gate, run against the runbook above on a clean volume with the `CHAMEIDOR_TOKEN` override.
