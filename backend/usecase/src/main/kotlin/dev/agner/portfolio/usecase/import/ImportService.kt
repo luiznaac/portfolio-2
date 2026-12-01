@@ -203,21 +203,30 @@ class ImportService(
             }
         }
 
-    suspend fun review(id: Int): Import? {
+    // The review transition. `asOf` is a custody snapshot's own date, confirmed here and persisted on
+    // the record so the apply — and a resumed session — reads it without the owner re-entering it.
+    // A ledger import carries no date.
+    suspend fun review(id: Int, asOf: LocalDate? = null): Import? {
         val import = repository.fetchById(id) ?: return null
         requireStatus(import, ImportStatus.STAGED)
-        return repository.updateStatus(id, ImportStatus.REVIEWED)
+        // Only a custody snapshot has a date; a ledger import that received one in the query stays
+        // dateless, so the record never claims a snapshot it is not.
+        val snapshotDate = asOf?.takeIf { import.destination.objectType == ImportDestinationObject.POSITIONS }
+        return repository.review(id, snapshotDate)
     }
 
     // Apply materializes the reviewed rows into the destination named by the record. A ledger
     // import writes trades; a custody snapshot overwrites positions and opens a GAP per divergence.
+    // A custody record's snapshot date (captured at review) makes the deltas measured against the
+    // ledger through that day and dates the GAPs with it; without one, the comparison keeps the
+    // current today projection.
     suspend fun apply(id: Int): ImportApplyResult? {
         val import = repository.fetchById(id) ?: return null
         requireStatus(import, ImportStatus.REVIEWED)
 
         return when (import.destination.objectType) {
             ImportDestinationObject.TRADES -> applyTrades(import)
-            ImportDestinationObject.POSITIONS -> applyCustody(import)
+            ImportDestinationObject.POSITIONS -> applyCustody(import, import.snapshotDate)
             else -> throw UnsupportedImportDestinationException(import.destination)
         }
     }
@@ -263,15 +272,16 @@ class ImportService(
 
     // A custody snapshot is state-like: every error-free line overwrites its ticker's position and
     // a delta the ledger cannot explain opens a GAP. A divergence never blocks the batch — the GAP
-    // is the reconciliation queue (Ativos · Lacunas), not a failure.
-    private suspend fun applyCustody(import: Import): ImportApplyResult = transaction.execute {
+    // is the reconciliation queue (Ativos · Lacunas), not a failure. A dated snapshot is measured
+    // against the book through its own day, so a trade after that day never explains the delta.
+    private suspend fun applyCustody(import: Import, asOf: LocalDate?): ImportApplyResult = transaction.execute {
         val rows = repository.fetchRows(import.id)
         val errorFreeRows = rows.filter { it.error == null }
         errorFreeRows.map { it.requireTicker() }.distinct().forEach { ticker ->
             catalogService.upsertTicker(ticker)
         }
 
-        custodySnapshot.apply(errorFreeRows.map { CustodyPosition(it.requireTicker(), it.quantity) })
+        custodySnapshot.apply(errorFreeRows.map { CustodyPosition(it.requireTicker(), it.quantity) }, asOf)
 
         completeApply(
             import.id,

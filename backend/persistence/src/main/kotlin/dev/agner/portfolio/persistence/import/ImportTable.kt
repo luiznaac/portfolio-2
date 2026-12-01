@@ -9,6 +9,7 @@ import org.jetbrains.exposed.v1.core.dao.id.EntityID
 import org.jetbrains.exposed.v1.core.dao.id.IntIdTable
 import org.jetbrains.exposed.v1.dao.IntEntity
 import org.jetbrains.exposed.v1.dao.IntEntityClass
+import org.jetbrains.exposed.v1.datetime.date
 import org.jetbrains.exposed.v1.datetime.datetime
 import kotlin.time.ExperimentalTime
 
@@ -30,6 +31,10 @@ object ImportTable : IntIdTable("import") {
 
     // True when the uploaded bytes live in `import_file`; a typed-row staging has no original.
     val originalRetained = bool("original_retained").default(false)
+
+    // A custody snapshot's own date, captured at review. Null for every ledger import, and for a
+    // custody import the owner chose to reconcile against today.
+    val snapshotDate = date("snapshot_date").nullable()
     val createdAt = datetime("created_at")
 
     init { uniqueIndex(fileHash) }
@@ -46,6 +51,7 @@ class ImportEntity(id: EntityID<Int>) : IntEntity(id) {
     var destinationObject by ImportTable.destinationObject
     var destinationEntityId by ImportTable.destinationEntityId
     var originalRetained by ImportTable.originalRetained
+    var snapshotDate by ImportTable.snapshotDate
     var createdAt by ImportTable.createdAt
 
     fun toModel() = Import(
@@ -57,5 +63,6 @@ class ImportEntity(id: EntityID<Int>) : IntEntity(id) {
         destination = ImportDestination(destinationObject, destinationEntityId),
         hasOriginal = originalRetained,
         createdAt = createdAt,
+        snapshotDate = snapshotDate,
     )
 }

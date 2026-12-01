@@ -100,6 +100,34 @@ object PositionCalculator {
         gaps: List<Gap> = emptyList(),
     ): Position = replayThrough(ticker, entries(trades, corporateActions, gaps), date, inclusive = true)
 
+    // The whole book's replay through a date, one Position per canonical ticker: every trade, applied
+    // action and open GAP dated on or before the day, with the raw codes mapped to the code the book
+    // groups them under. A custody snapshot at the date is measured against this, never the current
+    // stored projection — a trade after the day must not move the delta it explains.
+    fun portfolioThroughDate(
+        trades: List<Trade>,
+        corporateActions: List<CorporateAction>,
+        gaps: List<Gap>,
+        asOf: LocalDate,
+        canonicalByTicker: Map<String, String>,
+    ): List<Position> {
+        val tradesByTicker = trades.filter { it.date <= asOf }.groupBy { canonicalByTicker.getValue(it.ticker) }
+        val actionsByTicker = corporateActions
+            .filter { it.exDate?.let { date -> date <= asOf } == true }
+            .groupBy { canonicalByTicker.getValue(it.ticker) }
+        val gapsByTicker = gaps.filter { it.date <= asOf }.groupBy { canonicalByTicker.getValue(it.ticker) }
+        val tickers = tradesByTicker.keys + actionsByTicker.keys + gapsByTicker.keys
+
+        return tickers.map { ticker ->
+            replay(
+                ticker = ticker,
+                trades = tradesByTicker[ticker].orEmpty(),
+                corporateActions = actionsByTicker[ticker].orEmpty(),
+                gaps = gapsByTicker[ticker].orEmpty(),
+            )
+        }
+    }
+
     private fun replayThrough(
         ticker: String,
         entries: List<LedgerEntry>,

@@ -30,6 +30,7 @@ import type {
   Gap,
   HarvestPairCreation,
   HarvestReport,
+  Import,
   ImportApplyResult,
   ImportDestinationObject,
   ImportSource,
@@ -170,11 +171,12 @@ export function useTradeLedger(query: TradeLedgerQuery) {
 
 // The stored custody projection — the import result counts how many positions the book holds and
 // how many are negative, which trades alone cannot answer. The custody assistant enables it only
-// for a POSITIONS session, so a ledger upload never pays for the read.
-export function usePositions(enabled = true) {
+// for a POSITIONS session, so a ledger upload never pays for the read. A dated read gives the
+// review the book as it stood on the snapshot's day, matching what a dated apply reconciles.
+export function usePositions(enabled = true, asOf?: string) {
   return useQuery({
-    queryKey: ["positions"],
-    queryFn: api.getPositions,
+    queryKey: ["positions", { asOf: asOf ?? null }],
+    queryFn: () => api.getPositions(asOf),
     enabled,
   });
 }
@@ -686,10 +688,17 @@ export function useConfirmImportRowTicker() {
   });
 }
 
+// The review input: the record plus the optional as-of date a custody snapshot confirms, which the
+// record then carries into the apply so a resumed session keeps it. A ledger review carries no date.
+export interface ReviewImportInput {
+  importId: number;
+  asOf?: string;
+}
+
 export function useReviewImport() {
   const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (importId: number) => api.reviewImport(importId),
+  return useMutation<Import, Error, ReviewImportInput>({
+    mutationFn: ({ importId, asOf }: ReviewImportInput) => api.reviewImport(importId, asOf),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["imports"] });
       invalidatePortfolioStatus(queryClient);

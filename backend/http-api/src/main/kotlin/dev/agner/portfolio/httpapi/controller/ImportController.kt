@@ -84,8 +84,12 @@ class ImportController(
                 )
             }
 
+            // A custody snapshot confirms its own date at review as `as_of`; the record carries it
+            // into the apply, so a resumed session never falls back to today.
             post("/{import_id}/review") {
-                call.respondImport(service.review(call.requiredInt("import_id")))
+                call.respondImport(
+                    service.review(call.requiredInt("import_id"), call.optionalDate("as_of")),
+                )
             }
 
             post("/{import_id}/apply") {

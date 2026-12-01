@@ -255,30 +255,21 @@ class PerformanceService(
     }
 
     // The as-of replay of every ticker's ledger up to a date: trades, the applied corporate actions
-    // and the open GAPs, exactly the input the stored Position is replayed from.
+    // and the open GAPs, exactly the input the stored Position is replayed from. The custody
+    // reconciliation's dated replay is the same book, so both share one implementation.
     private fun positionsAt(
         ledger: List<Trade>,
         actions: List<CorporateAction>,
         openGaps: List<Gap>,
         asOf: LocalDate,
         canonicalByTicker: Map<String, String>,
-    ): List<Position> {
-        val tradesByTicker = ledger.filter { it.date <= asOf }.groupBy { canonicalByTicker.getValue(it.ticker) }
-        val actionsByTicker = actions
-            .filter { it.exDate?.let { date -> date <= asOf } == true }
-            .groupBy { canonicalByTicker.getValue(it.ticker) }
-        val gapsByTicker = openGaps.filter { it.date <= asOf }.groupBy { canonicalByTicker.getValue(it.ticker) }
-        val tickers = tradesByTicker.keys + actionsByTicker.keys + gapsByTicker.keys
-
-        return tickers.map { ticker ->
-            PositionCalculator.replay(
-                ticker = ticker,
-                trades = tradesByTicker[ticker].orEmpty(),
-                corporateActions = actionsByTicker[ticker].orEmpty(),
-                gaps = gapsByTicker[ticker].orEmpty(),
-            )
-        }
-    }
+    ): List<Position> = PositionCalculator.portfolioThroughDate(
+        trades = ledger,
+        corporateActions = actions,
+        gaps = openGaps,
+        asOf = asOf,
+        canonicalByTicker = canonicalByTicker,
+    )
 
     private fun lastCompletedMonth(): YearMonth {
         val today = LocalDate.today(clock)

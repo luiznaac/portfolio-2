@@ -20,8 +20,13 @@ class PositionController(
 
     override fun routes(): RouteDefinition = {
         route("/positions") {
+            // A dated read gives the custody review the book as it stood on the snapshot's own day,
+            // so its divergences match what a dated apply will reconcile. Absent the date, the read
+            // is the stored projection the owner sees today.
             get {
-                call.respond(HttpStatusCode.OK, positionService.fetchAll())
+                val asOf = call.optionalDate("as_of")
+                val positions = if (asOf == null) positionService.fetchAll() else positionService.fetchThrough(asOf)
+                call.respond(HttpStatusCode.OK, positions)
             }
 
             // The Ativos detail read: the stored projection plus the ledger it was replayed from.
