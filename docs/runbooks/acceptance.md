@@ -35,6 +35,15 @@ Bootstrap-only runbook for the `self-served-acceptance` runner. The runner owns 
 
 - **Fixtures**: the binary upload fixtures live in `backend/http-api/src/test/resources/acceptance/` — `b3-negociacao-2020.xlsx`, `posicao-custodia-2020.xlsx`, `xp-relatorio-2026-10.pdf` and `rico-nota-2019.pdf` — because the parser tests pin the same bytes from the test classpath; a manifest's `upload` action names that repo-relative path. `docs/acceptance/fixtures/` holds SQL seeds only (a ticket-scoped runbook applies them from its ready probe). Never add a second copy of a binary under `docs/`.
 
+- **Whole-window upload (#483)**: the proxied upload path must accept a real-sized B3 workbook without a 413 (nginx's default is `1m`; `deploy/nginx.conf.template` raises it to a bounded `25m` on `/api/`). Generate a valid whole-window workbook into a gitignored build path and upload it through the **web UI** (`http://localhost:8111/imports/assistant?object=TRADES`), not the direct API port (`8110` bypasses nginx, so it never exercises the proxy limit):
+
+  ```
+  node scripts/generate-b3-workbook.mjs --out build/acceptance/whole-window-negociacao.xlsx
+  ```
+
+  The generator writes ~2 MB / 700 real B3 negotiation rows (an ignored `Observação` column inflates the byte size so the rows stay fast to stage and apply). Staging succeeds when the assistant reaches step 2, *Destino e mapeamento*; `git ls-files build/` is empty because the artifact is generated, never committed. The `tools/deploy/nginx-config.test.mjs` lane pins the directive's presence, boundedness, `/api` scoping and the proxy's security headers in CI.
+
+
 - **Token injection**: the repo-root `docker-compose.yml` `app` service does not reference `CHAMEIDOR_TOKEN`, and `docker compose` does not forward host env vars into containers (verified empirically). Before starting, create a gitignored `docker-compose.override.yml` at the repo root:
 
   ```yaml

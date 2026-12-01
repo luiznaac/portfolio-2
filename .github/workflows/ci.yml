@@ -59,7 +59,8 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
-      # The vendored dependency-update policy (tools/dependabot/, from salgadinhos) has no other
-      # gate here: the lane jobs above cover backend and frontend only.
-      - run: node --test tools/dependabot/*.test.mjs
+      # The tooling lanes below have no other gate: the lane jobs above cover backend and frontend
+      # only. tools/dependabot/ is the vendored dependency-update policy (from salgadinhos);
+      # tools/deploy/ pins the image's nginx proxy contract.
+      - run: node --test tools/dependabot/*.test.mjs tools/deploy/*.test.mjs
 
