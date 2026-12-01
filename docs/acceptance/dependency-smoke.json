@@ -1,0 +1,257 @@
+{
+  "manifest_version": 2,
+  "runbook": "docs/runbooks/acceptance.md",
+  "start_url": "http://localhost:8111/imports/assistant?object=TRADES",
+  "intents": [
+    {
+      "id": "http-health",
+      "surface": "HTTP",
+      "intent": "the app answers its internal health probe through the API port",
+      "anchor": {
+        "method": "GET",
+        "path": "/health/internal"
+      },
+      "expect": {
+        "status": 200
+      }
+    },
+    {
+      "id": "assistant-open",
+      "surface": "Browser",
+      "intent": "the import assistant opens on the B3 negociação upload step",
+      "anchor": {
+        "by": "testid",
+        "testid": "import-assistant"
+      },
+      "expect": {
+        "visible": true
+      }
+    },
+    {
+      "id": "upload-workbook",
+      "surface": "Browser",
+      "intent": "attaching the committed 2020 B3 negociação workbook enables the review submit",
+      "anchor": {
+        "by": "label",
+        "label": "Arquivo"
+      },
+      "expect": {
+        "visible": true
+      },
+      "action": {
+        "type": "upload",
+        "value": "backend/http-api/src/test/resources/acceptance/b3-negociacao-2020.xlsx"
+      },
+      "after": {
+        "anchor": {
+          "by": "role",
+          "role": "button",
+          "name": "Enviar e revisar",
+          "exact": true
+        },
+        "expect": {
+          "enabled": true
+        }
+      }
+    },
+    {
+      "id": "stage-workbook",
+      "surface": "Browser",
+      "intent": "sending the workbook stages it and advances to the destination step",
+      "anchor": {
+        "by": "role",
+        "role": "button",
+        "name": "Enviar e revisar",
+        "exact": true
+      },
+      "expect": {
+        "enabled": true
+      },
+      "action": {
+        "type": "click"
+      },
+      "after": {
+        "anchor": {
+          "by": "role",
+          "role": "button",
+          "name": "Continuar →",
+          "exact": true
+        },
+        "expect": {
+          "visible": true
+        }
+      }
+    },
+    {
+      "id": "review-rows",
+      "surface": "Browser",
+      "intent": "the review step lists the eleven parsed rows as accepted",
+      "anchor": {
+        "by": "role",
+        "role": "button",
+        "name": "Continuar →",
+        "exact": true
+      },
+      "expect": {
+        "enabled": true
+      },
+      "action": {
+        "type": "click"
+      },
+      "after": {
+        "anchor": {
+          "by": "text",
+          "text": "11 aceitas",
+          "exact": true
+        },
+        "expect": {
+          "visible": true
+        }
+      }
+    },
+    {
+      "id": "confirm-review",
+      "surface": "Browser",
+      "intent": "confirming the review unlocks the apply decision",
+      "anchor": {
+        "by": "role",
+        "role": "button",
+        "name": "Continuar →",
+        "exact": true
+      },
+      "expect": {
+        "enabled": true
+      },
+      "action": {
+        "type": "click"
+      },
+      "after": {
+        "anchor": {
+          "by": "role",
+          "role": "button",
+          "name": "Aplicar",
+          "exact": false
+        },
+        "expect": {
+          "visible": true,
+          "enabled": true
+        }
+      }
+    },
+    {
+      "id": "apply-workbook",
+      "surface": "Browser",
+      "intent": "applying the staged workbook lands on the trade ledger with its outcome banner",
+      "anchor": {
+        "by": "role",
+        "role": "button",
+        "name": "Aplicar",
+        "exact": false
+      },
+      "expect": {
+        "visible": true,
+        "enabled": true
+      },
+      "action": {
+        "type": "click"
+      },
+      "after": {
+        "anchor": {
+          "by": "testid",
+          "testid": "import-applied"
+        },
+        "expect": {
+          "visible": true
+        }
+      }
+    },
+    {
+      "id": "positions-view",
+      "surface": "Browser",
+      "intent": "the imported trades reproject into the positions table",
+      "anchor": {
+        "by": "testid",
+        "testid": "import-applied"
+      },
+      "expect": {
+        "visible": true
+      },
+      "action": {
+        "type": "navigate",
+        "url": "http://localhost:8111/ativos/positions"
+      },
+      "after": {
+        "anchor": {
+          "by": "testid",
+          "testid": "positions-table"
+        },
+        "expect": {
+          "visible": true
+        }
+      }
+    },
+    {
+      "id": "position-alup11",
+      "surface": "Browser",
+      "intent": "the long ALUP11 position from the workbook is in custody",
+      "anchor": {
+        "by": "text",
+        "text": "ALUP11",
+        "exact": true
+      },
+      "expect": {
+        "visible": true
+      }
+    },
+    {
+      "id": "position-petr4",
+      "surface": "Browser",
+      "intent": "the long PETR4 position from the workbook is in custody",
+      "anchor": {
+        "by": "text",
+        "text": "PETR4",
+        "exact": true
+      },
+      "expect": {
+        "visible": true
+      }
+    },
+    {
+      "id": "portfolio-view",
+      "surface": "Browser",
+      "intent": "Carteira · Visão geral reads the imported book",
+      "anchor": {
+        "by": "testid",
+        "testid": "positions-table"
+      },
+      "expect": {
+        "visible": true
+      },
+      "action": {
+        "type": "navigate",
+        "url": "http://localhost:8111/portfolio"
+      },
+      "after": {
+        "anchor": {
+          "by": "testid",
+          "testid": "portfolio-overview"
+        },
+        "expect": {
+          "visible": true
+        }
+      }
+    },
+    {
+      "id": "portfolio-attention",
+      "surface": "Browser",
+      "intent": "the two positive holdings surface as unclassified in the attention queue",
+      "anchor": {
+        "by": "testid",
+        "testid": "strip-attention-value"
+      },
+      "expect": {
+        "text": "2"
+      }
+    }
+  ]
+}
