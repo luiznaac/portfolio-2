@@ -61,7 +61,7 @@ jobs:
           node-version: 22
       # The tooling lanes below have no other gate: the lane jobs above cover backend and frontend
       # only. tools/dependabot/ is the vendored dependency-update policy (from salgadinhos);
-      # tools/deploy/ pins the image's nginx proxy contract; tools/acceptance/ is the local brapi
-      # stub the go-live acceptance runs against.
+      # tools/deploy/ pins the image's nginx proxy contract; tools/acceptance/ holds the local brapi
+      # stub and the report-era guard's pure rules the ticket-scoped acceptances run against.
       - run: node --test tools/dependabot/*.test.mjs tools/deploy/*.test.mjs tools/acceptance/*.test.mjs
 

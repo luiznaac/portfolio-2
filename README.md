@@ -58,6 +58,7 @@ portfolio-2 registers its recurring consolidation and reporting jobs with [chame
 - [Acceptance runbook — one-off brapi sync](docs/runbooks/acceptance-brapi-sync.md) — open it for the ticket-scoped brapi sync acceptance.
 - [Acceptance runbook — dated custody](docs/runbooks/acceptance-dated-custody.md) — open it for the dated custody reconciliation acceptance.
 - [Acceptance runbook — reconstruct 2018→today](docs/runbooks/acceptance-reconstruct.md) — open it for the real-data go-live reconstruction acceptance.
+- [Acceptance runbook — report era Aug–Nov/26](docs/runbooks/acceptance-report-era.md) — open it for the editions, Aug handoff and monthly-close acceptance.
 
 ## Related projects
 
