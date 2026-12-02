@@ -23,17 +23,18 @@ import java.math.RoundingMode
 import java.text.Normalizer
 import java.util.Locale
 
-// The columns the B3 "Movimentação" export carries, by their verbatim headers. The column set is
-// wider than the Negociação export (it also carries events and RF movements), so a column is
-// located by any of its known aliases and the optional ones are simply absent from older exports.
+// The columns the B3 "Movimentação" export carries, by their verbatim headers. Two vocabularies are
+// accepted: the broker / Área do Investidor one ("Tipo de Movimentação", "Código de Negociação") and
+// the real B3 portal one ("Movimentação", "Produto"). A column is located by any of its aliases and
+// the optional ones are simply absent from older exports.
 private enum class MovementsColumn(val aliases: Set<String>) {
     DATE(setOf("Data", "Data do Negócio")),
-    TYPE(setOf("Tipo de Movimentação")),
-    TICKER(setOf("Código de Negociação", "Ticker")),
+    TYPE(setOf("Tipo de Movimentação", "Movimentação")),
+    TICKER(setOf("Código de Negociação", "Ticker", "Produto")),
     INSTITUTION(setOf("Instituição")),
     QUANTITY(setOf("Quantidade")),
-    UNIT_PRICE(setOf("Preço Unitário", "Preço")),
-    GROSS(setOf("Valor")),
+    UNIT_PRICE(setOf("Preço Unitário", "Preço unitário", "Preço")),
+    GROSS(setOf("Valor", "Valor da Operação")),
     MARKET(setOf("Mercado")),
     FACTOR(setOf("Fator", "Fator de Bonificação", "Proporção", "Ratio")),
     NEW_TICKER(setOf("Novo Código de Negociação", "Novo Ticker")),
@@ -42,13 +43,15 @@ private enum class MovementsColumn(val aliases: Set<String>) {
 }
 
 // Parses the B3 "Movimentação" export (the broader dataset: trades, proventos, corporate events and
-// RF movements) and routes each row by its "Tipo de Movimentação":
+// RF movements) and routes each listed-asset row by its event label:
 //
 // - Compra/Venda join the negotiation ledger.
 // - Dividendo/JCP/Rendimento reconcile the income ledger.
-// - Desdobramento/Grupamento/Bonificação/Ticker change become corporate actions.
-// - Subscrição/cessão/incorporação/fusão/cisão, RF rows and anything unrecognised become review
-//   queued corporate actions — a movement row is never silently dropped.
+// - Desdobramento/Desdobro/Grupamento/Bonificação/Ticker change become corporate actions.
+// - Subscrição/Cessão/incorporação/fusão/cisão and anything unrecognised become review-queued
+//   corporate actions — a listed-asset movement row is never silently dropped.
+// - Renda Fixa products, broker transfers, transferred-income pairs and subscription rights are out
+//   of the go-live scope and are skipped.
 //
 // The layout is recognised by its header row, never by the file name. The export's event encoding
 // is not publicly documented, so a quantity event without a factor column is queued for review
@@ -93,12 +96,13 @@ class B3MovementsParser : IMovementsParser {
     }
 
     private fun parseRow(row: Row, headers: ColumnIndex, formatter: DataFormatter): RoutedRow? {
+        val type = readText(cell(row, headers, MovementsColumn.TYPE), formatter) ?: MISSING_TYPE
+        if (isOutOfScope(type)) return null
+        val ticker = readTicker(cell(row, headers, MovementsColumn.TICKER), formatter) ?: return null
         val parsed = MovementRow(
             date = readDate(cell(row, headers, MovementsColumn.DATE), formatter) ?: return null,
-            ticker = readText(cell(row, headers, MovementsColumn.TICKER), formatter)
-                ?.normalizedTicker()
-                ?.takeIf { it.isNotEmpty() } ?: return null,
-            type = readText(cell(row, headers, MovementsColumn.TYPE), formatter) ?: MISSING_TYPE,
+            ticker = ticker,
+            type = type,
             institution = readText(cell(row, headers, MovementsColumn.INSTITUTION), formatter).orEmpty(),
             quantity = readNumber(cell(row, headers, MovementsColumn.QUANTITY), formatter),
             unitPrice = readNumber(cell(row, headers, MovementsColumn.UNIT_PRICE), formatter),
@@ -116,6 +120,33 @@ class B3MovementsParser : IMovementsParser {
             "DIVIDENDO", "JCP", "JUROS SOBRE CAPITAL PROPRIO", "RENDIMENTO" -> income(parsed)
             else -> RoutedRow.Action(corporateAction(parsed))
         }
+    }
+
+    // The real B3 Movimentação export prints the ticker inside "Produto" ("BBDC4 - BANCO ..."),
+    // while the broker / Área do Investidor layouts print it alone. Take the leading token and keep
+    // it only when it is a listed-asset ticker: an RF product ("CDB - ...", "Tesouro ...") is out of
+    // scope and is skipped rather than staged as a corporate action on a phantom ticker.
+    private fun readTicker(cell: Cell?, formatter: DataFormatter): String? {
+        val raw = readText(cell, formatter) ?: return null
+        val token = raw.substringBefore(" - ").substringBefore(' ').trim()
+        return token.normalizedTicker().takeIf { it.matches(TICKER_PATTERN) }
+    }
+
+    // Rows the go-live scope leaves out: Renda Fixa (already dropped by the ticker), broker-to-broker
+    // transfers (a custody move with no ledger effect), transferred-income pairs (the original row
+    // is in the file) and subscription rights (a separate 15% book). The known rights rows are
+    // skipped by label so they do not flood the review queue. A synthetic "Cessão"/"Subscrição"
+    // label is not matched here; only the real note's "… de Direitos" forms are.
+    private fun isOutOfScope(type: String): Boolean {
+        val label = normalized(type)
+        return label == "TRANSFERENCIA" ||
+            label == "TRANSFERENCIA SEM FINANCEIRO" ||
+            label.endsWith(" - TRANSFERIDO") ||
+            label == "EMPRESTIMO" ||
+            label.startsWith("DIREITO") ||
+            label.startsWith("CESSAO DE DIREITOS") ||
+            label == "RECIBO DE SUBSCRICAO" ||
+            label == "SOLICITACAO DE SUBSCRICAO"
     }
 
     private fun trade(row: MovementRow, side: TradeSide): RoutedRow.Trade {
@@ -207,9 +238,9 @@ class B3MovementsParser : IMovementsParser {
     // The export's type vocabulary, accent- and case-insensitive. RF rows and unknown labels land
     // in OTHER so they queue for review; the raw label stays on the row for the reviewer.
     private fun kind(type: String): CorporateActionKind = when (normalized(type)) {
-        "DESDOBRAMENTO" -> CorporateActionKind.SPLIT
+        "DESDOBRO", "DESDOBRAMENTO" -> CorporateActionKind.SPLIT
         "GRUPAMENTO" -> CorporateActionKind.REVERSE_SPLIT
-        "BONIFICACAO EM ACOES", "BONIFICACAO" -> CorporateActionKind.BONUS_SHARES
+        "BONIFICACAO EM ATIVOS", "BONIFICACAO EM ACOES", "BONIFICACAO" -> CorporateActionKind.BONUS_SHARES
         "BONIFICACAO EM DINHEIRO" -> CorporateActionKind.CASH_BONUS
         "RESTITUICAO", "RESTITUICAO DE CAPITAL" -> CorporateActionKind.CAPITAL_RETURN
         "AMORTIZACAO" -> CorporateActionKind.AMORTIZATION
@@ -283,6 +314,7 @@ class B3MovementsParser : IMovementsParser {
         const val GROSS_SCALE = 2
         const val MISSING_TYPE = "(sem tipo)"
         const val PER_SHARE_SCALE = 6
+        val TICKER_PATTERN = Regex("^[A-Z0-9]{4,6}$")
         val DIACRITICS = Regex("\\p{M}+")
     }
 }
