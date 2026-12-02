@@ -654,6 +654,24 @@ class ImportServiceTest : StringSpec({
         }
     }
 
+    "confirm should resolve every row in the same file that shares the description" {
+        val twin = unresolvedRicoRow.copy(id = 11)
+        coEvery { repository.fetchById(1) } returns ricoImport
+        coEvery { repository.fetchRows(1) } returnsMany
+            listOf(
+                listOf(unresolvedRicoRow, twin),
+                listOf(resolvedRicoRow, twin.copy(ticker = "XPTO3", error = null, situation = ImportRowSituation.NEW)),
+            )
+        coEvery { institutionService.create(InstitutionCreation("RICO INVESTIMENTOS")) } returns
+            Institution(7, "RICO INVESTIMENTOS")
+        coEvery { tradeService.countByKey(any()) } returns 0
+
+        service.confirmTicker(importId = 1, rowId = 10, ticker = "xpto3") shouldBe resolvedRicoRow
+
+        coVerify(exactly = 1) { repository.updateRowTicker(1, 10, "XPTO3", null) }
+        coVerify(exactly = 1) { repository.updateRowTicker(1, 11, "XPTO3", null) }
+    }
+
     "confirm should keep a parser error the description never caused" {
         val flagged = unresolvedRicoRow.copy(error = "LISTADOV disagrees with D")
         coEvery { repository.fetchById(1) } returns ricoImport

@@ -127,7 +127,8 @@ class ImportService(
     suspend fun confirmTicker(importId: Int, rowId: Int, ticker: String): ImportRow? {
         val import = repository.fetchById(importId) ?: return null
         requirePending(import)
-        val row = repository.fetchRows(importId).find { it.id == rowId } ?: return null
+        val rows = repository.fetchRows(importId)
+        val row = rows.find { it.id == rowId } ?: return null
         val rawDescription = row.rawDescription
             ?.takeIf { row.ticker == null }
             ?: throw ImportRowNotConfirmableException(rowId)
@@ -137,20 +138,32 @@ class ImportService(
         }
         val institution = institutionService.create(InstitutionCreation(row.institutionName))
 
-        // The alias and the row move together: a failed row update must not leave an alias the
+        val descriptionKey = rawDescription.normalizedBrokerDescription()
+
+        // Confirming one row answers the description for the whole file: every other unresolved row
+        // that normalizes to the same key gets the same ticker, so repeated lines ask once.
+        val siblings = rows.filter { candidate ->
+            candidate.id != row.id &&
+                candidate.ticker == null &&
+                candidate.rawDescription?.normalizedBrokerDescription() == descriptionKey
+        }
+
+        // The alias and the rows move together: a failed row update must not leave an alias the
         // review never confirmed.
         transaction.execute {
             brokerAssetAliasService.confirm(
                 institutionId = institution.id,
-                normalizedDescription = rawDescription.normalizedBrokerDescription(),
+                normalizedDescription = descriptionKey,
                 ticker = normalizedTicker,
             )
-            repository.updateRowTicker(
-                importId = importId,
-                rowId = rowId,
-                ticker = normalizedTicker,
-                error = if (row.descriptionErrorAnswered()) null else row.error,
-            )
+            (listOf(row) + siblings).forEach { candidate ->
+                repository.updateRowTicker(
+                    importId = importId,
+                    rowId = candidate.id,
+                    ticker = normalizedTicker,
+                    error = if (candidate.descriptionErrorAnswered()) null else candidate.error,
+                )
+            }
         }
         return fetchRows(importId)?.find { it.id == rowId }
     }
