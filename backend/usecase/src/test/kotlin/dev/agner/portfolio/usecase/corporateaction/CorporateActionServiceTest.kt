@@ -489,7 +489,7 @@ class CorporateActionServiceTest : StringSpec({
 
         coVerify { repository.update(7, capture(saved), CorporateActionStatus.APPLIED) }
         saved.captured.declaredValuePerShare?.compareTo(BigDecimal.ZERO) shouldBe 0
-        coVerify { attributions.save(Attribution("PETR4", 1, BigDecimal("102.00"))) }
+        coVerify { attributions.save(Attribution("PETR4", 1, BigDecimal("102"))) }
         coVerify(exactly = 1) { positionService.reproject("PETR4") }
     }
 

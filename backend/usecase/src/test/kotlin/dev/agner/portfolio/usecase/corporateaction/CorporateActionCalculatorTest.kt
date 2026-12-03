@@ -159,6 +159,51 @@ class CorporateActionCalculatorTest : StringSpec({
         CorporateActionCalculator.scaleQuantity(bd("30"), action(CorporateActionKind.TICKER_CHANGE))
             .compareTo(bd("30")) shouldBe 0
     }
+
+    // B3 only ever credits whole shares: a bonificação/desdobramento is done in integers and the
+    // leftover fraction is auctioned off (leilão de fração) for cash. The position must therefore
+    // never carry a fraction, and the whole cost must spread over the shares actually credited.
+
+    "a desdobramento with a fractional factor floors the quantity to whole shares" {
+        val before = position(quantity = "105", average = "10")
+
+        val after = CorporateActionCalculator.apply(before, split("1.1"))
+
+        after.quantity.compareTo(bd("115")) shouldBe 0
+        after.averagePrice.compareTo(bd("9.090909")) shouldBe 0
+    }
+
+    "a bonificacao with a fractional factor floors the quantity to whole shares" {
+        val after = CorporateActionCalculator.apply(
+            position(quantity = "100", average = "10"),
+            bonus(ratio = "0.27152778", declaredValue = "0"),
+        )
+
+        after.quantity.compareTo(bd("127")) shouldBe 0
+        after.averagePrice.compareTo(bd("7.864555")) shouldBe 0
+    }
+
+    "a conversion ratio floors the quantity to whole shares" {
+        val after = CorporateActionCalculator.apply(
+            position(quantity = "100", average = "10"),
+            action(CorporateActionKind.TICKER_CHANGE, ratio = "0.9384908", targetTicker = "NEW3"),
+        )
+
+        after.quantity.compareTo(bd("93")) shouldBe 0
+    }
+
+    "a quantity event that floors the quantity to zero leaves no shares" {
+        val after = CorporateActionCalculator.apply(position(quantity = "1", average = "10"), split("0.5"))
+
+        after.quantity.compareTo(bd("0")) shouldBe 0
+        after.averagePrice.compareTo(bd("0")) shouldBe 0
+    }
+
+    "attribution slices floor the same way the position does" {
+        CorporateActionCalculator.scaleQuantity(bd("105"), split("1.1")).compareTo(bd("115")) shouldBe 0
+        CorporateActionCalculator.scaleQuantity(bd("105"), bonus(ratio = "0.27152778", declaredValue = null))
+            .compareTo(bd("133")) shouldBe 0
+    }
 })
 
 private fun position(quantity: String, average: String) = Position("PETR4", bd(quantity), bd(average))
