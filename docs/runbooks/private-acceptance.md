@@ -102,9 +102,30 @@ whole-window workbook through the web UI. Review and apply. The negócios book i
 the end of the Notas.
 
 **A3 · B3 Movimentação (corporate actions).** Importações · Ações corporativas → `Importar
-movimentações`: upload the Movimentação workbook. Review the `Fila de revisão`: an ambiguous event is
-parked there, never guessed — resolve it by supplying the missing figures or marking a manual kind
-treated.
+movimentações`: upload the Movimentação workbook. Quantity events floor to whole shares (B3 credits
+whole shares only), so the sub-share remainder of a bonificação/desdobro/incorporação never enters
+custody; its value is already in Caixa because the position value dropped by the fraction. The
+`Fração em Ativos` debit and `Leilão de Fração` credit are the statements of that flooring, so the
+parser skips them rather than booking a second quantity or cash movement. A listed-asset `Resgate` is
+a whole-share disposal and is booked automatically as a **SELL** — the position leaves and the
+proceeds land in Caixa — so it is not acknowledged. Resolve the grant events first so their quantities
+floor (and the fraction value lands in Caixa).
+
+Review the `Fila de revisão` and resolve each remaining event by supplying what the export lacked:
+
+- **Incorporação** — the export names only the surviving ticker. Supply the **source code** (the
+  ticker converted in) in `Código de origem`; the engine derives the ratio, moves the source
+  position into the surviving code carrying its cost basis, and retires the source. If the source
+  code has no position before the event, enter the source holding first (it is the cost basis).
+- **Atualização** — a position restatement: acknowledge it as a statement, with **no ledger effect**.
+  Reconciliation against the custody snapshots (A8) is the check, not the row itself. A restatement
+  under a code with no prior ledger history is the only signal of a **rename** the export never
+  states — enter that ticker change (or correct the source holding) rather than acknowledging it.
+- **Genuinely informational `OTHER`** (an RF or an unknown label with no quantity or cash) —
+  acknowledge it as handled; it clears with no ledger effect.
+
+Out-of-scope rows (Renda Fixa products, broker transfers, transferred-income pairs and subscription
+rights) are skipped by the parser and never reach the queue.
 
 **A4 · B3 Proventos (income).** Análise · Proventos → `Importar proventos` → upload the Proventos
 workbook. The ledger is the month's income movements.

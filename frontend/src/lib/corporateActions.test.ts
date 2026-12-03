@@ -10,6 +10,7 @@ import {
   corporateActionStatusLabel,
   initialDraft,
   isManualReview,
+  resolutionFieldLabel,
   resolutionFields,
   resolutionPayload,
   resolutionReady,
@@ -180,6 +181,47 @@ describe("isManualReview", () => {
     expect(isManualReview({ ...split, kind: "MERGER" })).toBe(true);
     expect(isManualReview(split)).toBe(false);
     expect(isManualReview(allotment)).toBe(false);
+  });
+});
+
+describe("an incorporation", () => {
+  const incorporation: CorporateAction = {
+    ...split,
+    id: 7,
+    ticker: "RDOR3",
+    kind: "INCORPORATION",
+    ratio: undefined,
+    granted_quantity: 103.31,
+    target_ticker: undefined,
+    status: "NEEDS_REVIEW",
+    is_applied: false,
+  };
+
+  it("is a computable conversion resolved by the source code, not a manual acknowledgement", () => {
+    expect(isManualReview(incorporation)).toBe(false);
+    expect(resolutionFields(incorporation)).toEqual(["target_ticker"]);
+    expect(resolutionFieldLabel(incorporation, "target_ticker")).toBe("Código de origem");
+    expect(resolutionReady(incorporation, {})).toBe(false);
+    expect(resolutionReady(incorporation, { target_ticker: "sula11" })).toBe(true);
+    expect(resolutionPayload(incorporation, { target_ticker: "sula11" })).toEqual({
+      target_ticker: "SULA11",
+    });
+  });
+
+  it("explains the granted credit and falls back to the source before it is supplied", () => {
+    expect(corporateActionDetail(incorporation)).toBe("+103,31 un");
+    expect(corporateActionDetail({ ...incorporation, granted_quantity: undefined })).toBe(
+      "origem ausente",
+    );
+    expect(corporateActionDetail({ ...incorporation, target_ticker: "SULA11" })).toBe(
+      "+103,31 un de SULA11",
+    );
+  });
+
+  it("asks the owner for the source the export never names", () => {
+    expect(reviewReason(incorporation)).toBe(
+      "A exportação nomeia só o código sobrevivente; informe o código de origem (o ticker convertido).",
+    );
   });
 });
 

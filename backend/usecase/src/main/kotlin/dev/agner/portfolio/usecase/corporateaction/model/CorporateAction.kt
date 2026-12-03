@@ -86,14 +86,20 @@ data class CorporateActionCreation(
     // both its underlying (target code) and its factor to compute the grant — all wait for a human
     // rather than guessing. A bonus's declared capitalized value may be zero — the correct value for
     // a reserve-funded bonus, whose granted shares carry no cost — so only a null value parks it.
-    fun needsReview(): Boolean =
-        exDate == null ||
+    fun needsReview(): Boolean {
+        // An incorporation credits the surviving ticker it names; it needs the source ticker (the
+        // code converted in) and the granted quantity, but not a ratio — the engine derives it.
+        val incorporationMissingTerms = kind == CorporateActionKind.INCORPORATION &&
+            (targetTicker == null || !grantedQuantity.isPositive())
+        return exDate == null ||
             kind.requiresReview ||
             (kind.isQuantityEvent && !ratio.isPositive()) ||
             (kind == CorporateActionKind.BONUS_SHARES && !declaredValuePerShare.isNonNegative()) ||
             (kind.isCashOnly && !declaredValuePerShare.isPositive()) ||
             (kind == CorporateActionKind.TICKER_CHANGE && targetTicker == null) ||
-            (kind == CorporateActionKind.RIGHTS_ALLOTMENT && (targetTicker == null || !ratio.isPositive()))
+            (kind == CorporateActionKind.RIGHTS_ALLOTMENT && (targetTicker == null || !ratio.isPositive())) ||
+            incorporationMissingTerms
+    }
 }
 
 // A factor or per-share amount must be a real positive number of the event's own direction; zero or

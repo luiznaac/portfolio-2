@@ -118,6 +118,9 @@ class B3MovementsParser : IMovementsParser {
             "COMPRA" -> trade(parsed, TradeSide.BUY)
             "VENDA" -> trade(parsed, TradeSide.SELL)
             "DIVIDENDO", "JCP", "JUROS SOBRE CAPITAL PROPRIO", "RENDIMENTO" -> income(parsed)
+            // A listed redemption is a whole-share disposal: book it as a SELL so the position is
+            // removed and the cash lands, and the tax ledger sees the disposal.
+            "RESGATE" -> RoutedRow.Trade(liquidation(parsed))
             else -> RoutedRow.Action(corporateAction(parsed))
         }
     }
@@ -134,9 +137,14 @@ class B3MovementsParser : IMovementsParser {
 
     // Rows the go-live scope leaves out: Renda Fixa (already dropped by the ticker), broker-to-broker
     // transfers (a custody move with no ledger effect), transferred-income pairs (the original row
-    // is in the file) and subscription rights (a separate 15% book). The known rights rows are
-    // skipped by label so they do not flood the review queue. A synthetic "Cessão"/"Subscrição"
-    // label is not matched here; only the real note's "… de Direitos" forms are.
+    // is in the file), subscription rights (a separate 15% book) and the fraction auction pair. A
+    // fraction-producing event floors to whole shares at grant time (B3 credits whole shares only),
+    // so the sub-share remainder never enters custody; its value is already in Caixa because the
+    // position value dropped by the fraction. The `Fração em Ativos` debit and `Leilão de Fração`
+    // credit are therefore statements of that flooring, not a second quantity/cash movement, so they
+    // are skipped rather than queued or sold. The known rights rows are skipped by label so they do
+    // not flood the review queue; a synthetic "Cessão"/"Subscrição" label is not matched here, only
+    // the real note's "… de Direitos" forms are.
     private fun isOutOfScope(type: String): Boolean {
         val label = normalized(type)
         return label == "TRANSFERENCIA" ||
@@ -146,7 +154,9 @@ class B3MovementsParser : IMovementsParser {
             label.startsWith("DIREITO") ||
             label.startsWith("CESSAO DE DIREITOS") ||
             label == "RECIBO DE SUBSCRICAO" ||
-            label == "SOLICITACAO DE SUBSCRICAO"
+            label == "SOLICITACAO DE SUBSCRICAO" ||
+            label == "LEILAO DE FRACAO" ||
+            label == "FRACAO EM ATIVOS"
     }
 
     private fun trade(row: MovementRow, side: TradeSide): RoutedRow.Trade {
@@ -197,6 +207,35 @@ class B3MovementsParser : IMovementsParser {
         )
     }
 
+    // A listed-asset redemption is a disposal, not a cash-only event: it removes the whole quantity
+    // and pays the cash. The file's `Valor` is the authoritative proceeds, so the stored unit price is
+    // `Valor / Quantidade`. A row that lacks a positive quantity or a price stages with an error
+    // rather than booking a guess.
+    private fun liquidation(row: MovementRow): ImportRowPayload {
+        val quantity = row.quantity
+        val unitPrice = when {
+            quantity != null && quantity.signum() > 0 && row.value != null ->
+                row.value.divide(quantity, LIQUIDATION_PRICE_SCALE, RoundingMode.HALF_UP)
+            else -> row.unitPrice ?: BigDecimal.ZERO
+        }
+        val error = when {
+            quantity == null -> "Invalid quantity"
+            quantity.signum() <= 0 -> "Quantity must be positive"
+            unitPrice.signum() <= 0 -> "Invalid unit price"
+            else -> null
+        }
+        return ImportRowPayload(
+            date = row.date,
+            side = TradeSide.SELL,
+            venue = row.market,
+            ticker = row.ticker,
+            quantity = quantity ?: BigDecimal.ZERO,
+            unitPrice = unitPrice,
+            institutionName = row.institution,
+            error = error,
+        )
+    }
+
     private fun corporateAction(row: MovementRow): CorporateActionCreation {
         val kind = kind(row)
         // A subscription row with a factor carries the terms of a real rights allotment: the rights
@@ -223,6 +262,13 @@ class B3MovementsParser : IMovementsParser {
             source = CorporateActionSource.B3_MOVEMENTS,
             processNumber = row.processNumber,
             rawType = row.type,
+            // An incorporation credits the surviving ticker it names; the granted quantity is the
+            // credit, and the source ticker (the code converted in) is what the owner must supply.
+            grantedQuantity = if (kind == CorporateActionKind.INCORPORATION) {
+                row.quantity?.takeIf { it.signum() > 0 }
+            } else {
+                null
+            },
         )
     }
 
@@ -314,6 +360,7 @@ class B3MovementsParser : IMovementsParser {
         const val GROSS_SCALE = 2
         const val MISSING_TYPE = "(sem tipo)"
         const val PER_SHARE_SCALE = 6
+        const val LIQUIDATION_PRICE_SCALE = 6
         val TICKER_PATTERN = Regex("^[A-Z0-9]{4,6}$")
         val DIACRITICS = Regex("\\p{M}+")
     }

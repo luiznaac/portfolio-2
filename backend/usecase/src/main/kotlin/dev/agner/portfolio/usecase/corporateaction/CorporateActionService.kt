@@ -105,6 +105,14 @@ class CorporateActionService(
                 )
             }
             val settled = creation.withComputedGrant()
+            // An incorporation needs a source position to convert; without one there is no cost basis
+            // to carry, so the owner must enter the source holding first rather than guess.
+            if (settled.kind == CorporateActionKind.INCORPORATION && settled.ratio.positiveOrNull() == null) {
+                throw InvalidCorporateActionResolutionException(
+                    id,
+                    "ticker ${settled.targetTicker} has no position before the event",
+                )
+            }
             val resolved = repository.update(id, settled, CorporateActionStatus.APPLIED)
                 ?: throw CorporateActionNotFoundException(id)
             if (settled.kind.requiresReview) return@execute resolved
@@ -198,17 +206,42 @@ class CorporateActionService(
         return settle(action)
     }
 
+    // The holder-side value an event derives once its terms are known, stored so the position replay
+    // needs no cross-ticker read. A rights allotment computes its granted units; an incorporation
+    // computes its conversion ratio. Every other kind is stored as imported.
+    private suspend fun CorporateActionCreation.withComputedGrant(): CorporateActionCreation =
+        when (kind) {
+            CorporateActionKind.RIGHTS_ALLOTMENT -> withComputedRightsGrant()
+            CorporateActionKind.INCORPORATION -> withComputedConversionRatio()
+            else -> this
+        }
+
     // A rights allotment's grant is the holder's underlying units before the ex-date times the
-    // issuance factor; the engine computes it once, when the event settles, and stores it so the
-    // position replay needs no cross-ticker read. Every other kind is stored as imported.
-    private suspend fun CorporateActionCreation.withComputedGrant(): CorporateActionCreation {
-        if (kind != CorporateActionKind.RIGHTS_ALLOTMENT) return this
+    // issuance factor.
+    private suspend fun CorporateActionCreation.withComputedRightsGrant(): CorporateActionCreation {
         val underlying = targetTicker ?: return this
         val factor = ratio ?: return this
         val date = exDate ?: return this
         val held = positionService.positionBefore(underlying, date).quantity
         val granted = held.multiply(factor).setScale(0, RoundingMode.FLOOR)
         return copy(grantedQuantity = granted.takeIf { it.signum() > 0 })
+    }
+
+    // An incorporation converts a source position into the surviving ticker the event names
+    // (`ticker` is the survivor, `targetTicker` the source). The exchange ratio makes the combined
+    // book — the source units plus any surviving units already held — become the surviving units plus
+    // the granted credit, so the replay scales the one canonical book by this ratio and the total cost
+    // carries over tax-free. No source position means nothing to convert; the caller rejects it.
+    private suspend fun CorporateActionCreation.withComputedConversionRatio(): CorporateActionCreation {
+        val source = targetTicker ?: return this
+        val grade = grantedQuantity ?: return this
+        val date = exDate ?: return this
+        val sourceQuantity = positionService.positionBefore(source, date).quantity
+        val survivingQuantity = positionService.positionBefore(ticker, date).quantity
+        val combined = sourceQuantity.add(survivingQuantity)
+        if (sourceQuantity.signum() <= 0 || combined.signum() <= 0) return this
+        val ratio = survivingQuantity.add(grade).divide(combined, CONVERSION_RATIO_SCALE, RoundingMode.HALF_UP)
+        return copy(ratio = ratio.takeIf { it.signum() > 0 })
     }
 
     private suspend fun statusFor(creation: CorporateActionCreation): CorporateActionStatus = when {
@@ -231,6 +264,13 @@ class CorporateActionService(
                 if (action.hasConversionRatio) scaleAttributions(action)
                 // The projection moves to the new code in the same event, so the read never shows
                 // two rows for one paper.
+                positionService.reproject(action.ticker)
+            }
+            action.kind == CorporateActionKind.INCORPORATION -> {
+                // The source identity retires into the surviving code, and the same event scales the
+                // combined book to the granted quantity (see withComputedConversionRatio).
+                remapIncorporation(action)
+                scaleAttributions(action)
                 positionService.reproject(action.ticker)
             }
             action.kind.isQuantityEvent -> scaleAttributions(action)
@@ -271,16 +311,27 @@ class CorporateActionService(
         )
     }
 
-    // The catalog remap and the alias edge are one atomic event: the resolver can never see the new
-    // code in the catalog without the chain that points the old code at it.
+    // A rename retires the event's own code into its target.
     private suspend fun remapTicker(action: CorporateAction) {
         val target = action.targetTicker ?: return
+        remap(action.ticker, target, action)
+    }
+
+    // An incorporation retires the source code into the surviving ticker the event names.
+    private suspend fun remapIncorporation(action: CorporateAction) {
+        val source = action.targetTicker ?: return
+        remap(source, action.ticker, action)
+    }
+
+    // The catalog remap and the alias edge are one atomic event: the resolver can never see the new
+    // code in the catalog without the chain that points the old code at it.
+    private suspend fun remap(oldTicker: String, newTicker: String, action: CorporateAction) {
         val exDate = action.exDate ?: return
-        catalog.remapTicker(action.ticker, target)
+        catalog.remapTicker(oldTicker, newTicker)
         tickerAliases.save(
             TickerAlias(
-                oldTicker = action.ticker.normalizedTicker(),
-                canonicalTicker = target.normalizedTicker(),
+                oldTicker = oldTicker.normalizedTicker(),
+                canonicalTicker = newTicker.normalizedTicker(),
                 effectiveDate = exDate,
                 source = action.source,
                 ratio = action.ratio,
@@ -328,6 +379,10 @@ private val REPLAY_ORDER = compareBy<CorporateActionCreation>(
 // The date tolerance for matching a brapi stock event to its B3 row: brapi carries the approval and
 // data-com days, a few days before B3's credit date.
 private const val EVENT_MATCH_WINDOW_DAYS = 15
+
+// The stored `ratio` column is decimal(18,8); an incorporation's derived conversion ratio is kept to
+// the same scale so a replayed projection compares equal to a fresh read.
+private const val CONVERSION_RATIO_SCALE = 8
 
 // What one brapi apply did: the events the engine settled and the ones still waiting for a human.
 data class BrapiApplyResult(

@@ -2,10 +2,12 @@ package dev.agner.portfolio.httpapi.import
 
 import dev.agner.portfolio.usecase.corporateaction.model.CorporateActionKind
 import dev.agner.portfolio.usecase.income.model.IncomeType
+import dev.agner.portfolio.usecase.listedasset.model.TradeSide
 import io.kotest.core.spec.style.DescribeSpec
 import io.kotest.matchers.shouldBe
 import kotlinx.datetime.LocalDate
 import java.math.BigDecimal
+import java.math.RoundingMode
 
 // The real B3 portal "Movimentação" layout: Entrada/Saída, Data, Movimentação, Produto, Instituição,
 // Quantidade, Preço unitário, Valor da Operação. The ticker sits inside "Produto", and the file
@@ -106,7 +108,7 @@ class B3MovementsRealLayoutTest : DescribeSpec({
                         realRow("RESGATE ANTECIPADO/", "CDB - CDBU26ANU77 - BANCO XP S/A", 733245, 0.01000304, 7334.68),
                         realRow("Transferência", "ITSA4 - ITAUSA S/A", 401),
                         realRow("Direito de Subscrição", "KNSC12 - KINEA SECURITIES FII", 5),
-                        realRow("Leilão de Fração", "ALUP11 - ALUPAR INVESTIMENTOS S/A", 0.8, 29.125, 23.29),
+                        realRow("Atualização", "PETR4 - PETROLEO BRASILEIRO S/A", 117),
                     ),
                 ),
             )
@@ -114,7 +116,76 @@ class B3MovementsRealLayoutTest : DescribeSpec({
             routing.trades shouldBe emptyList()
             routing.incomes shouldBe emptyList()
             routing.corporateActions.map { it.kind } shouldBe listOf(CorporateActionKind.OTHER)
-            routing.corporateActions.single().ticker shouldBe "ALUP11"
+            routing.corporateActions.single().ticker shouldBe "PETR4"
+        }
+
+        it("skips the fraction auction and its custody debit — the floor already paid the cash into Caixa") {
+            val routing = parser.parse(
+                "movimentacao.xlsx",
+                b3Workbook(
+                    REAL_MOVEMENTS_HEADERS,
+                    listOf(
+                        realRow("Fração em Ativos", "ALUP11 - ALUPAR INVESTIMENTO S/A", 0.8, direction = "Debito"),
+                        realRow("Leilão de Fração", "ALUP11 - ALUPAR INVESTIMENTO S/A", 0.8, 29.125, 23.29),
+                        realRow("Fração em Ativos", "EZTC3 - EZ TEC EMPREENDIMENTO S.A.", 0.55, direction = "Debito"),
+                    ),
+                ),
+            )
+
+            // B3 credits whole shares only: the fraction never enters custody, so booking the
+            // auction as a SELL would remove it a second time. Neither row moves the ledger.
+            routing.trades shouldBe emptyList()
+            routing.corporateActions shouldBe emptyList()
+        }
+
+        it("books a listed Resgate as a SELL disposal and drops the RF resgates") {
+            val routing = parser.parse(
+                "movimentacao.xlsx",
+                b3Workbook(
+                    REAL_MOVEMENTS_HEADERS,
+                    listOf(
+                        realRow("Resgate", "CPLE7 - COMPANHIA PARANAENSE DE ENERGIA-COPEL", 539, 0.775, 417.67),
+                        realRow(
+                            "Resgate",
+                            "Tesouro IPCA+ 2024",
+                            0.44,
+                            4315.5,
+                            1898.82,
+                            direction = "Debito",
+                        ),
+                    ),
+                ),
+            )
+
+            routing.corporateActions shouldBe emptyList()
+            val trade = routing.trades.single()
+            trade.side shouldBe TradeSide.SELL
+            trade.ticker shouldBe "CPLE7"
+            trade.quantity.compareTo(BigDecimal("539")) shouldBe 0
+            trade.unitPrice.multiply(trade.quantity).setScale(2, RoundingMode.HALF_UP)
+                .compareTo(BigDecimal("417.67")) shouldBe 0
+        }
+
+        it("keeps Atualização as a statement row and Incorporação as a parked conversion carrying its grant") {
+            val routing = parser.parse(
+                "movimentacao.xlsx",
+                b3Workbook(
+                    REAL_MOVEMENTS_HEADERS,
+                    listOf(
+                        realRow("Atualização", "PETR4 - PETROLEO BRASILEIRO S/A", 117),
+                        realRow("Incorporação", "RDOR3 - REDE DOR SAO LUIZ S/A", 103.31),
+                    ),
+                ),
+            )
+
+            routing.corporateActions.map { it.kind } shouldBe
+                listOf(CorporateActionKind.OTHER, CorporateActionKind.INCORPORATION)
+            val incorporation = routing.corporateActions[1]
+            incorporation.ticker shouldBe "RDOR3"
+            incorporation.grantedQuantity?.compareTo(BigDecimal("103.31")) shouldBe 0
+            // The surviving ticker is the only code the export names; the source waits for the owner.
+            incorporation.targetTicker shouldBe null
+            incorporation.needsReview() shouldBe true
         }
     }
 })

@@ -151,6 +151,16 @@ class CorporateActionCalculatorTest : StringSpec({
         CorporateActionCalculator.apply(before, allotment(granted = null)) shouldBe before
     }
 
+    "an incorporation scales the surviving book by its conversion ratio, preserving the total cost" {
+        val before = position(quantity = "100", average = "10")
+        val after = CorporateActionCalculator.apply(before, action(CorporateActionKind.INCORPORATION, ratio = "2"))
+
+        after.quantity.compareTo(bd("200")) shouldBe 0
+        after.averagePrice.compareTo(bd("5")) shouldBe 0
+        CorporateActionCalculator.cashAmount(before, action(CorporateActionKind.INCORPORATION, ratio = "2"))
+            .shouldBeNull()
+    }
+
     "attribution slices scale by the event factor, with the grupamento floored" {
         CorporateActionCalculator.scaleQuantity(bd("30"), split("2")).compareTo(bd("60")) shouldBe 0
         CorporateActionCalculator.scaleQuantity(bd("30"), bonus(ratio = "0.1", declaredValue = null))
@@ -158,6 +168,8 @@ class CorporateActionCalculatorTest : StringSpec({
         CorporateActionCalculator.scaleQuantity(bd("35"), group("10")).compareTo(bd("3")) shouldBe 0
         CorporateActionCalculator.scaleQuantity(bd("30"), action(CorporateActionKind.TICKER_CHANGE))
             .compareTo(bd("30")) shouldBe 0
+        CorporateActionCalculator.scaleQuantity(bd("30"), action(CorporateActionKind.INCORPORATION, ratio = "2"))
+            .compareTo(bd("60")) shouldBe 0
     }
 
     // B3 only ever credits whole shares: a bonificação/desdobramento is done in integers and the
