@@ -89,6 +89,11 @@ class CorporateActionSyncServiceTest : StringSpec({
         coEvery { syncs.save(any()) } answers { firstArg<CorporateActionSyncCreation>().toReport() }
     }
 
+    fun ledgerOf(vararg tickers: String) {
+        coEvery { trades.fetchAll() } returns tickers.map { buy(ticker = it, date = "2018-03-05") }
+        coEvery { catalog.fetchAll() } returns tickers.map { stockEntry.copy(ticker = it) }
+    }
+
     "queries every ledger ticker over the earliest trade through today" {
         val renames = slot<List<String>>()
         val stocks = slot<List<String>>()
@@ -294,7 +299,8 @@ class CorporateActionSyncServiceTest : StringSpec({
     }
 
     "a failed batch reports its tickers without losing the other sources" {
-        coEvery { source.fetchStockEvents(any(), any()) } throws BrapiFetchException("429 from brapi")
+        coEvery { source.fetchStockEvents(any(), any()) } throws
+            BrapiFetchException.forStatus(429, "429 from brapi")
         coEvery { source.fetchRenames(any()) } returns BrapiFetch(
             "renames-body",
             listOf(
@@ -318,6 +324,103 @@ class CorporateActionSyncServiceTest : StringSpec({
         actions.captured.single().kind shouldBe CorporateActionKind.TICKER_CHANGE
         report.applied shouldBe 1
         saved.captured.failedTickers shouldBe listOf("PETR4")
+    }
+
+    "a rejected symbol is isolated and the rest of its batch still imports" {
+        ledgerOf("AAAA3", "BAD3", "BBBB3")
+        coEvery { source.fetchStockEvents(any(), any()) } answers {
+            val batch = firstArg<List<String>>()
+            if ("BAD3" in batch) throw BrapiFetchException.forStatus(400, "brapi returned 400")
+            BrapiFetch(
+                "stock-body",
+                BrapiStockEvents(
+                    cashDividends = batch.map {
+                        BrapiIncome(
+                            symbol = it,
+                            label = "DIVIDENDO",
+                            rate = BigDecimal("0.10"),
+                            lastDatePrior = LocalDate.parse("2026-06-01"),
+                            paymentDate = LocalDate.parse("2026-08-20"),
+                        )
+                    },
+                    stockDividends = batch.map {
+                        BrapiStockAction(
+                            symbol = it,
+                            label = "DESDOBRAMENTO",
+                            factor = BigDecimal("2"),
+                            exDate = LocalDate.parse("2020-01-10"),
+                        )
+                    },
+                ),
+            )
+        }
+        val income = slot<List<IncomeCreation>>()
+        coEvery { incomes.importEvents(capture(income)) } returns emptyList()
+        val actions = slot<List<CorporateActionCreation>>()
+        coEvery { corporateActions.applyBrapi(capture(actions)) } returns BrapiApplyResult(applied = 2, parked = 0)
+
+        val report = service.sync()
+
+        report.failedTickers shouldBe listOf("BAD3")
+        income.captured.map { it.ticker } shouldContainExactlyInAnyOrder listOf("AAAA3", "BBBB3")
+        actions.captured.map { it.ticker } shouldContainExactlyInAnyOrder listOf("AAAA3", "BBBB3")
+    }
+
+    "a re-run imports the symbols that failed transiently" {
+        ledgerOf("AAAA3", "BBBB3")
+        var attempts = 0
+        coEvery { source.fetchStockEvents(any(), any()) } answers {
+            attempts += 1
+            if (attempts == 1) throw BrapiFetchException.forStatus(503, "brapi returned 503")
+            val batch = firstArg<List<String>>()
+            BrapiFetch(
+                "stock-body",
+                BrapiStockEvents(
+                    cashDividends = batch.map {
+                        BrapiIncome(
+                            symbol = it,
+                            label = "DIVIDENDO",
+                            rate = BigDecimal("0.10"),
+                            lastDatePrior = LocalDate.parse("2026-06-01"),
+                            paymentDate = LocalDate.parse("2026-08-20"),
+                        )
+                    },
+                ),
+            )
+        }
+        val imported = mutableListOf<IncomeCreation>()
+        coEvery { incomes.importEvents(any()) } answers {
+            imported += firstArg<List<IncomeCreation>>()
+            emptyList()
+        }
+
+        val failed = service.sync()
+        failed.failedTickers shouldBe listOf("AAAA3", "BBBB3")
+
+        val rerun = service.sync()
+
+        rerun.failedTickers shouldBe emptyList()
+        imported.map { it.ticker } shouldContainExactlyInAnyOrder listOf("AAAA3", "BBBB3")
+    }
+
+    "a transient failure fails its whole batch without splitting it" {
+        ledgerOf("AAAA3", "BBBB3")
+        coEvery { source.fetchStockEvents(any(), any()) } throws
+            BrapiFetchException.forStatus(503, "brapi returned 503")
+
+        val report = service.sync()
+
+        report.failedTickers shouldBe listOf("AAAA3", "BBBB3")
+        coVerify(exactly = 1) { source.fetchStockEvents(any(), any()) }
+    }
+
+    "a credential rejection inside a batch aborts the whole run" {
+        coEvery { source.fetchStockEvents(any(), any()) } throws
+            BrapiSyncException("brapi rejected the token (403)")
+
+        shouldThrow<BrapiSyncException> { service.sync() }
+
+        coVerify(exactly = 0) { syncs.save(any()) }
     }
 
     "persists the audit with its raw payload" {

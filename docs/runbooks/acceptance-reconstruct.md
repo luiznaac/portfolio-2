@@ -87,6 +87,11 @@ Host ports are 8410 (API) / 8411 (web) / 8412 (mysql) / 8413 (brapi stub) — ou
 
   Remove the override file at teardown.
 
+- **Simulating a rejected symbol**: the stub refuses a whole request when its `symbols` list names a
+  ticker given to `--reject` (or `BRAPI_STUB_REJECT`), reproducing brapi's HTTP 400 for this
+  scenario. For a ticket that must prove per-symbol isolation, add `"--reject", "BAD3"` to the stub
+  command and seed a ledger containing that symbol; a batch that omits it still answers the contracts.
+
 - **Reconstruction step**: `tools/acceptance/reconstruct-487.sh` replays the owner's import order over
   the app's own multipart endpoints — the routes the import assistant and the income/corporate-action
   pages call — in this order: Rico Notas → B3 Negociação → B3 Movimentação → B3 Proventos → brapi
