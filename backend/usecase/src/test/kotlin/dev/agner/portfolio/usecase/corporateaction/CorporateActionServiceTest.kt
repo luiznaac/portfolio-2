@@ -489,7 +489,7 @@ class CorporateActionServiceTest : StringSpec({
 
         coVerify { repository.update(7, capture(saved), CorporateActionStatus.APPLIED) }
         saved.captured.declaredValuePerShare?.compareTo(BigDecimal.ZERO) shouldBe 0
-        coVerify { attributions.save(Attribution("PETR4", 1, BigDecimal("102.00"))) }
+        coVerify { attributions.save(Attribution("PETR4", 1, BigDecimal("102"))) }
         coVerify(exactly = 1) { positionService.reproject("PETR4") }
     }
 
@@ -611,7 +611,8 @@ class CorporateActionServiceTest : StringSpec({
         freshAliases.fetchAll().single().oldTicker shouldBe "SULA11"
         freshAliases.fetchAll().single().canonicalTicker shouldBe "RDOR3"
         coVerify { attributions.save(capture(slice)) }
-        slice.captured.quantity.compareTo(BigDecimal("61.986")) shouldBe 0
+        // The merged whole-share rule floors the slice too: 60 × 1.0331 = 61.986 → 61.
+        slice.captured.quantity.compareTo(BigDecimal("61")) shouldBe 0
         coVerify(exactly = 1) { positionService.reproject("RDOR3") }
         coVerify(exactly = 0) { repository.saveCashMovement(any()) }
     }

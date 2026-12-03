@@ -88,26 +88,10 @@ class B3MovementsParser : IMovementsParser {
                 ?.takeIf { it.firstCellNum >= 0 }
                 ?.let { parseRow(it, headers, formatter) }
         }
-        // The fraction leaves custody in a `Fração em Ativos` debit and is auctioned in a later
-        // `Leilão de Fração` credit. Booking the auction as a single SELL already removes the
-        // quantity and lands the cash, so a debit paired with an auction (same ticker and quantity)
-        // is not a second removal. An unpaired debit is never silently dropped — it queues for the
-        // owner as an OTHER row.
-        val auctionKeys = rows.filterIsInstance<RoutedRow.Auction>()
-            .map { it.ticker to it.quantity }
-            .toSet()
-        val routed = rows.flatMap { row ->
-            when {
-                row is RoutedRow.Auction -> listOf(RoutedRow.Trade(row.payload))
-                row is RoutedRow.FractionDebit && (row.ticker to row.quantity) in auctionKeys -> emptyList()
-                row is RoutedRow.FractionDebit -> listOf(RoutedRow.Action(row.creation))
-                else -> listOf(row)
-            }
-        }
         return MovementsRouting(
-            trades = routed.filterIsInstance<RoutedRow.Trade>().map { it.payload },
-            incomes = routed.filterIsInstance<RoutedRow.Income>().map { it.creation },
-            corporateActions = withOrdinals(routed.filterIsInstance<RoutedRow.Action>().map { it.creation }),
+            trades = rows.filterIsInstance<RoutedRow.Trade>().map { it.payload },
+            incomes = rows.filterIsInstance<RoutedRow.Income>().map { it.creation },
+            corporateActions = withOrdinals(rows.filterIsInstance<RoutedRow.Action>().map { it.creation }),
         )
     }
 
@@ -134,12 +118,9 @@ class B3MovementsParser : IMovementsParser {
             "COMPRA" -> trade(parsed, TradeSide.BUY)
             "VENDA" -> trade(parsed, TradeSide.SELL)
             "DIVIDENDO", "JCP", "JUROS SOBRE CAPITAL PROPRIO", "RENDIMENTO" -> income(parsed)
-            // A fraction sold at auction (cash-in-lieu) and a listed redemption are both disposals:
-            // book them as a SELL so the quantity leaves and the cash lands, and the tax ledger sees
-            // the disposal. The auction also pairs with its custody debit (see `route`).
-            "LEILAO DE FRACAO" -> RoutedRow.Auction(liquidation(parsed))
+            // A listed redemption is a whole-share disposal: book it as a SELL so the position is
+            // removed and the cash lands, and the tax ledger sees the disposal.
             "RESGATE" -> RoutedRow.Trade(liquidation(parsed))
-            "FRACAO EM ATIVOS" -> fractionDebit(parsed)
             else -> RoutedRow.Action(corporateAction(parsed))
         }
     }
@@ -156,9 +137,14 @@ class B3MovementsParser : IMovementsParser {
 
     // Rows the go-live scope leaves out: Renda Fixa (already dropped by the ticker), broker-to-broker
     // transfers (a custody move with no ledger effect), transferred-income pairs (the original row
-    // is in the file) and subscription rights (a separate 15% book). The known rights rows are
-    // skipped by label so they do not flood the review queue. A synthetic "Cessão"/"Subscrição"
-    // label is not matched here; only the real note's "… de Direitos" forms are.
+    // is in the file), subscription rights (a separate 15% book) and the fraction auction pair. A
+    // fraction-producing event floors to whole shares at grant time (B3 credits whole shares only),
+    // so the sub-share remainder never enters custody; its value is already in Caixa because the
+    // position value dropped by the fraction. The `Fração em Ativos` debit and `Leilão de Fração`
+    // credit are therefore statements of that flooring, not a second quantity/cash movement, so they
+    // are skipped rather than queued or sold. The known rights rows are skipped by label so they do
+    // not flood the review queue; a synthetic "Cessão"/"Subscrição" label is not matched here, only
+    // the real note's "… de Direitos" forms are.
     private fun isOutOfScope(type: String): Boolean {
         val label = normalized(type)
         return label == "TRANSFERENCIA" ||
@@ -168,7 +154,9 @@ class B3MovementsParser : IMovementsParser {
             label.startsWith("DIREITO") ||
             label.startsWith("CESSAO DE DIREITOS") ||
             label == "RECIBO DE SUBSCRICAO" ||
-            label == "SOLICITACAO DE SUBSCRICAO"
+            label == "SOLICITACAO DE SUBSCRICAO" ||
+            label == "LEILAO DE FRACAO" ||
+            label == "FRACAO EM ATIVOS"
     }
 
     private fun trade(row: MovementRow, side: TradeSide): RoutedRow.Trade {
@@ -219,10 +207,10 @@ class B3MovementsParser : IMovementsParser {
         )
     }
 
-    // A fraction sold at auction and a listed redemption are disposals, not cash-only events: both
-    // remove the quantity and pay the cash. The file's `Valor` is the authoritative proceeds, so the
-    // stored unit price is `Valor / Quantidade` (the auction price is rounded in the export). A row
-    // that lacks a positive quantity or a price stages with an error rather than booking a guess.
+    // A listed-asset redemption is a disposal, not a cash-only event: it removes the whole quantity
+    // and pays the cash. The file's `Valor` is the authoritative proceeds, so the stored unit price is
+    // `Valor / Quantidade`. A row that lacks a positive quantity or a price stages with an error
+    // rather than booking a guess.
     private fun liquidation(row: MovementRow): ImportRowPayload {
         val quantity = row.quantity
         val unitPrice = when {
@@ -247,21 +235,6 @@ class B3MovementsParser : IMovementsParser {
             error = error,
         )
     }
-
-    // The custody debit half of a fraction pair. The cash arrives later on its `Leilão de Fração`
-    // credit, so the debit itself is only a statement: it is paired away in `route`, or kept as an
-    // OTHER review row when no auction names it.
-    private fun fractionDebit(row: MovementRow): RoutedRow.FractionDebit = RoutedRow.FractionDebit(
-        ticker = row.ticker,
-        quantity = row.quantity ?: BigDecimal.ZERO,
-        creation = CorporateActionCreation(
-            ticker = row.ticker,
-            kind = CorporateActionKind.OTHER,
-            exDate = row.date,
-            rawType = row.type,
-            source = CorporateActionSource.B3_MOVEMENTS,
-        ),
-    )
 
     private fun corporateAction(row: MovementRow): CorporateActionCreation {
         val kind = kind(row)
@@ -381,20 +354,6 @@ class B3MovementsParser : IMovementsParser {
         data class Trade(val payload: ImportRowPayload) : RoutedRow()
         data class Income(val creation: IncomeCreation) : RoutedRow()
         data class Action(val creation: CorporateActionCreation) : RoutedRow()
-
-        // The auction half of a fraction pair: a SELL that also names the (ticker, quantity) a
-        // `Fração em Ativos` debit must match to be netted away.
-        data class Auction(val payload: ImportRowPayload) : RoutedRow() {
-            val ticker: String get() = requireNotNull(payload.ticker) { "an auction has no ticker" }
-            val quantity: BigDecimal get() = payload.quantity
-        }
-
-        // The custody debit half of a pair, carrying the OTHER row it becomes when no auction names it.
-        data class FractionDebit(
-            val ticker: String,
-            val quantity: BigDecimal,
-            val creation: CorporateActionCreation,
-        ) : RoutedRow()
     }
 
     private companion object {

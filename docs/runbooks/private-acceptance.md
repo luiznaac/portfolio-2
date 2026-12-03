@@ -102,12 +102,14 @@ whole-window workbook through the web UI. Review and apply. The negócios book i
 the end of the Notas.
 
 **A3 · B3 Movimentação (corporate actions).** Importações · Ações corporativas → `Importar
-movimentações`: upload the Movimentação workbook. The two ledger-significant disposal labels are now
-booked automatically, never parked for acknowledgement: a `Leilão de Fração` (cash-in-lieu sold at
-auction) and a listed-asset `Resgate` each land as a **SELL** — the quantity leaves the position and
-the proceeds land in Caixa — so acknowledging them is no longer the path, and a `Fração em Ativos`
-debit paired with its auction is netted away (not removed twice). An **unpaired** `Fração em Ativos`
-still appears in the queue, because the auction that would have disposed of it is missing.
+movimentações`: upload the Movimentação workbook. Quantity events floor to whole shares (B3 credits
+whole shares only), so the sub-share remainder of a bonificação/desdobro/incorporação never enters
+custody; its value is already in Caixa because the position value dropped by the fraction. The
+`Fração em Ativos` debit and `Leilão de Fração` credit are the statements of that flooring, so the
+parser skips them rather than booking a second quantity or cash movement. A listed-asset `Resgate` is
+a whole-share disposal and is booked automatically as a **SELL** — the position leaves and the
+proceeds land in Caixa — so it is not acknowledged. Resolve the grant events first so their quantities
+floor (and the fraction value lands in Caixa).
 
 Review the `Fila de revisão` and resolve each remaining event by supplying what the export lacked:
 

@@ -119,27 +119,7 @@ class B3MovementsRealLayoutTest : DescribeSpec({
             routing.corporateActions.single().ticker shouldBe "PETR4"
         }
 
-        it("books Leilão de Fração as a small SELL carrying the auction cash") {
-            val routing = parser.parse(
-                "movimentacao.xlsx",
-                b3Workbook(
-                    REAL_MOVEMENTS_HEADERS,
-                    listOf(realRow("Leilão de Fração", "ALUP11 - ALUPAR INVESTIMENTO S/A", 0.8, 29.125, 23.29)),
-                ),
-            )
-
-            routing.corporateActions shouldBe emptyList()
-            val trade = routing.trades.single()
-            trade.side shouldBe TradeSide.SELL
-            trade.ticker shouldBe "ALUP11"
-            trade.quantity.compareTo(BigDecimal("0.8")) shouldBe 0
-            // The file's Valor is authoritative, so the stored unit price is value / quantity.
-            trade.unitPrice.multiply(trade.quantity).setScale(2, RoundingMode.HALF_UP)
-                .compareTo(BigDecimal("23.29")) shouldBe 0
-            trade.error shouldBe null
-        }
-
-        it("nets a Fração em Ativos debit against its Leilão and queues an unpaired one") {
+        it("skips the fraction auction and its custody debit — the floor already paid the cash into Caixa") {
             val routing = parser.parse(
                 "movimentacao.xlsx",
                 b3Workbook(
@@ -152,12 +132,10 @@ class B3MovementsRealLayoutTest : DescribeSpec({
                 ),
             )
 
-            // Only the auction SELL removes the paired fraction; the debit is not a second removal.
-            routing.trades.map { it.ticker } shouldBe listOf("ALUP11")
-            routing.trades.single().side shouldBe TradeSide.SELL
-            // The unpaired debit is never silently dropped: it waits as an OTHER review row.
-            routing.corporateActions.map { it.kind } shouldBe listOf(CorporateActionKind.OTHER)
-            routing.corporateActions.single().ticker shouldBe "EZTC3"
+            // B3 credits whole shares only: the fraction never enters custody, so booking the
+            // auction as a SELL would remove it a second time. Neither row moves the ledger.
+            routing.trades shouldBe emptyList()
+            routing.corporateActions shouldBe emptyList()
         }
 
         it("books a listed Resgate as a SELL disposal and drops the RF resgates") {

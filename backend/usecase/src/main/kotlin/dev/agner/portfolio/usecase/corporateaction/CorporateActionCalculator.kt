@@ -38,9 +38,9 @@ object CorporateActionCalculator {
         CorporateActionKind.SPLIT,
         CorporateActionKind.TICKER_CHANGE,
         CorporateActionKind.INCORPORATION,
-        -> ratio(action)?.let { quantity.multiply(it) } ?: quantity
+        -> ratio(action)?.let { quantity.multiply(it).wholeShares() } ?: quantity
         CorporateActionKind.BONUS_SHARES ->
-            ratio(action)?.let { quantity.multiply(BigDecimal.ONE.add(it)) } ?: quantity
+            ratio(action)?.let { quantity.multiply(BigDecimal.ONE.add(it)).wholeShares() } ?: quantity
         CorporateActionKind.REVERSE_SPLIT ->
             ratio(action)?.let { quantity.divide(it, 0, RoundingMode.FLOOR) } ?: quantity
         else -> quantity
@@ -58,10 +58,16 @@ object CorporateActionCalculator {
         else -> null
     }
 
+    // B3 credits whole shares only: a bonificação/desdobramento/conversion is done in integers and
+    // the leftover fraction is auctioned off (leilão de fração) for cash. Every quantity event
+    // therefore floors the stored quantity; the per-share cost is preserved, so the floored
+    // fraction carries its own cost away with it rather than inflating the remaining shares.
     private fun split(position: Position, action: CorporateAction): Position {
         val ratio = ratio(action) ?: return position
+        val quantity = position.quantity.multiply(ratio).wholeShares()
+        if (quantity.signum() <= 0) return position.copy(quantity = quantity, averagePrice = BigDecimal.ZERO)
         return position.copy(
-            quantity = position.quantity.multiply(ratio),
+            quantity = quantity,
             averagePrice = position.averagePrice.divide(ratio, SCALE, RoundingMode.HALF_UP),
         )
     }
@@ -76,13 +82,18 @@ object CorporateActionCalculator {
 
     private fun bonusShares(position: Position, action: CorporateAction): Position {
         val ratio = ratio(action) ?: return position
-        val newQuantity = position.quantity.multiply(BigDecimal.ONE.add(ratio))
-        if (newQuantity.signum() <= 0) return position.copy(quantity = newQuantity, averagePrice = BigDecimal.ZERO)
+        // The entitled quantity keeps its fraction so the average price is computed over the whole
+        // entitlement; only the stored quantity is floored to the shares B3 actually credits.
+        val entitledQuantity = position.quantity.multiply(BigDecimal.ONE.add(ratio))
+        val newQuantity = entitledQuantity.wholeShares()
+        if (newQuantity.signum() <= 0 || entitledQuantity.signum() <= 0) {
+            return position.copy(quantity = newQuantity, averagePrice = BigDecimal.ZERO)
+        }
         val priorCost = position.quantity.multiply(position.averagePrice)
         val grantedCost = position.quantity.multiply(action.declaredValuePerShare ?: BigDecimal.ZERO)
         return position.copy(
             quantity = newQuantity,
-            averagePrice = priorCost.add(grantedCost).divide(newQuantity, SCALE, RoundingMode.HALF_UP),
+            averagePrice = priorCost.add(grantedCost).divide(entitledQuantity, SCALE, RoundingMode.HALF_UP),
         )
     }
 
@@ -127,3 +138,7 @@ object CorporateActionCalculator {
     private fun ratio(action: CorporateAction): BigDecimal? =
         action.ratio?.takeIf { it.signum() > 0 }
 }
+
+// A listed-asset custody quantity is always a whole number of shares; the sub-share remainder of a
+// bonificação/desdobramento/conversion is auctioned off by B3, never held.
+private fun BigDecimal.wholeShares(): BigDecimal = setScale(0, RoundingMode.FLOOR)

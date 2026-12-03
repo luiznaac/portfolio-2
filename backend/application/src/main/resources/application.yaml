@@ -12,8 +12,10 @@ gateways:
   sgs:
     host: 'https://api.bcb.gov.br'
   brapi:
-    host: 'https://brapi.dev'
-    token: ${BRAPI_TOKEN:}
+    # Overridden to a local stub for acceptance (e.g. GATEWAYS_BRAPI_HOST=http://brapi-stub:8787);
+    # left unset, it is the live paid provider.
+    host: ${GATEWAYS_BRAPI_HOST:https://brapi.dev}
+    token: ${GATEWAYS_BRAPI_TOKEN:${BRAPI_TOKEN:}}
   yahoo:
     host: 'https://query1.finance.yahoo.com'
   bacen:
