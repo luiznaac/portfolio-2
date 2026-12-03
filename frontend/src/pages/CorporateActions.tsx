@@ -10,7 +10,8 @@ import {
 import type { BrapiSyncReport, CorporateAction } from "../api/types.ts";
 import { Button } from "../components/Button.tsx";
 import { Chip } from "../components/Chip.tsx";
-import { Field, Input } from "../components/Field.tsx";
+import { DateField } from "../components/DateField.tsx";
+import { Field, Input, inputClassName } from "../components/Field.tsx";
 import { Panel } from "../components/Panel.tsx";
 import {
   type CorporateActionRow,
@@ -235,16 +236,24 @@ function ReviewRow({ action }: { action: CorporateAction }) {
       <div className="mt-2 flex flex-wrap items-end gap-2">
         {fields.map((field) => (
           <Field key={field} label={RESOLUTION_FIELD_LABELS[field]}>
-            <Input
-              type={field === "target_ticker" ? "text" : field === "ex_date" ? "date" : "number"}
-              step={field === "target_ticker" || field === "ex_date" ? undefined : "any"}
-              min={field === "target_ticker" || field === "ex_date" ? undefined : 0}
-              value={draft[field] ?? ""}
-              onChange={(event) =>
-                setDraft((previous) => ({ ...previous, [field]: event.target.value }))
-              }
-              className="w-32"
-            />
+            {field === "ex_date" ? (
+              <DateField
+                value={draft[field] ?? ""}
+                onChange={(exDate) => setDraft((previous) => ({ ...previous, [field]: exDate }))}
+                className={`${inputClassName} w-32`}
+              />
+            ) : (
+              <Input
+                type={field === "target_ticker" ? "text" : "number"}
+                step={field === "target_ticker" ? undefined : "any"}
+                min={field === "target_ticker" ? undefined : 0}
+                value={draft[field] ?? ""}
+                onChange={(event) =>
+                  setDraft((previous) => ({ ...previous, [field]: event.target.value }))
+                }
+                className="w-32"
+              />
+            )}
           </Field>
         ))}
         <Button

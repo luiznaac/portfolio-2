@@ -19,7 +19,8 @@ import type {
 } from "../api/types.ts";
 import { Button } from "../components/Button.tsx";
 import { Chip } from "../components/Chip.tsx";
-import { Field, Input } from "../components/Field.tsx";
+import { DateField } from "../components/DateField.tsx";
+import { Field, Input, inputClassName } from "../components/Field.tsx";
 import { Kpi } from "../components/Kpi.tsx";
 import { Panel } from "../components/Panel.tsx";
 import { PeriodRail } from "../components/PeriodRail.tsx";
@@ -578,10 +579,10 @@ function HarvestRow({ proposal }: { proposal: HarvestProposal }) {
         <form onSubmit={handleSubmit} className="mt-2 space-y-2" data-testid="harvest-pair-form">
           <div className="flex flex-wrap gap-2">
             <Field label="Venda em">
-              <Input
-                type="date"
+              <DateField
                 value={form.sellDate}
-                onChange={(event) => patch({ sellDate: event.target.value })}
+                onChange={(sellDate) => patch({ sellDate })}
+                className={inputClassName}
               />
             </Field>
             <Field label="Quantidade">
@@ -603,10 +604,10 @@ function HarvestRow({ proposal }: { proposal: HarvestProposal }) {
               />
             </Field>
             <Field label="Recompra em">
-              <Input
-                type="date"
+              <DateField
                 value={form.rebuyDate}
-                onChange={(event) => patch({ rebuyDate: event.target.value })}
+                onChange={(rebuyDate) => patch({ rebuyDate })}
+                className={inputClassName}
               />
             </Field>
             <Field label="Quantidade">

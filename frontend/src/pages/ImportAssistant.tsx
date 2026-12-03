@@ -25,6 +25,7 @@ import type {
 import { Badge } from "../components/Badge.tsx";
 import { Button } from "../components/Button.tsx";
 import { Chip } from "../components/Chip.tsx";
+import { DateField } from "../components/DateField.tsx";
 import { ImportOutcomeSummary } from "../components/ImportOutcomeSummary.tsx";
 import { ImportProvenance, shortHash } from "../components/ImportProvenance.tsx";
 import { Panel } from "../components/Panel.tsx";
@@ -1154,12 +1155,11 @@ function SnapshotDateField({
       <label htmlFor="snapshot-date" className="font-medium text-ink">
         Data da posição
       </label>
-      <input
+      <DateField
         id="snapshot-date"
         data-testid="snapshot-date"
-        type="date"
         value={value}
-        onChange={(event) => onChange(event.target.value)}
+        onChange={onChange}
         className={FIELD}
       />
       <span className="text-ink-dim">
