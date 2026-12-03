@@ -180,6 +180,13 @@ class B3MovementsRealLayoutTest : DescribeSpec({
 
             routing.corporateActions.map { it.kind } shouldBe
                 listOf(CorporateActionKind.OTHER, CorporateActionKind.INCORPORATION)
+            // A restatement carries its credited quantity and its label, so the owner can promote it
+            // to a multi-outcome conversion by supplying only the source code.
+            val restatement = routing.corporateActions[0]
+            restatement.ticker shouldBe "PETR4"
+            restatement.rawType shouldBe "Atualização"
+            restatement.grantedQuantity?.compareTo(BigDecimal("117")) shouldBe 0
+            restatement.needsReview() shouldBe true
             val incorporation = routing.corporateActions[1]
             incorporation.ticker shouldBe "RDOR3"
             incorporation.grantedQuantity?.compareTo(BigDecimal("103.31")) shouldBe 0

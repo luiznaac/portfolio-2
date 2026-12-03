@@ -7,6 +7,7 @@ import dev.agner.portfolio.usecase.catalog.model.AssetClass
 import dev.agner.portfolio.usecase.catalog.model.AssetKind
 import dev.agner.portfolio.usecase.catalog.model.CatalogEntry
 import dev.agner.portfolio.usecase.corporateAction
+import dev.agner.portfolio.usecase.corporateaction.model.ConversionOutcomeInput
 import dev.agner.portfolio.usecase.corporateaction.model.CorporateActionCreation
 import dev.agner.portfolio.usecase.corporateaction.model.CorporateActionKind
 import dev.agner.portfolio.usecase.corporateaction.model.CorporateActionResolution
@@ -635,6 +636,198 @@ class CorporateActionServiceTest : StringSpec({
         }
 
         coVerify(exactly = 0) { repository.update(any(), any(), any()) }
+    }
+
+    "resolving a suspected restatement creates the survivor and its redeemable leg at the allocated cost" {
+        val freshAliases = tickerAliasesRepository()
+        val converting = renamingService(freshAliases)
+        val parked = corporateAction(
+            CorporateActionKind.OTHER,
+            id = 7,
+            ticker = "CPLE3",
+            grantedQuantity = "100",
+            rawType = "Atualização",
+            fileHash = "file-1",
+            status = CorporateActionStatus.NEEDS_REVIEW,
+        )
+        val sibling = corporateAction(
+            CorporateActionKind.OTHER,
+            id = 8,
+            ticker = "CPLE7",
+            grantedQuantity = "100",
+            rawType = "Atualização",
+            fileHash = "file-1",
+            status = CorporateActionStatus.NEEDS_REVIEW,
+        )
+        coEvery { repository.fetchById(7) } returns parked
+        coEvery { repository.fetchAll() } returns listOf(parked, sibling)
+        coEvery { positionService.positionBefore("CPLE5", date) } returns
+            Position("CPLE5", BigDecimal("100"), BigDecimal("10"))
+        coEvery { positionService.positionBefore("CPLE3", date) } returns
+            Position("CPLE3", BigDecimal.ZERO, BigDecimal.ZERO)
+        val survivor = slot<CorporateActionCreation>()
+        coEvery { repository.update(7, capture(survivor), CorporateActionStatus.APPLIED) } answers {
+            survivor.captured.toModel(status = CorporateActionStatus.APPLIED, id = 7)
+        }
+        val outcome = slot<CorporateActionCreation>()
+        coEvery { repository.save(capture(outcome), CorporateActionStatus.APPLIED) } answers {
+            outcome.captured.toModel(status = CorporateActionStatus.APPLIED, id = 8)
+        }
+
+        converting.resolve(7, CorporateActionResolution(targetTicker = "CPLE5"))
+
+        // The source's R$ 1.000 cost is carried across the two granted units, R$ 500 each.
+        survivor.captured.kind shouldBe CorporateActionKind.CONVERSION
+        survivor.captured.ticker shouldBe "CPLE3"
+        survivor.captured.targetTicker shouldBe "CPLE5"
+        survivor.captured.grantedQuantity?.compareTo(BigDecimal("100")) shouldBe 0
+        survivor.captured.ratio?.compareTo(BigDecimal("1")) shouldBe 0
+        survivor.captured.declaredValuePerShare?.compareTo(BigDecimal("5")) shouldBe 0
+        (survivor.captured.conversionGroup != null) shouldBe true
+
+        outcome.captured.ticker shouldBe "CPLE7"
+        outcome.captured.kind shouldBe CorporateActionKind.CONVERSION
+        outcome.captured.ratio shouldBe null
+        outcome.captured.declaredValuePerShare?.compareTo(BigDecimal("5")) shouldBe 0
+        outcome.captured.conversionGroup shouldBe survivor.captured.conversionGroup
+
+        coVerify { catalog.remapTicker("CPLE5", "CPLE3") }
+        freshAliases.fetchAll().single().let {
+            it.oldTicker shouldBe "CPLE5"
+            it.canonicalTicker shouldBe "CPLE3"
+        }
+        coVerify { repository.delete(8) }
+        coVerify(exactly = 1) { positionService.reproject("CPLE3") }
+        coVerify(exactly = 1) { positionService.reproject("CPLE7") }
+    }
+
+    "a conversion preserves units of the survivor already held and keeps its own cost" {
+        val freshAliases = tickerAliasesRepository()
+        val converting = renamingService(freshAliases)
+        val parked = corporateAction(
+            CorporateActionKind.OTHER,
+            id = 7,
+            ticker = "CPLE3",
+            grantedQuantity = "100",
+            rawType = "Atualização",
+            fileHash = "file-1",
+            status = CorporateActionStatus.NEEDS_REVIEW,
+        )
+        coEvery { repository.fetchById(7) } returns parked
+        coEvery { repository.fetchAll() } returns listOf(parked)
+        coEvery { positionService.positionBefore("CPLE5", date) } returns
+            Position("CPLE5", BigDecimal("100"), BigDecimal("10"))
+        // The holder already owns 50 CPLE3 at R$ 8 before the event.
+        coEvery { positionService.positionBefore("CPLE3", date) } returns
+            Position("CPLE3", BigDecimal("50"), BigDecimal("8"))
+        val survivor = slot<CorporateActionCreation>()
+        coEvery { repository.update(7, capture(survivor), CorporateActionStatus.APPLIED) } answers {
+            survivor.captured.toModel(status = CorporateActionStatus.APPLIED, id = 7)
+        }
+        coEvery { repository.save(any(), CorporateActionStatus.APPLIED) } answers {
+            firstArg<CorporateActionCreation>().toModel(status = CorporateActionStatus.APPLIED, id = 8)
+        }
+
+        converting.resolve(
+            7,
+            CorporateActionResolution(
+                targetTicker = "CPLE5",
+                outcomes = listOf(ConversionOutcomeInput("CPLE7", BigDecimal("100"))),
+            ),
+        )
+
+        // Final survivor = 50 held + 100 granted = 150; its cost = own 400 + 100 × (source 1000 / 200
+        // granted units) = 900, so 6,00 per unit. The ratio turns the combined 150-unit book into 150.
+        survivor.captured.ratio?.compareTo(BigDecimal("1")) shouldBe 0
+        survivor.captured.grantedQuantity?.compareTo(BigDecimal("100")) shouldBe 0
+        survivor.captured.declaredValuePerShare?.compareTo(BigDecimal("6")) shouldBe 0
+    }
+
+    "a conversion with an invalid outcome is rejected before any write" {
+        val parked = corporateAction(
+            CorporateActionKind.OTHER,
+            id = 7,
+            ticker = "CPLE3",
+            grantedQuantity = "100",
+            rawType = "Atualização",
+            fileHash = "file-1",
+            status = CorporateActionStatus.NEEDS_REVIEW,
+        )
+        coEvery { repository.fetchById(7) } returns parked
+
+        shouldThrow<InvalidCorporateActionResolutionException> {
+            service.resolve(
+                7,
+                CorporateActionResolution(
+                    targetTicker = "CPLE5",
+                    outcomes = listOf(ConversionOutcomeInput("CPLE7", BigDecimal.ZERO)),
+                ),
+            )
+        }
+        coVerify(exactly = 0) { repository.update(any(), any(), any()) }
+    }
+
+    "retiring the restatement siblings spares a same-code row from another import" {
+        val freshAliases = tickerAliasesRepository()
+        val converting = renamingService(freshAliases)
+        val parked = corporateAction(
+            CorporateActionKind.OTHER,
+            id = 7,
+            ticker = "CPLE3",
+            grantedQuantity = "100",
+            rawType = "Atualização",
+            fileHash = "file-1",
+            status = CorporateActionStatus.NEEDS_REVIEW,
+        )
+        val sibling = corporateAction(
+            CorporateActionKind.OTHER,
+            id = 8,
+            ticker = "CPLE7",
+            grantedQuantity = "100",
+            rawType = "Atualização",
+            fileHash = "file-1",
+            status = CorporateActionStatus.NEEDS_REVIEW,
+        )
+        val unrelated = corporateAction(
+            CorporateActionKind.OTHER,
+            id = 9,
+            ticker = "CPLE7",
+            grantedQuantity = "7",
+            rawType = "Atualização",
+            fileHash = "file-2",
+            status = CorporateActionStatus.NEEDS_REVIEW,
+        )
+        coEvery { repository.fetchById(7) } returns parked
+        coEvery { repository.fetchAll() } returns listOf(parked, sibling, unrelated)
+        coEvery { positionService.positionBefore("CPLE5", date) } returns
+            Position("CPLE5", BigDecimal("100"), BigDecimal("10"))
+        coEvery { positionService.positionBefore("CPLE3", date) } returns
+            Position("CPLE3", BigDecimal.ZERO, BigDecimal.ZERO)
+        coEvery { repository.update(7, any(), CorporateActionStatus.APPLIED) } answers {
+            parked.copy(kind = CorporateActionKind.CONVERSION)
+        }
+        coEvery { repository.save(any(), CorporateActionStatus.APPLIED) } answers {
+            firstArg<CorporateActionCreation>().toModel(status = CorporateActionStatus.APPLIED, id = 8)
+        }
+
+        converting.resolve(7, CorporateActionResolution(targetTicker = "CPLE5"))
+
+        coVerify(exactly = 1) { repository.delete(8) }
+        coVerify(exactly = 0) { repository.delete(9) }
+    }
+
+    "a suspected restatement is surfaced as a conversion prompt on read" {
+        coEvery { repository.fetchAll() } returns listOf(
+            corporateAction(
+                CorporateActionKind.OTHER,
+                ticker = "CPLE7",
+                rawType = "Atualização",
+                grantedQuantity = "100",
+                status = CorporateActionStatus.NEEDS_REVIEW,
+            ),
+        )
+
+        service.fetchAll().single().reviewReason shouldBe "SUSPECTED_CONVERSION"
     }
 
     "resolving a manual review kind records it as handled without ledger effects" {

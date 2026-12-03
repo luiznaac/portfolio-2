@@ -195,6 +195,55 @@ class PositionCalculatorCorporateActionTest : StringSpec({
         // old average — the same position, a different cash entitlement.
         before.quantity.compareTo(BigDecimal("206")) shouldBe 0
     }
+
+    "a conversion survivor scales the combined book to its granted units at the allocated cost" {
+        // The alias folds the source into the survivor book before the replay: 100 combined units at
+        // R$ 10 become the survivor's granted units at the conversion's allocated basis.
+        val combined = listOf(buy(id = 1, ticker = "CPLE3", date = "2025-11-01", quantity = "100", unitPrice = "10"))
+        val conversion = corporateAction(
+            CorporateActionKind.CONVERSION,
+            ticker = "CPLE3",
+            exDate = "2025-12-22",
+            ratio = "1",
+            grantedQuantity = "100",
+            declaredValuePerShare = "5",
+            targetTicker = "CPLE5",
+        )
+
+        val position = PositionCalculator.replay("CPLE3", combined, listOf(conversion))
+
+        position.quantity.compareTo(BigDecimal("100")) shouldBe 0
+        position.averagePrice.compareTo(BigDecimal("5")) shouldBe 0
+    }
+
+    "a redeemable conversion leg is granted at its allocated basis and a later resgate realizes against it" {
+        val conversion = corporateAction(
+            CorporateActionKind.CONVERSION,
+            ticker = "CPLE7",
+            exDate = "2025-12-22",
+            grantedQuantity = "100",
+            declaredValuePerShare = "5",
+            targetTicker = "CPLE5",
+        )
+        val resgate = sell(
+            id = 1,
+            ticker = "CPLE7",
+            date = "2025-12-30",
+            quantity = "100",
+            unitPrice = "0.7749",
+        )
+
+        // The grant appears from nowhere in the ledger (the class only exists through the
+        // conversion), and the resgate removes it, so the position nets to zero.
+        PositionCalculator.replay("CPLE7", listOf(resgate), listOf(conversion))
+            .quantity.compareTo(BigDecimal("0")) shouldBe 0
+
+        // The disposal's fiscal basis is the conversion's allocated cost, not the redemption price:
+        // the gain/loss is proceeds minus this average.
+        val basis = PositionCalculator.positionBefore("CPLE7", listOf(resgate), listOf(conversion), resgate)
+        basis.quantity.compareTo(BigDecimal("100")) shouldBe 0
+        basis.averagePrice.compareTo(BigDecimal("5")) shouldBe 0
+    }
 })
 
 private fun buy(

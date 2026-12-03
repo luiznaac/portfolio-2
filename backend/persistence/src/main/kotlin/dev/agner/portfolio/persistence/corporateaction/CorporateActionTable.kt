@@ -31,8 +31,12 @@ object CorporateActionTable : IntIdTable("corporate_action") {
     val targetTicker = varchar("target_ticker", 12).nullable()
 
     // The holder's computed grant of a RIGHTS_ALLOTMENT (underlying units before the ex-date times
-    // the factor). Null on every other kind.
+    // the factor), or the units a CONVERSION row grants. Null on every other kind.
     val grantedQuantity = decimal("granted_quantity", 18, 6).nullable()
+
+    // The id linking the rows of one multi-outcome CONVERSION (survivor + redeemable outcomes).
+    // Null on every single-row event.
+    val conversionGroup = varchar("conversion_group", 36).nullable()
 
     // `source` is taken by ColumnSet, so the property differs from the column name (as in TradeTable).
     val sourceType = enumerationByName<CorporateActionSource>("source", 20)
@@ -58,6 +62,7 @@ class CorporateActionEntity(id: EntityID<Int>) : IntEntity(id) {
     var declaredValuePerShare by CorporateActionTable.declaredValuePerShare
     var targetTicker by CorporateActionTable.targetTicker
     var grantedQuantity by CorporateActionTable.grantedQuantity
+    var conversionGroup by CorporateActionTable.conversionGroup
     var sourceType by CorporateActionTable.sourceType
     var processNumber by CorporateActionTable.processNumber
     var rawType by CorporateActionTable.rawType
@@ -82,5 +87,6 @@ class CorporateActionEntity(id: EntityID<Int>) : IntEntity(id) {
         fileHash = fileHash,
         status = status,
         grantedQuantity = grantedQuantity,
+        conversionGroup = conversionGroup,
     )
 }

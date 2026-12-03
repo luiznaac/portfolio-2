@@ -35,6 +35,14 @@ data class CorporateAction(
     val fileHash: String? = null,
     val status: CorporateActionStatus,
     val grantedQuantity: BigDecimal? = null,
+    // The id linking the rows of one multi-outcome CONVERSION: the survivor and each redeemable
+    // outcome share it. Null on every single-row event. `ratio` is non-null on the survivor (the
+    // conversion factor its attribution slices scale by) and null on an outcome row.
+    val conversionGroup: String? = null,
+    // Read-only: why the engine parked the row, for the review queue. `SUSPECTED_CONVERSION` on an
+    // unclassified restatement (`Atualização`) under a code with no prior ledger history. Never
+    // stored; `fetchAll` derives it.
+    val reviewReason: String? = null,
 ) {
     val isApplied: Boolean get() = status == CorporateActionStatus.APPLIED
 
@@ -69,8 +77,11 @@ data class CorporateActionCreation(
     val ordinal: Int = 1,
     val fileHash: String? = null,
     // The holder's computed grant. The engine fills it when it settles a RIGHTS_ALLOTMENT, and the
-    // derived fallback carries the sold quantity directly. Null on every other kind.
+    // derived fallback carries the sold quantity directly. For a CONVERSION it is the units this row
+    // grants — the survivor's credit, or a redeemable outcome's credit. Null on every other kind.
     val grantedQuantity: BigDecimal? = null,
+    // The id linking the rows of one multi-outcome CONVERSION. See CorporateAction.conversionGroup.
+    val conversionGroup: String? = null,
 ) {
     fun normalized() = copy(
         ticker = ticker.normalizedTicker(),
@@ -91,6 +102,10 @@ data class CorporateActionCreation(
         // code converted in) and the granted quantity, but not a ratio — the engine derives it.
         val incorporationMissingTerms = kind == CorporateActionKind.INCORPORATION &&
             (targetTicker == null || !grantedQuantity.isPositive())
+        // A conversion row needs the same terms as an incorporation: the source it converted from and
+        // the units this leg grants. The ratio (survivor) and per-unit cost are derived at resolve.
+        val conversionMissingTerms = kind == CorporateActionKind.CONVERSION &&
+            (targetTicker == null || !grantedQuantity.isPositive())
         return exDate == null ||
             kind.requiresReview ||
             (kind.isQuantityEvent && !ratio.isPositive()) ||
@@ -98,7 +113,8 @@ data class CorporateActionCreation(
             (kind.isCashOnly && !declaredValuePerShare.isPositive()) ||
             (kind == CorporateActionKind.TICKER_CHANGE && targetTicker == null) ||
             (kind == CorporateActionKind.RIGHTS_ALLOTMENT && (targetTicker == null || !ratio.isPositive())) ||
-            incorporationMissingTerms
+            incorporationMissingTerms ||
+            conversionMissingTerms
     }
 }
 

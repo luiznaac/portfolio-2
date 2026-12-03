@@ -28,6 +28,11 @@ object CorporateActionCalculator {
         CorporateActionKind.BONUS_SHARES -> bonusShares(position, action)
         CorporateActionKind.CAPITAL_RETURN -> capitalReturn(position, action)
         CorporateActionKind.RIGHTS_ALLOTMENT -> rightsAllotment(position, action)
+        // A conversion row sets the position to the units it grants at the cost basis the conversion
+        // allocated to this leg. The survivor row's book already carries the combined source cost via
+        // the alias; this replaces it with the survivor's allocated share, and each redeemable row
+        // on its own code starts from its granted units at the same per-unit basis.
+        CorporateActionKind.CONVERSION -> conversion(position, action)
         else -> position
     }
 
@@ -38,6 +43,7 @@ object CorporateActionCalculator {
         CorporateActionKind.SPLIT,
         CorporateActionKind.TICKER_CHANGE,
         CorporateActionKind.INCORPORATION,
+        CorporateActionKind.CONVERSION,
         -> ratio(action)?.let { quantity.multiply(it).wholeShares() } ?: quantity
         CorporateActionKind.BONUS_SHARES ->
             ratio(action)?.let { quantity.multiply(BigDecimal.ONE.add(it)).wholeShares() } ?: quantity
@@ -109,6 +115,33 @@ object CorporateActionCalculator {
         return position.copy(
             quantity = newQuantity,
             averagePrice = priorCost.divide(newQuantity, SCALE, RoundingMode.HALF_UP),
+        )
+    }
+
+    // A conversion row moves a position to the units its outcome grants, at the cost basis the
+    // conversion allocated to that leg. The survivor carries a ratio (it scales the combined
+    // source+survivor book, preserving any survivor units already held); an outcome row has no ratio
+    // and starts its newly-created code from the granted units. B3 credits whole shares, so both
+    // floor. The stored per-unit basis is the leg's own share of the source's carried cost, so a
+    // later sale of a redeemable leg realizes against it (never zero unless the whole book was).
+    private fun conversion(position: Position, action: CorporateAction): Position {
+        val factor = ratio(action)
+        if (factor != null) {
+            val quantity = position.quantity.multiply(factor).wholeShares()
+            if (quantity.signum() <= 0) return position.copy(quantity = quantity, averagePrice = BigDecimal.ZERO)
+            val average = action.declaredValuePerShare
+                ?: position.averagePrice.divide(factor, SCALE, RoundingMode.HALF_UP)
+            return position.copy(
+                quantity = quantity,
+                averagePrice = average.max(BigDecimal.ZERO).setScale(SCALE, RoundingMode.HALF_UP),
+            )
+        }
+        val granted = action.grantedQuantity?.wholeShares() ?: return position
+        if (granted.signum() <= 0) return position.copy(quantity = granted, averagePrice = BigDecimal.ZERO)
+        val perUnit = action.declaredValuePerShare ?: position.averagePrice
+        return position.copy(
+            quantity = granted,
+            averagePrice = perUnit.max(BigDecimal.ZERO).setScale(SCALE, RoundingMode.HALF_UP),
         )
     }
 

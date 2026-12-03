@@ -262,9 +262,13 @@ class B3MovementsParser : IMovementsParser {
             source = CorporateActionSource.B3_MOVEMENTS,
             processNumber = row.processNumber,
             rawType = row.type,
-            // An incorporation credits the surviving ticker it names; the granted quantity is the
-            // credit, and the source ticker (the code converted in) is what the owner must supply.
-            grantedQuantity = if (kind == CorporateActionKind.INCORPORATION) {
+            // An incorporation or a restatement (`Atualização`) credits the code it names; the
+            // granted quantity is that credit. For an incorporation the source ticker (the code
+            // converted in) is what the owner supplies; for a restatement the credit is the leg's
+            // grant when the owner promotes it to a multi-outcome conversion.
+            grantedQuantity = if (
+                kind == CorporateActionKind.INCORPORATION || kind == CorporateActionKind.OTHER
+            ) {
                 row.quantity?.takeIf { it.signum() > 0 }
             } else {
                 null

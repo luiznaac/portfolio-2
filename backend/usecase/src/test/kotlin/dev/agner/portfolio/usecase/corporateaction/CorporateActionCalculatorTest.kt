@@ -161,6 +161,46 @@ class CorporateActionCalculatorTest : StringSpec({
             .shouldBeNull()
     }
 
+    "a conversion row sets its granted units at the allocated per-unit cost" {
+        val after = CorporateActionCalculator.apply(
+            position(quantity = "0", average = "0"),
+            action(CorporateActionKind.CONVERSION, grantedQuantity = "100", declaredValue = "5"),
+        )
+
+        after.quantity.compareTo(bd("100")) shouldBe 0
+        after.averagePrice.compareTo(bd("5")) shouldBe 0
+    }
+
+    "a conversion survivor replaces the combined book with its granted units at the allocated cost" {
+        val after = CorporateActionCalculator.apply(
+            position(quantity = "100", average = "10"),
+            action(CorporateActionKind.CONVERSION, grantedQuantity = "100", declaredValue = "5", ratio = "1"),
+        )
+
+        after.quantity.compareTo(bd("100")) shouldBe 0
+        after.averagePrice.compareTo(bd("5")) shouldBe 0
+    }
+
+    "a conversion grant floors to whole shares" {
+        val after = CorporateActionCalculator.apply(
+            position(quantity = "0", average = "0"),
+            action(CorporateActionKind.CONVERSION, grantedQuantity = "100.9", declaredValue = "5"),
+        )
+
+        after.quantity.compareTo(bd("100")) shouldBe 0
+    }
+
+    "a conversion with a ratio scales attribution slices like a split; an outcome without one leaves them" {
+        CorporateActionCalculator.scaleQuantity(
+            bd("30"),
+            action(CorporateActionKind.CONVERSION, ratio = "2", grantedQuantity = "60"),
+        ).compareTo(bd("60")) shouldBe 0
+        CorporateActionCalculator.scaleQuantity(
+            bd("30"),
+            action(CorporateActionKind.CONVERSION, grantedQuantity = "60"),
+        ).compareTo(bd("30")) shouldBe 0
+    }
+
     "attribution slices scale by the event factor, with the grupamento floored" {
         CorporateActionCalculator.scaleQuantity(bd("30"), split("2")).compareTo(bd("60")) shouldBe 0
         CorporateActionCalculator.scaleQuantity(bd("30"), bonus(ratio = "0.1", declaredValue = null))
