@@ -9,6 +9,13 @@ import dev.agner.portfolio.usecase.income.model.TaxNature
 // movement export does not carry. OTHER is the catch-all for a movement type the parser does not
 // classify (an RF row, an unknown label): it is queued, never dropped.
 //
+// CONVERSION is the multi-outcome class unification (ISO 15022 `CONV`): a source code becomes a
+// surviving class plus, optionally, one or more redeemable classes. It is stored as a group of
+// linked rows — the survivor and each outcome on its own code — so the ordinary single-ticker
+// replay applies each leg. The redeemed leg is disposed by the shipped `RESGATE` sale (a capital
+// gain against its allocated basis, never a return of capital), so no separate redemption kind is
+// needed.
+//
 // The English keys are what the API serialises; the canonical pt-BR labels (desdobramento,
 // grupamento, bonificação em ações, restituição, …) live in the frontend.
 enum class CorporateActionKind {
@@ -20,6 +27,7 @@ enum class CorporateActionKind {
     RIGHTS_ASSIGNMENT,
     RIGHTS_ALLOTMENT,
     INCORPORATION,
+    CONVERSION,
     MERGER,
     SPIN_OFF,
     CAPITAL_RETURN,
@@ -32,12 +40,12 @@ enum class CorporateActionKind {
     val isQuantityEvent: Boolean
         get() = this == SPLIT || this == REVERSE_SPLIT || this == BONUS_SHARES
 
-    // A rename or an incorporation is an identity move, so it applies before any other event of its
-    // own date: a quantity event keyed to either the old or the new code then lands on the one
-    // canonical book. The import batch and the position replay both order by this rank before the
-    // ordinal.
+    // A rename, an incorporation or a conversion is an identity move, so it applies before any other
+    // event of its own date: a quantity event keyed to either the old or the new code then lands on
+    // the one canonical book. The import batch and the position replay both order by this rank
+    // before the ordinal.
     val replayRank: Int
-        get() = if (this == TICKER_CHANGE || this == INCORPORATION) 0 else 1
+        get() = if (this == TICKER_CHANGE || this == INCORPORATION || this == CONVERSION) 0 else 1
 
     // Kinds that pay cash without changing the quantity.
     val isCashOnly: Boolean
@@ -45,9 +53,9 @@ enum class CorporateActionKind {
 
     // Kinds the engine refuses to apply on its own. A rights issue and a rights assignment are
     // voluntary and priced by the holder; a merger/spin-off carries an assembly-fixed exchange ratio
-    // that is not in the export; OTHER is an unclassified row. A rights allotment and an
-    // incorporation are computable once their terms are present (the rights factor; the source ticker
-    // and granted quantity), so they are applied (see CorporateActionCreation.needsReview).
+    // that is not in the export; OTHER is an unclassified row. A rights allotment, an incorporation
+    // and a conversion are computable once their terms are present (the rights factor; the source
+    // ticker and granted quantity), so they are applied (see CorporateActionCreation.needsReview).
     val requiresReview: Boolean
         get() = this == RIGHTS_ISSUE || this == RIGHTS_ASSIGNMENT || this == MERGER ||
             this == SPIN_OFF || this == OTHER

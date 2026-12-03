@@ -225,6 +225,50 @@ describe("an incorporation", () => {
   });
 });
 
+describe("a suspected conversion", () => {
+  const restatement: CorporateAction = {
+    ...split,
+    id: 8,
+    ticker: "CPLE7",
+    kind: "OTHER",
+    ratio: undefined,
+    granted_quantity: 100,
+    raw_type: "Atualização",
+    status: "NEEDS_REVIEW",
+    is_applied: false,
+  };
+
+  it("is promoted by supplying the origin code, not acknowledged as a dead-end manual kind", () => {
+    expect(isManualReview(restatement)).toBe(false);
+    expect(resolutionFields(restatement)).toEqual(["target_ticker"]);
+    expect(resolutionFieldLabel(restatement, "target_ticker")).toBe("Código de origem");
+    expect(resolutionPayload(restatement, { target_ticker: "cple5" })).toEqual({
+      target_ticker: "CPLE5",
+    });
+  });
+
+  it("warns that the restatement may be a class conversion and asks for the source", () => {
+    expect(reviewReason(restatement)).toContain("Possível conversão");
+  });
+});
+
+describe("a conversion", () => {
+  const conversion: CorporateAction = {
+    ...split,
+    kind: "CONVERSION",
+    ratio: undefined,
+    granted_quantity: 100,
+    target_ticker: "CPLE5",
+  };
+
+  it("labels its granted units and the source it converted from", () => {
+    expect(corporateActionKindLabel("CONVERSION")).toBe("Conversão de classe");
+    expect(corporateActionDetail(conversion)).toBe("+100 un de CPLE5");
+    expect(isManualReview(conversion)).toBe(false);
+    expect(resolutionFields(conversion)).toEqual(["target_ticker"]);
+  });
+});
+
 describe("resolutionFields", () => {
   it("offers the field each computable kind needs", () => {
     expect(resolutionFields(split)).toEqual(["ratio"]);

@@ -95,6 +95,7 @@ class CorporateActionRepository(
         declaredValuePerShare = creation.declaredValuePerShare
         targetTicker = creation.targetTicker
         grantedQuantity = creation.grantedQuantity
+        conversionGroup = creation.conversionGroup
         sourceType = creation.source
         processNumber = creation.processNumber
         rawType = creation.rawType

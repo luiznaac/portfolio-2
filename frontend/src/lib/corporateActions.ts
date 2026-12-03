@@ -20,6 +20,7 @@ const KIND_LABELS: Record<CorporateActionKind, string> = {
   RIGHTS_ASSIGNMENT: "Cessão",
   RIGHTS_ALLOTMENT: "Provisão de direitos",
   INCORPORATION: "Incorporação",
+  CONVERSION: "Conversão de classe",
   MERGER: "Fusão",
   SPIN_OFF: "Cisão",
   CAPITAL_RETURN: "Restituição",
@@ -80,6 +81,14 @@ export function corporateActionDetail(action: CorporateAction): string {
         return `+${formatNumber(action.granted_quantity)} un${source}`;
       }
       return action.target_ticker ? `de ${action.target_ticker}` : "origem ausente";
+    case "CONVERSION": {
+      // The row credits this leg from the source; the survivor and each redeemable outcome are one
+      // linked conversion, so the detail names the grant and the code it converted from.
+      const source = action.target_ticker ? ` de ${action.target_ticker}` : "";
+      return action.granted_quantity !== undefined
+        ? `+${formatNumber(action.granted_quantity)} un${source}`
+        : `conversão${source}`;
+    }
     case "RIGHTS_ALLOTMENT":
       // The row's ticker is the rights paper. A real allotment names the underlying and factor; the
       // derived fallback has neither, so it states the granted units it stood in for.
@@ -159,7 +168,14 @@ export const RESOLUTION_FIELD_LABELS: Record<ResolutionField, string> = {
 // The `target_ticker` field names the other code: the new code of a rename, but the source code an
 // incorporation converted from, so its label is the event's, not the field's.
 export function resolutionFieldLabel(action: CorporateAction, field: ResolutionField): string {
-  if (field === "target_ticker" && action.kind === "INCORPORATION") return "Código de origem";
+  if (
+    field === "target_ticker" &&
+    (action.kind === "INCORPORATION" ||
+      action.kind === "CONVERSION" ||
+      isSuspectedConversion(action))
+  ) {
+    return "Código de origem";
+  }
   return RESOLUTION_FIELD_LABELS[field];
 }
 
@@ -192,19 +208,38 @@ const KIND_RULES: Record<CorporateActionKind, KindRule> = {
   // An incorporation credits the surviving ticker the row names; the owner supplies the source code
   // it converted from, and the engine derives the ratio.
   INCORPORATION: { manual: false, fields: ["target_ticker"] },
+  // A conversion row also names only the code it credits; the owner supplies the source, and the
+  // engine carries the cost across the survivor and each redeemable outcome.
+  CONVERSION: { manual: false, fields: ["target_ticker"] },
   MERGER: { manual: true, fields: [] },
   SPIN_OFF: { manual: true, fields: [] },
   OTHER: { manual: true, fields: [] },
 };
 
+// An unclassified restatement (`Atualização`) under a new code is the only signal of a class
+// conversion whose source the export omitted. It is not a dead-end manual kind: resolving it with
+// the origin code promotes it to a multi-outcome CONVERSION on the backend.
+export function isSuspectedConversion(action: CorporateAction): boolean {
+  if (action.kind !== "OTHER") return false;
+  const label = (action.raw_type ?? "")
+    .normalize("NFD")
+    .replace(/\p{M}+/gu, "")
+    .trim()
+    .toUpperCase();
+  return label === "ATUALIZACAO";
+}
+
 export function isManualReview(action: CorporateAction): boolean {
+  if (isSuspectedConversion(action)) return false;
   return KIND_RULES[action.kind].manual;
 }
 
 // An event the source never dated cannot be applied until the owner supplies the day, so the form
-// asks for it before the kind's own missing columns.
+// asks for it before the kind's own missing columns. A suspected conversion only needs the source.
 export function resolutionFields(action: CorporateAction): ResolutionField[] {
-  const fields = KIND_RULES[action.kind].fields;
+  const fields: ResolutionField[] = isSuspectedConversion(action)
+    ? ["target_ticker"]
+    : KIND_RULES[action.kind].fields;
   return action.ex_date === undefined ? ["ex_date", ...fields] : fields;
 }
 
@@ -227,6 +262,9 @@ export function catalogBlocked(action: CorporateAction): boolean {
 
 // Why the engine parked the event, in the owner's words — enough context to decide what to supply.
 export function reviewReason(action: CorporateAction): string {
+  if (action.review_reason === "SUSPECTED_CONVERSION" || isSuspectedConversion(action)) {
+    return "Possível conversão: a atualização aparece sob um código novo sem histórico. Informe o código de origem (o ticker convertido) para aplicar a conversão.";
+  }
   const rule = KIND_RULES[action.kind];
   if (rule.manual) {
     return `Sem efeito automático: o motor não aplica ${corporateActionKindLabel(action.kind)} sozinho.`;
@@ -239,7 +277,7 @@ export function reviewReason(action: CorporateAction): string {
       ? "O ticker de origem não está no catálogo; atualize o catálogo em Ativos · Posições e aplique."
       : "A exportação não trouxe o novo código.";
   }
-  if (action.kind === "INCORPORATION") {
+  if (action.kind === "INCORPORATION" || action.kind === "CONVERSION") {
     return "A exportação nomeia só o código sobrevivente; informe o código de origem (o ticker convertido).";
   }
   const factorMissing = rule.fields.includes("ratio") && isNonPositive(action.ratio);

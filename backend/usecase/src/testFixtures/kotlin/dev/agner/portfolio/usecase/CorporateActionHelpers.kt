@@ -29,6 +29,7 @@ fun corporateAction(
     ordinal: Int = 1,
     status: CorporateActionStatus = CorporateActionStatus.APPLIED,
     fileHash: String? = null,
+    conversionGroup: String? = null,
 ) = CorporateAction(
     id = id,
     ticker = ticker,
@@ -45,6 +46,7 @@ fun corporateAction(
     ordinal = ordinal,
     fileHash = fileHash,
     status = status,
+    conversionGroup = conversionGroup,
 )
 
 fun actionCreation(
@@ -58,6 +60,7 @@ fun actionCreation(
     source: CorporateActionSource = CorporateActionSource.B3_MOVEMENTS,
     ordinal: Int = 1,
     fileHash: String? = null,
+    conversionGroup: String? = null,
 ) = CorporateActionCreation(
     ticker = ticker,
     kind = kind,
@@ -69,6 +72,7 @@ fun actionCreation(
     source = source,
     ordinal = ordinal,
     fileHash = fileHash,
+    conversionGroup = conversionGroup,
 )
 
 fun CorporateActionCreation.toModel(
@@ -90,6 +94,7 @@ fun CorporateActionCreation.toModel(
     ordinal = ordinal,
     fileHash = fileHash,
     status = status,
+    conversionGroup = conversionGroup,
 )
 
 // Runs the block inline — the unit specs are not exercising the transaction boundary, only the

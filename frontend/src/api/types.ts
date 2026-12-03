@@ -1039,6 +1039,7 @@ export type CorporateActionKind =
   | "RIGHTS_ASSIGNMENT"
   | "RIGHTS_ALLOTMENT"
   | "INCORPORATION"
+  | "CONVERSION"
   | "MERGER"
   | "SPIN_OFF"
   | "CAPITAL_RETURN"
@@ -1060,8 +1061,15 @@ export interface CorporateAction {
   ratio?: number;
   declared_value_per_share?: number;
   target_ticker?: string;
-  // The holder's computed grant of a RIGHTS_ALLOTMENT; absent on every other kind.
+  // The holder's computed grant of a RIGHTS_ALLOTMENT, or the units a CONVERSION row grants;
+  // absent on every other kind.
   granted_quantity?: number;
+  // The id linking one multi-outcome CONVERSION's rows (survivor + redeemable outcomes); absent on
+  // every single-row event.
+  conversion_group?: string;
+  // Derived on read for the review queue: `SUSPECTED_CONVERSION` on an unclassified restatement
+  // (`Atualização`) under a new code.
+  review_reason?: string;
   source: CorporateActionSource;
   process_number?: string;
   raw_type?: string;
@@ -1072,6 +1080,13 @@ export interface CorporateAction {
   is_applied: boolean;
 }
 
+// One redeemable leg the owner supplies when promoting a restatement to a conversion: the code it
+// credits and the units it grants.
+export interface ConversionOutcomeInput {
+  ticker: string;
+  granted_quantity: number;
+}
+
 // The POST /corporate-actions/{id}/resolve body: the template data the B3 export did not carry. A
 // field left out keeps the stored value, and an empty body acknowledges a kind the engine cannot
 // compute on its own — either way the event joins the applied history.
@@ -1080,7 +1095,11 @@ export interface CorporateActionResolution {
   ex_date?: string;
   ratio?: number;
   declared_value_per_share?: number;
+  // The source ticker a conversion converted from (also the "origin code" of an incorporation).
   target_ticker?: string;
+  // The redeemable legs of a conversion; when omitted the engine uses the same-file restatement
+  // siblings on the same ex-date.
+  outcomes?: ConversionOutcomeInput[];
 }
 
 // The POST /corporate-actions/sync report: what the one-off brapi run fetched, applied, parked and

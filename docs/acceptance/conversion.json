@@ -1,0 +1,42 @@
+{
+  "manifest_version": 2,
+  "runbook": "docs/runbooks/acceptance-conversion.md",
+  "intents": [
+    {
+      "id": "http-health",
+      "surface": "HTTP",
+      "intent": "the app answers its internal health probe through the API port",
+      "anchor": { "method": "GET", "path": "/health/internal" },
+      "expect": { "status": 200 }
+    },
+    {
+      "id": "review-queue-prompt",
+      "surface": "HTTP",
+      "intent": "the seeded Atualização restatements are parked in the review queue; GET /corporate-actions returns 200 and its body carries the two OTHER rows (CPLE3, CPLE7) with review_reason SUSPECTED_CONVERSION",
+      "anchor": { "method": "GET", "path": "/corporate-actions" },
+      "expect": { "status": 200 }
+    },
+    {
+      "id": "resolve-conversion",
+      "surface": "HTTP",
+      "intent": "POST a JSON body {\"target_ticker\":\"CPLE5\"} with header Content-Type: application/json to resolve review row 9001; assert 200 and record the body, which should be the applied CONVERSION survivor row (kind CONVERSION, granted_quantity 100, declared_value_per_share 5, non-null conversion_group)",
+      "anchor": { "method": "POST", "path": "/corporate-actions/9001/resolve" },
+      "action": { "body": "{\"target_ticker\":\"CPLE5\"}" },
+      "expect": { "status": 200 }
+    },
+    {
+      "id": "positions-survivor-and-redeemable",
+      "surface": "HTTP",
+      "intent": "GET /positions returns 200 and its body lists the survivor CPLE3 position (quantity 100, average_price 5) and the redeemable CPLE7 position (quantity 100, average_price 5), with no CPLE5 position left",
+      "anchor": { "method": "GET", "path": "/positions" },
+      "expect": { "status": 200 }
+    },
+    {
+      "id": "applied-conversion-history",
+      "surface": "HTTP",
+      "intent": "GET /corporate-actions returns 200 and its body shows the applied CONVERSION (survivor + CPLE7 outcome sharing a conversion_group) with the CPLE7 restatement retired, leaving the review queue empty",
+      "anchor": { "method": "GET", "path": "/corporate-actions" },
+      "expect": { "status": 200 }
+    }
+  ]
+}
