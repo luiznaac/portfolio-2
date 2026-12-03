@@ -73,6 +73,13 @@ export function corporateActionDetail(action: CorporateAction): string {
         : "valor ausente";
     case "TICKER_CHANGE":
       return action.target_ticker ? `→ ${action.target_ticker}` : "código ausente";
+    case "INCORPORATION":
+      // The row is the surviving ticker; `target_ticker` is the source code the owner supplied.
+      if (action.granted_quantity !== undefined) {
+        const source = action.target_ticker ? ` de ${action.target_ticker}` : "";
+        return `+${formatNumber(action.granted_quantity)} un${source}`;
+      }
+      return action.target_ticker ? `de ${action.target_ticker}` : "origem ausente";
     case "RIGHTS_ALLOTMENT":
       // The row's ticker is the rights paper. A real allotment names the underlying and factor; the
       // derived fallback has neither, so it states the granted units it stood in for.
@@ -149,6 +156,13 @@ export const RESOLUTION_FIELD_LABELS: Record<ResolutionField, string> = {
   target_ticker: "Novo código",
 };
 
+// The `target_ticker` field names the other code: the new code of a rename, but the source code an
+// incorporation converted from, so its label is the event's, not the field's.
+export function resolutionFieldLabel(action: CorporateAction, field: ResolutionField): string {
+  if (field === "target_ticker" && action.kind === "INCORPORATION") return "Código de origem";
+  return RESOLUTION_FIELD_LABELS[field];
+}
+
 // One table for every kind: whether the engine can apply it at all (mirrors the backend's
 // requiresReview) and which missing columns the resolve form asks for. A new kind is one row here,
 // so the manual set, the form and the reason text cannot drift apart.
@@ -175,7 +189,9 @@ const KIND_RULES: Record<CorporateActionKind, KindRule> = {
   RIGHTS_ISSUE: { manual: true, fields: [] },
   RIGHTS_ASSIGNMENT: { manual: true, fields: [] },
   RIGHTS_ALLOTMENT: { manual: false, fields: ["ratio", "target_ticker"] },
-  INCORPORATION: { manual: true, fields: [] },
+  // An incorporation credits the surviving ticker the row names; the owner supplies the source code
+  // it converted from, and the engine derives the ratio.
+  INCORPORATION: { manual: false, fields: ["target_ticker"] },
   MERGER: { manual: true, fields: [] },
   SPIN_OFF: { manual: true, fields: [] },
   OTHER: { manual: true, fields: [] },
@@ -222,6 +238,9 @@ export function reviewReason(action: CorporateAction): string {
     return action.target_ticker
       ? "O ticker de origem não está no catálogo; atualize o catálogo em Ativos · Posições e aplique."
       : "A exportação não trouxe o novo código.";
+  }
+  if (action.kind === "INCORPORATION") {
+    return "A exportação nomeia só o código sobrevivente; informe o código de origem (o ticker convertido).";
   }
   const factorMissing = rule.fields.includes("ratio") && isNonPositive(action.ratio);
   const valueMissing =

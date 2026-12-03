@@ -577,6 +577,65 @@ class CorporateActionServiceTest : StringSpec({
         coVerify(exactly = 0) { repository.update(any(), any(), any()) }
     }
 
+    "resolving a parked incorporation converts the source position into the surviving code" {
+        val freshAliases = tickerAliasesRepository()
+        val conversion = renamingService(freshAliases)
+        coEvery { repository.fetchById(7) } returns
+            action(
+                creation = actionCreation(
+                    CorporateActionKind.INCORPORATION,
+                    ticker = "RDOR3",
+                    grantedQuantity = "103.31",
+                ),
+                status = CorporateActionStatus.NEEDS_REVIEW,
+            )
+        coEvery { positionService.positionBefore("SULA11", date) } returns
+            Position("SULA11", BigDecimal("100"), BigDecimal("10"))
+        coEvery { positionService.positionBefore("RDOR3", date) } returns
+            Position("RDOR3", BigDecimal.ZERO, BigDecimal.ZERO)
+        val saved = slot<CorporateActionCreation>()
+        coEvery { repository.update(7, capture(saved), CorporateActionStatus.APPLIED) } answers {
+            saved.captured.toModel(status = CorporateActionStatus.APPLIED)
+        }
+        coEvery { attributions.fetchBy("SULA11") } returns
+            listOf(Attribution("SULA11", strategyId = 1, quantity = BigDecimal("60")))
+        coEvery { attributions.fetchBy("RDOR3") } returns emptyList()
+        val slice = slot<Attribution>()
+
+        conversion.resolve(7, CorporateActionResolution(targetTicker = "SULA11"))
+
+        // The conversion ratio makes the combined book become `existing surviving + granted`: here
+        // the surviving book is empty, so it is granted / source = 103.31 / 100.
+        saved.captured.ratio?.compareTo(BigDecimal("1.0331")) shouldBe 0
+        coVerify { catalog.remapTicker("SULA11", "RDOR3") }
+        freshAliases.fetchAll().single().oldTicker shouldBe "SULA11"
+        freshAliases.fetchAll().single().canonicalTicker shouldBe "RDOR3"
+        coVerify { attributions.save(capture(slice)) }
+        slice.captured.quantity.compareTo(BigDecimal("61.986")) shouldBe 0
+        coVerify(exactly = 1) { positionService.reproject("RDOR3") }
+        coVerify(exactly = 0) { repository.saveCashMovement(any()) }
+    }
+
+    "resolving an incorporation with no source position is rejected" {
+        coEvery { repository.fetchById(7) } returns
+            action(
+                creation = actionCreation(
+                    CorporateActionKind.INCORPORATION,
+                    ticker = "RDOR3",
+                    grantedQuantity = "103.31",
+                ),
+                status = CorporateActionStatus.NEEDS_REVIEW,
+            )
+        coEvery { positionService.positionBefore(any<String>(), any()) } returns
+            Position("RDOR3", BigDecimal.ZERO, BigDecimal.ZERO)
+
+        shouldThrow<InvalidCorporateActionResolutionException> {
+            service.resolve(7, CorporateActionResolution(targetTicker = "SULA11"))
+        }
+
+        coVerify(exactly = 0) { repository.update(any(), any(), any()) }
+    }
+
     "resolving a manual review kind records it as handled without ledger effects" {
         coEvery { repository.fetchById(7) } returns
             action(creation = review(CorporateActionKind.RIGHTS_ISSUE), status = CorporateActionStatus.NEEDS_REVIEW)

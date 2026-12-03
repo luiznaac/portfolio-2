@@ -15,7 +15,6 @@ import { Field, Input, inputClassName } from "../components/Field.tsx";
 import { Panel } from "../components/Panel.tsx";
 import {
   type CorporateActionRow,
-  RESOLUTION_FIELD_LABELS,
   type ResolutionDraft,
   appliedHistory,
   catalogBlocked,
@@ -25,6 +24,7 @@ import {
   corporateActionSourceLabel,
   initialDraft,
   isManualReview,
+  resolutionFieldLabel,
   resolutionFields,
   resolutionPayload,
   resolutionReady,
@@ -235,7 +235,7 @@ function ReviewRow({ action }: { action: CorporateAction }) {
       </p>
       <div className="mt-2 flex flex-wrap items-end gap-2">
         {fields.map((field) => (
-          <Field key={field} label={RESOLUTION_FIELD_LABELS[field]}>
+          <Field key={field} label={resolutionFieldLabel(action, field)}>
             {field === "ex_date" ? (
               <DateField
                 value={draft[field] ?? ""}

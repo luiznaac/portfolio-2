@@ -32,23 +32,25 @@ enum class CorporateActionKind {
     val isQuantityEvent: Boolean
         get() = this == SPLIT || this == REVERSE_SPLIT || this == BONUS_SHARES
 
-    // A rename is an identity move, so it applies before any other event of its own date: a quantity
-    // event keyed to either the old or the new code then lands on the one canonical book. The import
-    // batch and the position replay both order by this rank before the ordinal.
+    // A rename or an incorporation is an identity move, so it applies before any other event of its
+    // own date: a quantity event keyed to either the old or the new code then lands on the one
+    // canonical book. The import batch and the position replay both order by this rank before the
+    // ordinal.
     val replayRank: Int
-        get() = if (this == TICKER_CHANGE) 0 else 1
+        get() = if (this == TICKER_CHANGE || this == INCORPORATION) 0 else 1
 
     // Kinds that pay cash without changing the quantity.
     val isCashOnly: Boolean
         get() = this == CAPITAL_RETURN || this == AMORTIZATION || this == CASH_BONUS
 
     // Kinds the engine refuses to apply on its own. A rights issue and a rights assignment are
-    // voluntary and priced by the holder; incorporation/merger/spin-off carry an assembly-fixed
-    // exchange ratio that is not in the export; OTHER is an unclassified row. A rights allotment is
-    // computable once its terms are present, so it is applied (see CorporateActionCreation.needsReview).
+    // voluntary and priced by the holder; a merger/spin-off carries an assembly-fixed exchange ratio
+    // that is not in the export; OTHER is an unclassified row. A rights allotment and an
+    // incorporation are computable once their terms are present (the rights factor; the source ticker
+    // and granted quantity), so they are applied (see CorporateActionCreation.needsReview).
     val requiresReview: Boolean
-        get() = this == RIGHTS_ISSUE || this == RIGHTS_ASSIGNMENT || this == INCORPORATION ||
-            this == MERGER || this == SPIN_OFF || this == OTHER
+        get() = this == RIGHTS_ISSUE || this == RIGHTS_ASSIGNMENT || this == MERGER ||
+            this == SPIN_OFF || this == OTHER
 
     // The tax character a cash event's movement carries. A capital return reduces cost (IN 1.585
     // §8); an amortization returns capital; a cash bonus and an auctioned fraction have no character

@@ -22,6 +22,7 @@ object CorporateActionCalculator {
         // split; without a ratio it is only an identity move and leaves the position untouched.
         CorporateActionKind.SPLIT,
         CorporateActionKind.TICKER_CHANGE,
+        CorporateActionKind.INCORPORATION,
         -> split(position, action)
         CorporateActionKind.REVERSE_SPLIT -> reverseSplit(position, action)
         CorporateActionKind.BONUS_SHARES -> bonusShares(position, action)
@@ -36,6 +37,7 @@ object CorporateActionCalculator {
     fun scaleQuantity(quantity: BigDecimal, action: CorporateAction): BigDecimal = when (action.kind) {
         CorporateActionKind.SPLIT,
         CorporateActionKind.TICKER_CHANGE,
+        CorporateActionKind.INCORPORATION,
         -> ratio(action)?.let { quantity.multiply(it) } ?: quantity
         CorporateActionKind.BONUS_SHARES ->
             ratio(action)?.let { quantity.multiply(BigDecimal.ONE.add(it)) } ?: quantity
