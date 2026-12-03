@@ -65,6 +65,16 @@ class CorporateActionCalculatorTest : StringSpec({
         position.averagePrice.compareTo(bd("5")) shouldBe 0
     }
 
+    "a bonificacao with a zero declared value only dilutes the average" {
+        val position = CorporateActionCalculator.apply(
+            position(quantity = "100", average = "10"),
+            bonus(ratio = "0.1", declaredValue = "0"),
+        )
+
+        position.quantity.compareTo(bd("110")) shouldBe 0
+        position.averagePrice.compareTo(bd("9.090909")) shouldBe 0
+    }
+
     "a restituicao reduces the cost basis by the cash received and keeps the quantity" {
         val action = cashOnly(CorporateActionKind.CAPITAL_RETURN, perShare = "1.5")
 

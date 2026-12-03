@@ -219,6 +219,7 @@ private data class StockActionPayload(
     val factor: BigDecimal? = null,
     val exDate: String? = null,
     val approvedOn: String? = null,
+    val lastDatePrior: String? = null,
 ) {
     fun toAction(symbol: String): BrapiStockAction? {
         val type = label ?: return null
@@ -228,6 +229,7 @@ private data class StockActionPayload(
             factor = factor,
             exDate = exDate.toLocalDate(),
             approvedOn = approvedOn.toLocalDate(),
+            lastDatePrior = lastDatePrior.toLocalDate(),
         )
     }
 }

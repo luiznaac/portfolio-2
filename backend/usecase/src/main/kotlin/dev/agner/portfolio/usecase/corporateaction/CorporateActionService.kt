@@ -7,6 +7,7 @@ import dev.agner.portfolio.usecase.corporateaction.model.CorporateAction
 import dev.agner.portfolio.usecase.corporateaction.model.CorporateActionCreation
 import dev.agner.portfolio.usecase.corporateaction.model.CorporateActionKind
 import dev.agner.portfolio.usecase.corporateaction.model.CorporateActionResolution
+import dev.agner.portfolio.usecase.corporateaction.model.CorporateActionSource
 import dev.agner.portfolio.usecase.corporateaction.model.CorporateActionStatus
 import dev.agner.portfolio.usecase.corporateaction.model.CorporateCashMovement
 import dev.agner.portfolio.usecase.corporateaction.repository.ICorporateActionRepository
@@ -20,6 +21,7 @@ import dev.agner.portfolio.usecase.tickeralias.repository.ITickerAliasRepository
 import org.springframework.stereotype.Service
 import java.math.BigDecimal
 import java.math.RoundingMode
+import kotlin.math.abs
 
 // The corporate-action engine. An imported event is either applied to the holder's position (the
 // quantity events and a capital return), paid as cash (amortization and a cash bonus), remapped in
@@ -120,16 +122,23 @@ class CorporateActionService(
             var applied = 0
             var parked = 0
             val fresh = mutableListOf<CorporateActionCreation>()
+            val settled = mutableSetOf<Int>()
             for (creation in creations.map { it.normalized() }.distinctBy { it.naturalKey() }) {
-                val current = existing[creation.naturalKey()] ?: orphanOf(creation, existing.values)
+                val current = existing[creation.naturalKey()]
+                    ?: orphanOf(creation, existing.values)
+                    ?: findSameB3Event(creation, existing.values)
                 when {
                     current == null -> fresh += creation
                     current.isApplied -> Unit
+                    // A second incoming event within the batch can match a row this run already
+                    // settled; the in-memory snapshot is stale, so skip it rather than settle twice.
+                    current.id in settled -> Unit
                     else -> {
                         val merged = current.enrichedWith(creation)
                         val status = statusFor(merged)
                         val updated = repository.update(current.id, merged, status)
                             ?: throw CorporateActionNotFoundException(current.id)
+                        settled += current.id
                         if (status == CorporateActionStatus.APPLIED) {
                             settle(updated)
                             applied++
@@ -156,6 +165,26 @@ class CorporateActionService(
         if (creation.exDate == null) return null
         return existing
             .filter { !it.isApplied && it.exDate == null && it.ticker == creation.ticker && it.kind == creation.kind }
+            .singleOrNull()
+    }
+
+    // brapi states a stock event on its approval/data-com day, a few days before the B3 Movimentação
+    // credit date, so the natural key misses even when both describe one event. Match a single B3 row
+    // of the same ticker and kind within the event window, so brapi enriches the authoritative B3 row
+    // (keeping its date) and an already-applied B3 event is a no-op rather than a duplicate.
+    private fun findSameB3Event(
+        creation: CorporateActionCreation,
+        existing: Collection<CorporateAction>,
+    ): CorporateAction? {
+        val exDate = creation.exDate ?: return null
+        return existing
+            .filter {
+                it.source == CorporateActionSource.B3_MOVEMENTS &&
+                    it.ticker == creation.ticker &&
+                    it.kind == creation.kind &&
+                    it.exDate != null &&
+                    abs(it.exDate.toEpochDays() - exDate.toEpochDays()) <= EVENT_MATCH_WINDOW_DAYS
+            }
             .singleOrNull()
     }
 
@@ -296,6 +325,10 @@ private val REPLAY_ORDER = compareBy<CorporateActionCreation>(
     { it.kind.name },
 )
 
+// The date tolerance for matching a brapi stock event to its B3 row: brapi carries the approval and
+// data-com days, a few days before B3's credit date.
+private const val EVENT_MATCH_WINDOW_DAYS = 15
+
 // What one brapi apply did: the events the engine settled and the ones still waiting for a human.
 data class BrapiApplyResult(
     val applied: Int,
@@ -311,7 +344,12 @@ private fun CorporateAction.enrichedWith(creation: CorporateActionCreation) = Co
     exDate = exDate ?: creation.exDate,
     approvalDate = approvalDate ?: creation.approvalDate,
     ratio = ratio.positiveOrNull() ?: creation.ratio,
-    declaredValuePerShare = declaredValuePerShare.positiveOrNull() ?: creation.declaredValuePerShare,
+    // A bonus's stored zero is a valid zero-cost basis, not an absent value, so it survives the merge.
+    declaredValuePerShare = when (kind) {
+        CorporateActionKind.BONUS_SHARES ->
+            declaredValuePerShare.nonNegativeOrNull() ?: creation.declaredValuePerShare
+        else -> declaredValuePerShare.positiveOrNull() ?: creation.declaredValuePerShare
+    },
     targetTicker = targetTicker ?: creation.targetTicker,
     source = source,
     processNumber = processNumber,
@@ -321,3 +359,4 @@ private fun CorporateAction.enrichedWith(creation: CorporateActionCreation) = Co
 )
 
 private fun BigDecimal?.positiveOrNull(): BigDecimal? = this?.takeIf { it.signum() > 0 }
+private fun BigDecimal?.nonNegativeOrNull(): BigDecimal? = this?.takeIf { it.signum() >= 0 }

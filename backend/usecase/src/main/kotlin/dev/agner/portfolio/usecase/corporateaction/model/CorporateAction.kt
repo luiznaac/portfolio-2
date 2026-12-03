@@ -84,17 +84,21 @@ data class CorporateActionCreation(
     // no declared per-share value has no amount to pay, a ticker change with no target code has
     // nothing to remap, an event with no ex-date has no day to land on, and a rights allotment needs
     // both its underlying (target code) and its factor to compute the grant — all wait for a human
-    // rather than guessing.
+    // rather than guessing. A bonus's declared capitalized value may be zero — the correct value for
+    // a reserve-funded bonus, whose granted shares carry no cost — so only a null value parks it.
     fun needsReview(): Boolean =
         exDate == null ||
             kind.requiresReview ||
             (kind.isQuantityEvent && !ratio.isPositive()) ||
-            (kind == CorporateActionKind.BONUS_SHARES && !declaredValuePerShare.isPositive()) ||
+            (kind == CorporateActionKind.BONUS_SHARES && !declaredValuePerShare.isNonNegative()) ||
             (kind.isCashOnly && !declaredValuePerShare.isPositive()) ||
             (kind == CorporateActionKind.TICKER_CHANGE && targetTicker == null) ||
             (kind == CorporateActionKind.RIGHTS_ALLOTMENT && (targetTicker == null || !ratio.isPositive()))
 }
 
 // A factor or per-share amount must be a real positive number of the event's own direction; zero or
-// a negative is a malformed row, not an event the engine can apply.
+// a negative is a malformed row, not an event the engine can apply. A bonus's declared capitalized
+// value additionally admits zero (a reserve-funded bonus), while null still means the source did not
+// carry it and parks the row for a human.
 private fun BigDecimal?.isPositive(): Boolean = this != null && signum() > 0
+private fun BigDecimal?.isNonNegative(): Boolean = this != null && signum() >= 0

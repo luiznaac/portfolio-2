@@ -462,6 +462,51 @@ class CorporateActionServiceTest : StringSpec({
         coVerify(exactly = 1) { positionService.reproject("PETR4") }
     }
 
+    "resolving a zero-cost bonus applies the factor with a zero declared value" {
+        coEvery { repository.fetchById(7) } returns
+            action(
+                creation = actionCreation(CorporateActionKind.BONUS_SHARES, ratio = null),
+                status = CorporateActionStatus.NEEDS_REVIEW,
+            )
+        coEvery { repository.update(7, any(), CorporateActionStatus.APPLIED) } returns
+            action(
+                creation = actionCreation(
+                    CorporateActionKind.BONUS_SHARES,
+                    ratio = "0.02",
+                    declaredValuePerShare = "0",
+                ),
+                status = CorporateActionStatus.APPLIED,
+            )
+        coEvery { attributions.fetchBy("PETR4") } returns listOf(
+            Attribution("PETR4", strategyId = 1, quantity = BigDecimal("100")),
+        )
+        val saved = slot<CorporateActionCreation>()
+
+        service.resolve(
+            7,
+            CorporateActionResolution(ratio = BigDecimal("0.02"), declaredValuePerShare = BigDecimal.ZERO),
+        )
+
+        coVerify { repository.update(7, capture(saved), CorporateActionStatus.APPLIED) }
+        saved.captured.declaredValuePerShare?.compareTo(BigDecimal.ZERO) shouldBe 0
+        coVerify { attributions.save(Attribution("PETR4", 1, BigDecimal("102.00"))) }
+        coVerify(exactly = 1) { positionService.reproject("PETR4") }
+    }
+
+    "a bonus with a factor but no declared value still needs one" {
+        coEvery { repository.fetchById(7) } returns
+            action(
+                creation = actionCreation(CorporateActionKind.BONUS_SHARES, ratio = null),
+                status = CorporateActionStatus.NEEDS_REVIEW,
+            )
+
+        shouldThrow<InvalidCorporateActionResolutionException> {
+            service.resolve(7, CorporateActionResolution(ratio = BigDecimal("0.02")))
+        }
+
+        coVerify(exactly = 0) { repository.update(any(), any(), any()) }
+    }
+
     "resolving a parked event with no ex-date applies the supplied date" {
         coEvery { repository.fetchById(7) } returns
             action(
@@ -723,6 +768,150 @@ class CorporateActionServiceTest : StringSpec({
         result.applied shouldBe 0
         result.parked shouldBe 0
         coVerify(exactly = 0) { repository.save(any(), any()) }
+    }
+
+    "a brapi split dated near a parked B3 split enriches the B3 row instead of duplicating it" {
+        coEvery { repository.fetchAll() } returns listOf(
+            corporateAction(
+                CorporateActionKind.SPLIT,
+                id = 7,
+                exDate = "2026-10-20",
+                ratio = null,
+                status = CorporateActionStatus.NEEDS_REVIEW,
+            ),
+        )
+        val enriched = slot<CorporateActionCreation>()
+        coEvery { repository.update(7, capture(enriched), CorporateActionStatus.APPLIED) } answers {
+            action(creation = secondArg(), status = CorporateActionStatus.APPLIED)
+        }
+        val brapi = actionCreation(
+            CorporateActionKind.SPLIT,
+            exDate = "2026-10-17",
+            ratio = "4",
+            source = CorporateActionSource.BRAPI,
+        )
+
+        val result = service.applyBrapi(listOf(brapi))
+
+        result.applied shouldBe 1
+        enriched.captured.exDate shouldBe LocalDate.parse("2026-10-20")
+        enriched.captured.ratio?.compareTo(BigDecimal("4")) shouldBe 0
+        coVerify(exactly = 0) { repository.save(any(), any()) }
+    }
+
+    "a brapi event near an already applied B3 event is a no-op, not a duplicate" {
+        coEvery { repository.fetchAll() } returns listOf(
+            corporateAction(
+                CorporateActionKind.SPLIT,
+                exDate = "2026-10-20",
+                ratio = "3",
+                status = CorporateActionStatus.APPLIED,
+            ),
+        )
+
+        val result = service.applyBrapi(
+            listOf(
+                actionCreation(
+                    CorporateActionKind.SPLIT,
+                    exDate = "2026-10-17",
+                    ratio = "3",
+                    source = CorporateActionSource.BRAPI,
+                ),
+            ),
+        )
+
+        result.applied shouldBe 0
+        result.parked shouldBe 0
+        coVerify(exactly = 0) { repository.save(any(), any()) }
+        coVerify(exactly = 0) { repository.update(any(), any(), any()) }
+    }
+
+    "a brapi event outside the match window stays a separate event" {
+        coEvery { repository.fetchAll() } returns listOf(
+            corporateAction(
+                CorporateActionKind.SPLIT,
+                exDate = "2026-10-20",
+                ratio = null,
+                status = CorporateActionStatus.NEEDS_REVIEW,
+            ),
+        )
+        val saved = slot<CorporateActionCreation>()
+        coEvery { repository.save(capture(saved), CorporateActionStatus.APPLIED) } answers {
+            action(creation = firstArg(), status = CorporateActionStatus.APPLIED)
+        }
+        val brapi = actionCreation(
+            CorporateActionKind.SPLIT,
+            exDate = "2026-09-01",
+            ratio = "2",
+            source = CorporateActionSource.BRAPI,
+        )
+
+        val result = service.applyBrapi(listOf(brapi))
+
+        result.applied shouldBe 1
+        saved.captured.exDate shouldBe LocalDate.parse("2026-09-01")
+        coVerify(exactly = 0) { repository.update(any(), any(), any()) }
+    }
+
+    "enrichment keeps a parked bonus's zero declared value and fills only the factor" {
+        coEvery { repository.fetchAll() } returns listOf(
+            corporateAction(
+                CorporateActionKind.BONUS_SHARES,
+                id = 7,
+                exDate = "2026-10-20",
+                ratio = null,
+                declaredValuePerShare = "0",
+                status = CorporateActionStatus.NEEDS_REVIEW,
+            ),
+        )
+        val enriched = slot<CorporateActionCreation>()
+        coEvery { repository.update(7, capture(enriched), any()) } answers {
+            action(creation = secondArg(), status = thirdArg())
+        }
+        val brapi = actionCreation(
+            CorporateActionKind.BONUS_SHARES,
+            exDate = "2026-10-17",
+            ratio = "0.02",
+            source = CorporateActionSource.BRAPI,
+        )
+
+        val result = service.applyBrapi(listOf(brapi))
+
+        enriched.captured.declaredValuePerShare?.compareTo(BigDecimal.ZERO) shouldBe 0
+        enriched.captured.ratio?.compareTo(BigDecimal("0.02")) shouldBe 0
+        result.applied shouldBe 1
+    }
+
+    "two brapi events matching one B3 row in a batch settle it once" {
+        coEvery { repository.fetchAll() } returns listOf(
+            corporateAction(
+                CorporateActionKind.SPLIT,
+                id = 7,
+                exDate = "2026-10-20",
+                ratio = null,
+                status = CorporateActionStatus.NEEDS_REVIEW,
+            ),
+        )
+        coEvery { repository.update(7, any(), CorporateActionStatus.APPLIED) } answers {
+            action(creation = secondArg(), status = CorporateActionStatus.APPLIED)
+        }
+        val first = actionCreation(
+            CorporateActionKind.SPLIT,
+            exDate = "2026-10-17",
+            ratio = "4",
+            source = CorporateActionSource.BRAPI,
+        )
+        val second = actionCreation(
+            CorporateActionKind.SPLIT,
+            exDate = "2026-10-18",
+            ratio = "4",
+            source = CorporateActionSource.BRAPI,
+        )
+
+        val result = service.applyBrapi(listOf(first, second))
+
+        result.applied shouldBe 1
+        coVerify(exactly = 1) { repository.update(7, any(), CorporateActionStatus.APPLIED) }
     }
 })
 

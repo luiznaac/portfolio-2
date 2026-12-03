@@ -177,7 +177,9 @@ class CorporateActionSyncService(
     // brapi states a stock event as new shares per old share. A split is that factor; a reverse
     // split is its reciprocal (the engine divides by the ratio); a bonificação is the extra
     // fraction above one. A bonificação carries no capitalised per-share value, so it reaches the
-    // engine incomplete and parks for review.
+    // engine incomplete and parks for review. brapi usually omits the ex-date and carries only the
+    // last day the paper traded with the right, so that day stands in for the missing ex-date and
+    // the event reaches the engine dated instead of parking as a date-less row.
     private fun BrapiStockAction.toCreation(): CorporateActionCreation? {
         val kind = when (label.labelKey()) {
             "DESDOBRAMENTO" -> CorporateActionKind.SPLIT
@@ -188,7 +190,7 @@ class CorporateActionSyncService(
         return CorporateActionCreation(
             ticker = symbol,
             kind = kind,
-            exDate = exDate,
+            exDate = exDate ?: lastDatePrior,
             approvalDate = approvedOn,
             ratio = kind.ratioOf(factor),
             source = CorporateActionSource.BRAPI,

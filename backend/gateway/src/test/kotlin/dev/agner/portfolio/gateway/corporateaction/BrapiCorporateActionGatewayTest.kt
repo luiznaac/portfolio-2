@@ -64,6 +64,7 @@ class BrapiCorporateActionGatewayTest : StringSpec({
         fetch.items.stockDividends.map { it.label } shouldBe
             listOf("DESDOBRAMENTO", "GRUPAMENTO", "BONIFICACAO")
         fetch.items.stockDividends.first().exDate shouldBe null
+        fetch.items.stockDividends.first().lastDatePrior shouldBe LocalDate.parse("2008-04-25")
         fetch.items.stockDividends[1].factor?.compareTo(BigDecimal("0.01")) shouldBe 0
     }
 
