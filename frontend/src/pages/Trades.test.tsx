@@ -322,7 +322,7 @@ describe("Ativos · Negócios · Reconstruir histórico", () => {
     renderTrades();
 
     expect(await screen.findByTestId("adoption-quantity-PETR4")).toHaveProperty("value", "10");
-    expect(screen.getByTestId("adoption-date-PETR4")).toHaveProperty("value", "2026-01-09");
+    expect(screen.getByTestId("adoption-date-PETR4")).toHaveProperty("value", "09/01/2026");
     expect(screen.getByTestId("adoption-price-PETR4")).toHaveProperty("value", "12");
   });
 
