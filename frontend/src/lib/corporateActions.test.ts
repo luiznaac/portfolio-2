@@ -215,7 +215,23 @@ describe("reviewReason", () => {
         ratio: undefined,
         declared_value_per_share: 0,
       }),
-    ).toBe("A exportação não trouxe o fator e o valor por ação.");
+    ).toBe("A exportação não trouxe o fator.");
+    expect(
+      reviewReason({
+        ...split,
+        kind: "BONUS_SHARES",
+        ratio: 0.02,
+        declared_value_per_share: undefined,
+      }),
+    ).toBe("A exportação não trouxe o valor por ação.");
+    expect(
+      reviewReason({
+        ...split,
+        kind: "BONUS_SHARES",
+        ratio: 0.02,
+        declared_value_per_share: -1,
+      }),
+    ).toBe("A exportação não trouxe o valor por ação.");
   });
 
   it("names the catalog as the blocker for a ticker change that has its new code", () => {
@@ -278,6 +294,15 @@ describe("resolutionReady", () => {
         { ratio: "0,5", declared_value_per_share: "1.5" },
       ),
     ).toBe(true);
+    expect(
+      resolutionReady(
+        { ...split, kind: "BONUS_SHARES" },
+        { ratio: "0,5", declared_value_per_share: "0" },
+      ),
+    ).toBe(true);
+    expect(
+      resolutionReady({ ...split, kind: "CAPITAL_RETURN" }, { declared_value_per_share: "0" }),
+    ).toBe(false);
   });
 
   it("requires a target code for a ticker change and nothing for a manual kind", () => {
@@ -299,6 +324,12 @@ describe("resolutionPayload", () => {
         { ratio: "0,5", declared_value_per_share: "1.5" },
       ),
     ).toEqual({ ratio: 0.5, declared_value_per_share: 1.5 });
+    expect(
+      resolutionPayload(
+        { ...split, kind: "BONUS_SHARES" },
+        { ratio: "0,5", declared_value_per_share: "0" },
+      ),
+    ).toEqual({ ratio: 0.5, declared_value_per_share: 0 });
     expect(
       resolutionPayload({ ...split, kind: "TICKER_CHANGE" }, { target_ticker: "vale3" }),
     ).toEqual({ target_ticker: "VALE3" });

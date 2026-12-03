@@ -269,6 +269,30 @@ class CorporateActionSyncServiceTest : StringSpec({
         report.parked shouldBe 1
     }
 
+    "a stock action with no ex-date takes lastDatePrior as its date" {
+        coEvery { source.fetchStockEvents(any(), any()) } returns BrapiFetch(
+            "stock-body",
+            BrapiStockEvents(
+                stockDividends = listOf(
+                    BrapiStockAction(
+                        symbol = "PETR4",
+                        label = "DESDOBRAMENTO",
+                        factor = BigDecimal("2"),
+                        exDate = null,
+                        lastDatePrior = LocalDate.parse("2026-09-30"),
+                    ),
+                ),
+            ),
+        )
+        val actions = slot<List<CorporateActionCreation>>()
+        coEvery { corporateActions.applyBrapi(capture(actions)) } returns
+            BrapiApplyResult(applied = 0, parked = 1)
+
+        service.sync()
+
+        actions.captured.single().exDate shouldBe LocalDate.parse("2026-09-30")
+    }
+
     "a failed batch reports its tickers without losing the other sources" {
         coEvery { source.fetchStockEvents(any(), any()) } throws BrapiFetchException("429 from brapi")
         coEvery { source.fetchRenames(any()) } returns BrapiFetch(

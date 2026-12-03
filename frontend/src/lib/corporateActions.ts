@@ -155,12 +155,19 @@ export const RESOLUTION_FIELD_LABELS: Record<ResolutionField, string> = {
 interface KindRule {
   manual: boolean;
   fields: ResolutionField[];
+  // A bonus's declared capitalized value may legitimately be zero (a reserve-funded bonus, whose
+  // granted shares carry no cost); every other amount the form asks for must be positive.
+  allowZeroValue?: boolean;
 }
 
 const KIND_RULES: Record<CorporateActionKind, KindRule> = {
   SPLIT: { manual: false, fields: ["ratio"] },
   REVERSE_SPLIT: { manual: false, fields: ["ratio"] },
-  BONUS_SHARES: { manual: false, fields: ["ratio", "declared_value_per_share"] },
+  BONUS_SHARES: {
+    manual: false,
+    fields: ["ratio", "declared_value_per_share"],
+    allowZeroValue: true,
+  },
   TICKER_CHANGE: { manual: false, fields: ["target_ticker"] },
   CAPITAL_RETURN: { manual: false, fields: ["declared_value_per_share"] },
   AMORTIZATION: { manual: false, fields: ["declared_value_per_share"] },
@@ -185,9 +192,15 @@ export function resolutionFields(action: CorporateAction): ResolutionField[] {
   return action.ex_date === undefined ? ["ex_date", ...fields] : fields;
 }
 
-// A parked column is unusable when absent or non-positive (the engine's own test is "positive").
+// A parked column is unusable when absent or non-positive — except a bonus's declared capitalized
+// value, where zero is the right answer for a reserve-funded bonus and only an absent value parks it.
 function isNonPositive(value: number | undefined): boolean {
   return value === undefined || value <= 0;
+}
+
+// The relaxed test for a zero-cost bonus's declared value: zero is present, a negative is not.
+function isZeroOrPositive(value: number | undefined): boolean {
+  return value !== undefined && value >= 0;
 }
 
 // A ticker change carrying its new code was parked because the source ticker is absent from the
@@ -213,7 +226,9 @@ export function reviewReason(action: CorporateAction): string {
   const factorMissing = rule.fields.includes("ratio") && isNonPositive(action.ratio);
   const valueMissing =
     rule.fields.includes("declared_value_per_share") &&
-    isNonPositive(action.declared_value_per_share);
+    (rule.allowZeroValue === true
+      ? !isZeroOrPositive(action.declared_value_per_share)
+      : isNonPositive(action.declared_value_per_share));
   if (factorMissing && valueMissing) return "A exportação não trouxe o fator e o valor por ação.";
   if (factorMissing) return "A exportação não trouxe o fator.";
   if (valueMissing) return "A exportação não trouxe o valor por ação.";
@@ -241,11 +256,14 @@ function parseAmount(raw: string | undefined): number {
 }
 
 export function resolutionReady(action: CorporateAction, draft: ResolutionDraft): boolean {
+  const rule = KIND_RULES[action.kind];
   return resolutionFields(action).every((field) => {
     if (field === "target_ticker") return (draft[field] ?? "").trim().length > 0;
     if (field === "ex_date") return /^\d{4}-\d{2}-\d{2}$/.test((draft[field] ?? "").trim());
     const amount = parseAmount(draft[field]);
-    return Number.isFinite(amount) && amount > 0;
+    if (!Number.isFinite(amount)) return false;
+    const zeroAllowed = field === "declared_value_per_share" && rule.allowZeroValue === true;
+    return zeroAllowed ? amount >= 0 : amount > 0;
   });
 }
 
