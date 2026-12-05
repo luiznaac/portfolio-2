@@ -195,7 +195,7 @@ class PerformanceServiceTest : StringSpec({
         val acoes = performance.classes.single()
         acoes.strategies.forEach { it.decomposition.valueStart shouldBe null }
         acoes.outside!!.valueStart shouldBe null
-        acoes.outside!!.returnPercentage shouldBe null
+        acoes.outside.returnPercentage shouldBe null
 
         // The class line still measures from its own prior value.
         acoes.decomposition.returnPercentage?.compareTo(BigDecimal("-2.0000")) shouldBe 0
