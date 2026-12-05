@@ -816,18 +816,173 @@ class CorporateActionServiceTest : StringSpec({
         coVerify(exactly = 0) { repository.delete(9) }
     }
 
-    "a suspected restatement is surfaced as a conversion prompt on read" {
+    "a suspected restatement with no grant is surfaced as a conversion prompt on read" {
         coEvery { repository.fetchAll() } returns listOf(
             corporateAction(
                 CorporateActionKind.OTHER,
                 ticker = "CPLE7",
                 rawType = "Atualização",
-                grantedQuantity = "100",
                 status = CorporateActionStatus.NEEDS_REVIEW,
             ),
         )
 
         service.fetchAll().single().reviewReason shouldBe "SUSPECTED_CONVERSION"
+    }
+
+    "a grant-bearing restatement is surfaced as a credit-or-conversion choice on read" {
+        coEvery { repository.fetchAll() } returns listOf(
+            corporateAction(
+                CorporateActionKind.OTHER,
+                ticker = "MXRF11",
+                rawType = "Atualização",
+                grantedQuantity = "30",
+                status = CorporateActionStatus.NEEDS_REVIEW,
+            ),
+        )
+
+        service.fetchAll().single().reviewReason shouldBe "QUANTITY_CREDIT_OR_CONVERSION"
+    }
+
+    "resolving a quantity-bearing restatement as a credit applies the grant and reprojects" {
+        coEvery { repository.fetchById(7) } returns
+            corporateAction(
+                CorporateActionKind.OTHER,
+                id = 7,
+                ticker = "MXRF11",
+                grantedQuantity = "30",
+                rawType = "Atualização",
+                status = CorporateActionStatus.NEEDS_REVIEW,
+            )
+        val saved = slot<CorporateActionCreation>()
+        coEvery { repository.update(7, capture(saved), CorporateActionStatus.APPLIED) } answers {
+            saved.captured.toModel(status = CorporateActionStatus.APPLIED, id = 7)
+        }
+
+        service.resolve(7, CorporateActionResolution(applyAsCredit = true))
+
+        saved.captured.kind shouldBe CorporateActionKind.CREDIT
+        saved.captured.ticker shouldBe "MXRF11"
+        saved.captured.grantedQuantity?.compareTo(BigDecimal("30")) shouldBe 0
+        saved.captured.declaredValuePerShare shouldBe null
+        coVerify(exactly = 1) { positionService.reproject("MXRF11") }
+        coVerify(exactly = 0) { repository.saveCashMovement(any()) }
+        coVerify(exactly = 0) { attributions.save(any()) }
+    }
+
+    "a paid subscription credit records its per-unit cost on the applied row" {
+        coEvery { repository.fetchById(7) } returns
+            corporateAction(
+                CorporateActionKind.OTHER,
+                id = 7,
+                ticker = "MXRF11",
+                grantedQuantity = "30",
+                rawType = "Atualização",
+                status = CorporateActionStatus.NEEDS_REVIEW,
+            )
+        val saved = slot<CorporateActionCreation>()
+        coEvery { repository.update(7, capture(saved), CorporateActionStatus.APPLIED) } answers {
+            saved.captured.toModel(status = CorporateActionStatus.APPLIED, id = 7)
+        }
+
+        service.resolve(
+            7,
+            CorporateActionResolution(applyAsCredit = true, declaredValuePerShare = BigDecimal("4")),
+        )
+
+        saved.captured.kind shouldBe CorporateActionKind.CREDIT
+        saved.captured.declaredValuePerShare?.compareTo(BigDecimal("4")) shouldBe 0
+    }
+
+    "resolving a grant-bearing restatement with no decision is rejected" {
+        coEvery { repository.fetchById(7) } returns
+            corporateAction(
+                CorporateActionKind.OTHER,
+                id = 7,
+                ticker = "MXRF11",
+                grantedQuantity = "30",
+                rawType = "Atualização",
+                status = CorporateActionStatus.NEEDS_REVIEW,
+            )
+
+        shouldThrow<InvalidCorporateActionResolutionException> {
+            service.resolve(7, CorporateActionResolution())
+        }
+
+        coVerify(exactly = 0) { repository.update(any(), any(), any()) }
+    }
+
+    "resolving both a credit and a conversion origin is rejected" {
+        coEvery { repository.fetchById(7) } returns
+            corporateAction(
+                CorporateActionKind.OTHER,
+                id = 7,
+                ticker = "MXRF11",
+                grantedQuantity = "30",
+                rawType = "Atualização",
+                status = CorporateActionStatus.NEEDS_REVIEW,
+            )
+
+        shouldThrow<InvalidCorporateActionResolutionException> {
+            service.resolve(7, CorporateActionResolution(applyAsCredit = true, targetTicker = "CPLE5"))
+        }
+
+        coVerify(exactly = 0) { repository.update(any(), any(), any()) }
+    }
+
+    "applying a credit to a row that carries no grant is rejected" {
+        coEvery { repository.fetchById(7) } returns
+            corporateAction(
+                CorporateActionKind.OTHER,
+                id = 7,
+                ticker = "MXRF11",
+                rawType = "Atualização",
+                status = CorporateActionStatus.NEEDS_REVIEW,
+            )
+
+        shouldThrow<InvalidCorporateActionResolutionException> {
+            service.resolve(7, CorporateActionResolution(applyAsCredit = true))
+        }
+
+        coVerify(exactly = 0) { repository.update(any(), any(), any()) }
+    }
+
+    "applying a credit with a negative per-unit cost is rejected" {
+        coEvery { repository.fetchById(7) } returns
+            corporateAction(
+                CorporateActionKind.OTHER,
+                id = 7,
+                ticker = "MXRF11",
+                grantedQuantity = "30",
+                rawType = "Atualização",
+                status = CorporateActionStatus.NEEDS_REVIEW,
+            )
+
+        shouldThrow<InvalidCorporateActionResolutionException> {
+            service.resolve(
+                7,
+                CorporateActionResolution(applyAsCredit = true, declaredValuePerShare = BigDecimal("-1")),
+            )
+        }
+
+        coVerify(exactly = 0) { repository.update(any(), any(), any()) }
+    }
+
+    "an informational OTHER row with no grant is still acknowledged as handled" {
+        coEvery { repository.fetchById(7) } returns
+            corporateAction(
+                CorporateActionKind.OTHER,
+                id = 7,
+                ticker = "PETR4",
+                rawType = "CDB",
+                status = CorporateActionStatus.NEEDS_REVIEW,
+            )
+        coEvery { repository.update(7, any(), CorporateActionStatus.APPLIED) } returns
+            corporateAction(CorporateActionKind.OTHER, id = 7, rawType = "CDB", status = CorporateActionStatus.APPLIED)
+
+        service.resolve(7, CorporateActionResolution())
+
+        coVerify { repository.update(7, any(), CorporateActionStatus.APPLIED) }
+        coVerify(exactly = 0) { positionService.reproject(any()) }
     }
 
     "resolving a manual review kind records it as handled without ledger effects" {

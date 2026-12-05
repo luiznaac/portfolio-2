@@ -75,6 +75,37 @@ class CorporateActionCalculatorTest : StringSpec({
         position.averagePrice.compareTo(bd("9.090909")) shouldBe 0
     }
 
+    "a free quantity credit adds its units and dilutes the average" {
+        val position = CorporateActionCalculator.apply(
+            position(quantity = "100", average = "10"),
+            credit(granted = "50", declaredValue = null),
+        )
+
+        position.quantity.compareTo(bd("150")) shouldBe 0
+        position.averagePrice.compareTo(bd("6.666667")) shouldBe 0
+    }
+
+    "a paid subscription credit adds its cost basis and raises the average" {
+        val position = CorporateActionCalculator.apply(
+            position(quantity = "100", average = "10"),
+            credit(granted = "50", declaredValue = "4"),
+        )
+
+        position.quantity.compareTo(bd("150")) shouldBe 0
+        // prior 100 × 10 = 1000, paid 50 × 4 = 200 → 1200 over 150 units.
+        position.averagePrice.compareTo(bd("8")) shouldBe 0
+    }
+
+    "a quantity credit with no granted units leaves the position untouched" {
+        val position = CorporateActionCalculator.apply(
+            position(quantity = "100", average = "10"),
+            credit(granted = null),
+        )
+
+        position.quantity.compareTo(bd("100")) shouldBe 0
+        position.averagePrice.compareTo(bd("10")) shouldBe 0
+    }
+
     "a restituicao reduces the cost basis by the cash received and keeps the quantity" {
         val action = cashOnly(CorporateActionKind.CAPITAL_RETURN, perShare = "1.5")
 
@@ -283,5 +314,8 @@ private fun group(ratio: String) = action(CorporateActionKind.REVERSE_SPLIT, rat
 
 private fun bonus(ratio: String, declaredValue: String?) =
     action(CorporateActionKind.BONUS_SHARES, ratio = ratio, declaredValue = declaredValue)
+
+private fun credit(granted: String?, declaredValue: String? = null) =
+    action(CorporateActionKind.CREDIT, declaredValue = declaredValue, grantedQuantity = granted)
 
 private fun cashOnly(kind: CorporateActionKind, perShare: String) = action(kind, declaredValue = perShare)

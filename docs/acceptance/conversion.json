@@ -12,7 +12,7 @@
     {
       "id": "review-queue-prompt",
       "surface": "HTTP",
-      "intent": "the seeded Atualização restatements are parked in the review queue; GET /corporate-actions returns 200 and its body carries the two OTHER rows (CPLE3, CPLE7) with review_reason SUSPECTED_CONVERSION",
+      "intent": "the seeded Atualização restatements are parked in the review queue; GET /corporate-actions returns 200 and its body carries the two OTHER rows (CPLE3, CPLE7) with review_reason QUANTITY_CREDIT_OR_CONVERSION",
       "anchor": { "method": "GET", "path": "/corporate-actions" },
       "expect": { "status": 200 }
     },

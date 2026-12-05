@@ -17,7 +17,9 @@ data class ConversionOutcomeInput(
 //
 // Resolving an unclassified restatement (`Atualização`) with a `targetTicker` promotes it to a
 // multi-outcome CONVERSION: the parked row becomes the survivor and `outcomes` (or, when absent, the
-// same-file restatement siblings on the same ex-date) become the redeemable legs.
+// same-file restatement siblings on the same ex-date) become the redeemable legs. Resolving it with
+// `applyAsCredit` instead applies the stored grant as a same-ticker quantity credit — a subscription
+// or bonificação — where an optional `declaredValuePerShare` is the paid cost per credited unit.
 data class CorporateActionResolution(
     // The ex-date a source event lacked; a dated event keeps its stored day.
     val exDate: LocalDate? = null,
@@ -26,6 +28,8 @@ data class CorporateActionResolution(
     // The source ticker a conversion converted from (also the "origin code" of an incorporation).
     val targetTicker: String? = null,
     val outcomes: List<ConversionOutcomeInput> = emptyList(),
+    // A quantity-bearing restatement applied as a same-ticker credit rather than a conversion.
+    val applyAsCredit: Boolean = false,
 ) {
     fun mergedWith(action: CorporateAction): CorporateActionCreation = CorporateActionCreation(
         ticker = action.ticker,

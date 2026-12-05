@@ -9,6 +9,7 @@ import {
   corporateActionSourceLabel,
   corporateActionStatusLabel,
   initialDraft,
+  isCreditCandidate,
   isManualReview,
   resolutionFieldLabel,
   resolutionFields,
@@ -225,30 +226,73 @@ describe("an incorporation", () => {
   });
 });
 
-describe("a suspected conversion", () => {
+describe("a quantity-bearing restatement", () => {
   const restatement: CorporateAction = {
     ...split,
     id: 8,
-    ticker: "CPLE7",
+    ticker: "MXRF11",
     kind: "OTHER",
     ratio: undefined,
-    granted_quantity: 100,
+    granted_quantity: 30,
     raw_type: "Atualização",
     status: "NEEDS_REVIEW",
     is_applied: false,
   };
 
-  it("is promoted by supplying the origin code, not acknowledged as a dead-end manual kind", () => {
+  it("credits the same ticker by default, with an optional paid cost", () => {
+    expect(isCreditCandidate(restatement)).toBe(true);
     expect(isManualReview(restatement)).toBe(false);
-    expect(resolutionFields(restatement)).toEqual(["target_ticker"]);
+    expect(resolutionFields(restatement)).toEqual(["declared_value_per_share"]);
+    expect(resolutionFieldLabel(restatement, "declared_value_per_share")).toBe(
+      "Custo por cota (opcional)",
+    );
+    expect(resolutionReady(restatement, {})).toBe(true);
+    expect(resolutionPayload(restatement, {})).toEqual({ apply_as_credit: true });
+    expect(resolutionPayload(restatement, { declared_value_per_share: "2,5" })).toEqual({
+      apply_as_credit: true,
+      declared_value_per_share: 2.5,
+    });
+  });
+
+  it("still allows promoting it to a conversion by supplying the origin code", () => {
+    expect(resolutionFields(restatement, "conversion")).toEqual(["target_ticker"]);
     expect(resolutionFieldLabel(restatement, "target_ticker")).toBe("Código de origem");
-    expect(resolutionPayload(restatement, { target_ticker: "cple5" })).toEqual({
+    expect(resolutionPayload(restatement, { target_ticker: "cple5" }, "conversion")).toEqual({
       target_ticker: "CPLE5",
     });
   });
 
-  it("warns that the restatement may be a class conversion and asks for the source", () => {
+  it("warns that the credit may be applied to the same code or converted", () => {
+    expect(reviewReason(restatement)).toContain("Crédito de cotas");
+  });
+});
+
+describe("a restatement with no grant", () => {
+  const restatement: CorporateAction = {
+    ...split,
+    id: 9,
+    ticker: "CPLE7",
+    kind: "OTHER",
+    ratio: undefined,
+    raw_type: "Atualização",
+    status: "NEEDS_REVIEW",
+    is_applied: false,
+  };
+
+  it("stays a suspected conversion ask for the source code", () => {
+    expect(isCreditCandidate(restatement)).toBe(false);
+    expect(isManualReview(restatement)).toBe(false);
+    expect(resolutionFields(restatement)).toEqual(["target_ticker"]);
     expect(reviewReason(restatement)).toContain("Possível conversão");
+  });
+});
+
+describe("a quantity credit", () => {
+  it("labels its granted units", () => {
+    expect(corporateActionKindLabel("CREDIT")).toBe("Crédito de cotas");
+    expect(
+      corporateActionDetail({ ...split, kind: "CREDIT", ratio: undefined, granted_quantity: 30 }),
+    ).toBe("+30 un");
   });
 });
 

@@ -8,6 +8,8 @@ import dev.agner.portfolio.integrationTest.helpers.getBean
 import dev.agner.portfolio.usecase.corporateaction.CorporateActionService
 import dev.agner.portfolio.usecase.corporateaction.model.CorporateActionCreation
 import dev.agner.portfolio.usecase.corporateaction.model.CorporateActionKind
+import dev.agner.portfolio.usecase.corporateaction.model.CorporateActionResolution
+import dev.agner.portfolio.usecase.corporateaction.model.CorporateActionStatus
 import dev.agner.portfolio.usecase.import.ImportService
 import dev.agner.portfolio.usecase.import.model.ImportDestination
 import dev.agner.portfolio.usecase.import.model.ImportDestinationObject
@@ -109,6 +111,37 @@ class PositionProjectionTest : StringSpec({
         getBean<IPositionRepository>().fetchBy("INBR32")!!.quantity.compareTo(BigDecimal("100")) shouldBe 0
         getBean<ITickerAliasRepository>().fetchAll().single().canonicalTicker shouldBe "INBR32"
     }
+
+    "an Atualizacao grant applies as a same-ticker quantity credit through resolve" {
+        apply(getBean<ImportService>(), "jan.xlsx", "hash-1", listOf(row(ticker = "MXRF11")))
+        val actions = getBean<CorporateActionService>()
+        val parked = actions.importEvents(listOf(restatement(granted = "30"))).single()
+        parked.status shouldBe CorporateActionStatus.NEEDS_REVIEW
+        actions.fetchAll().single().reviewReason shouldBe "QUANTITY_CREDIT_OR_CONVERSION"
+
+        actions.resolve(parked.id, CorporateActionResolution(applyAsCredit = true))
+
+        val position = getBean<IPositionRepository>().fetchBy("MXRF11")!!
+        position.quantity.compareTo(BigDecimal("130")) shouldBe 0
+        // 100 units at R$ 10 = R$ 1.000 carried over 130 units (a free credit).
+        position.averagePrice.compareTo(BigDecimal("7.692308")) shouldBe 0
+    }
+
+    "a paid subscription credit carries its per-unit cost into the average" {
+        apply(getBean<ImportService>(), "jan.xlsx", "hash-1", listOf(row(ticker = "MXRF11")))
+        val actions = getBean<CorporateActionService>()
+        val parked = actions.importEvents(listOf(restatement(granted = "30"))).single()
+
+        actions.resolve(
+            parked.id,
+            CorporateActionResolution(applyAsCredit = true, declaredValuePerShare = BigDecimal("4")),
+        )
+
+        val position = getBean<IPositionRepository>().fetchBy("MXRF11")!!
+        position.quantity.compareTo(BigDecimal("130")) shouldBe 0
+        // prior R$ 1.000 + paid 30 × 4 = R$ 1.120 over 130 units.
+        position.averagePrice.compareTo(BigDecimal("8.615385")) shouldBe 0
+    }
 })
 
 private suspend fun apply(
@@ -136,6 +169,16 @@ private fun row(
     quantity = BigDecimal(quantity),
     unitPrice = BigDecimal(unitPrice),
     institutionName = "XP INVESTIMENTOS",
+)
+
+// The B3 Movimentação shape of a subscription/bonificação credit: an unclassified restatement that
+// carries the granted quantity, which the engine parks until the owner credits or converts it.
+private fun restatement(granted: String) = CorporateActionCreation(
+    ticker = "MXRF11",
+    kind = CorporateActionKind.OTHER,
+    exDate = LocalDate.parse("2026-10-20"),
+    rawType = "Atualização",
+    grantedQuantity = BigDecimal(granted),
 )
 
 private fun manualBody(institutionId: Int) = mapOf(

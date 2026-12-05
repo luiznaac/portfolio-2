@@ -1045,6 +1045,7 @@ export type CorporateActionKind =
   | "CAPITAL_RETURN"
   | "AMORTIZATION"
   | "CASH_BONUS"
+  | "CREDIT"
   | "OTHER";
 export type CorporateActionStatus = "APPLIED" | "NEEDS_REVIEW";
 // BRAPI is the paid one-off sync; DERIVED is the engine's own zero-cost rights allotment, derived
@@ -1061,14 +1062,14 @@ export interface CorporateAction {
   ratio?: number;
   declared_value_per_share?: number;
   target_ticker?: string;
-  // The holder's computed grant of a RIGHTS_ALLOTMENT, or the units a CONVERSION row grants;
-  // absent on every other kind.
+  // The holder's computed grant of a RIGHTS_ALLOTMENT, the units a CONVERSION row grants, or the
+  // units a same-ticker CREDIT adds; absent on every other kind.
   granted_quantity?: number;
   // The id linking one multi-outcome CONVERSION's rows (survivor + redeemable outcomes); absent on
   // every single-row event.
   conversion_group?: string;
-  // Derived on read for the review queue: `SUSPECTED_CONVERSION` on an unclassified restatement
-  // (`Atualização`) under a new code.
+  // Derived on read for the review queue: `SUSPECTED_CONVERSION` on a restatement (`Atualização`)
+  // with no quantity, or `QUANTITY_CREDIT_OR_CONVERSION` when it carries a grant.
   review_reason?: string;
   source: CorporateActionSource;
   process_number?: string;
@@ -1089,7 +1090,10 @@ export interface ConversionOutcomeInput {
 
 // The POST /corporate-actions/{id}/resolve body: the template data the B3 export did not carry. A
 // field left out keeps the stored value, and an empty body acknowledges a kind the engine cannot
-// compute on its own — either way the event joins the applied history.
+// compute on its own — either way the event joins the applied history. A quantity-bearing
+// `Atualização` instead sets `apply_as_credit` to apply its grant on the same ticker (an optional
+// `declared_value_per_share` is the paid subscription cost), or supplies `target_ticker` to promote
+// it to a conversion — it cannot be acknowledged with no decision.
 export interface CorporateActionResolution {
   // The ex-date a brapi event lacked; a dated event keeps its stored date.
   ex_date?: string;
@@ -1100,6 +1104,8 @@ export interface CorporateActionResolution {
   // The redeemable legs of a conversion; when omitted the engine uses the same-file restatement
   // siblings on the same ex-date.
   outcomes?: ConversionOutcomeInput[];
+  // Apply a quantity-bearing restatement as a same-ticker credit instead of a conversion.
+  apply_as_credit?: boolean;
 }
 
 // The POST /corporate-actions/sync report: what the one-off brapi run fetched, applied, parked and

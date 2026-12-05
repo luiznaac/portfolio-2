@@ -16,6 +16,12 @@ import dev.agner.portfolio.usecase.income.model.TaxNature
 // gain against its allocated basis, never a return of capital), so no separate redemption kind is
 // needed.
 //
+// CREDIT is a same-ticker quantity grant — a subscription or bonificação the B3 export states as an
+// `Atualização` carrying a quantity. It ADDS its granted units to the position instead of scaling the
+// book by a ratio, so it is not a `isQuantityEvent` (that set scales the existing units and slices).
+// Its optional per-share value is the paid cost of a subscription: present, it raises the cost basis;
+// absent or zero, the credit is free and only dilutes the average.
+//
 // The English keys are what the API serialises; the canonical pt-BR labels (desdobramento,
 // grupamento, bonificação em ações, restituição, …) live in the frontend.
 enum class CorporateActionKind {
@@ -33,12 +39,19 @@ enum class CorporateActionKind {
     CAPITAL_RETURN,
     AMORTIZATION,
     CASH_BONUS,
+    CREDIT,
     OTHER,
     ;
 
     // Kinds that change the holder's quantity and therefore scale the attribution slices.
     val isQuantityEvent: Boolean
         get() = this == SPLIT || this == REVERSE_SPLIT || this == BONUS_SHARES
+
+    // Kinds that change the holder's custody quantity — whether by scaling the existing book or by
+    // adding a granted credit. Gap reconciliation uses this to decide a record explains a custody
+    // delta; only the scaling kinds (`isQuantityEvent`) also scale the existing attribution slices.
+    val changesQuantity: Boolean
+        get() = isQuantityEvent || this == CREDIT
 
     // A rename, an incorporation or a conversion is an identity move, so it applies before any other
     // event of its own date: a quantity event keyed to either the old or the new code then lands on
