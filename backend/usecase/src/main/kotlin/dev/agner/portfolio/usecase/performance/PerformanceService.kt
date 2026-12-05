@@ -5,6 +5,7 @@ import dev.agner.portfolio.usecase.catalog.model.canonicalEntryByTicker
 import dev.agner.portfolio.usecase.catalog.model.effectiveAssetClass
 import dev.agner.portfolio.usecase.catalog.repository.ICatalogRepository
 import dev.agner.portfolio.usecase.commons.defaultScale
+import dev.agner.portfolio.usecase.commons.endDate
 import dev.agner.portfolio.usecase.commons.logger
 import dev.agner.portfolio.usecase.commons.today
 import dev.agner.portfolio.usecase.commons.weightedAveragePrice
@@ -52,7 +53,6 @@ import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
 import kotlinx.datetime.minus
-import kotlinx.datetime.plus
 import kotlinx.datetime.yearMonth
 import org.springframework.stereotype.Service
 import java.math.BigDecimal
@@ -565,8 +565,6 @@ class PerformanceService(
 
     private fun YearMonth.firstDay(): LocalDate = LocalDate(year, month, 1)
 
-    private fun YearMonth.endDate(): LocalDate = endOfMonth()
-
     private fun Snapshot.periodPoint() = PeriodPoint(
         date = state.period.endDate(),
         value = state.capital,
@@ -578,11 +576,8 @@ class PerformanceService(
     }
 }
 
-private fun YearMonth.endOfMonth(): LocalDate =
-    LocalDate(year, month, 1).plus(1, DateTimeUnit.MONTH).minus(1, DateTimeUnit.DAY)
-
 private fun PeriodPerformance.toPeriodPoint() =
-    PeriodPoint(period.endOfMonth(), decomposition.valueEnd, decomposition.netAportes)
+    PeriodPoint(period.endDate(), decomposition.valueEnd, decomposition.netAportes)
 
 // One era's dated point for the XIRR walk.
 private data class PeriodPoint(

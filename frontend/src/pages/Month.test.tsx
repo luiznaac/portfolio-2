@@ -70,7 +70,7 @@ vi.mock("../api/queries.ts", () => {
     useMonthPeriodRange: () => ({
       isLoading: false,
       isError: false,
-      data: { min: "2020-03", max: "2026-10", default: "2020-12" },
+      data: { min: "2020-03", max: "2026-10", default: "2020-12", open_min: "2020-03" },
     }),
     useClosedMonths: () => ({
       data: mock.closedMonths,
@@ -223,7 +223,7 @@ describe("Month window states", () => {
 
     render(<Month />);
 
-    expect(screen.getByText("histórico — sem fechamento")).toBeDefined();
+    expect(screen.getByText("histórico")).toBeDefined();
 
     await user.click(screen.getByRole("button", { name: "Trocar mês" }));
 

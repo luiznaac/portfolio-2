@@ -16,7 +16,9 @@ import {
   monthOptionsFor,
   monthPeriodLabel,
   monthStatusLabel,
+  openableRange,
   overplannedStrategyClasses,
+  periodEndLabel,
   periodMonth,
   periodYear,
   periodYearOptions,
@@ -38,7 +40,12 @@ const month: Month = {
   status: "OPEN",
 };
 
-const range: MonthPeriodRange = { min: "2020-03", max: "2026-10", default: "2020-12" };
+const range: MonthPeriodRange = {
+  min: "2020-03",
+  max: "2026-10",
+  default: "2020-12",
+  open_min: "2020-03",
+};
 
 const storedTargets: Targets = {
   classes: [{ asset_class: "ACOES", percentage: 50 }],
@@ -159,6 +166,17 @@ describe("month opener period", () => {
     expect(boundPeriod("2020-02", range)).toBe("2020-03");
     expect(boundPeriod("2026-12", range)).toBe("2026-10");
     expect(boundPeriod("2023-05", range)).toBe("2023-05");
+  });
+
+  it("scopes the opener's range to the first openable period", () => {
+    expect(openableRange(range).min).toBe("2020-03");
+    expect(openableRange({ ...range, open_min: "2026-09" }).min).toBe("2026-09");
+  });
+
+  it("labels a month's last calendar day for the historical close", () => {
+    expect(periodEndLabel("2020-02")).toBe("29/02/2020");
+    expect(periodEndLabel("2026-09")).toBe("30/09/2026");
+    expect(periodEndLabel("2026-10")).toBe("31/10/2026");
   });
 });
 

@@ -42,7 +42,8 @@ import java.math.BigDecimal
 import java.time.Instant
 
 // The month window is derived from three stores — trades, months and the server clock — and the
-// backdated discard is a write across two tables, so only a real MySQL round-trip proves the rule.
+// past-month preservation is a write across two tables, so only a real MySQL round-trip proves the
+// rule.
 @IntegrationTest
 class MonthWindowTest : StringSpec({
 
@@ -61,7 +62,7 @@ class MonthWindowTest : StringSpec({
         body.get("default").asText() shouldBe "2020-12"
     }
 
-    "refuses an out-of-window open and discards a backdated month when another opens" {
+    "refuses an out-of-window open and keeps a backdated month until it is closed" {
         buy("2020-03-10", "10")
         buy("2020-12-15", "12")
         val months = getBean<MonthService>()
@@ -117,22 +118,23 @@ class MonthWindowTest : StringSpec({
             loss = BigDecimal("100"),
         )
 
-        val close = client.post("${appBaseUrl()}/month/current/close")
+        // Opening another month while the past one is still OPEN is refused, never silently
+        // discarding the book the owner was still working.
+        val blocked = client.post("${appBaseUrl()}/month") {
+            contentType(ContentType.Application.Json)
+            setBody("""{"period":"2026-10","capital":1000.00,"floor":0.00}""")
+        }
 
-        close.status shouldBe HttpStatusCode.BadRequest
-        ObjectMapper().readTree(close.bodyAsText()).get("error").asText() shouldBe "month-close-not-current"
+        blocked.status shouldBe HttpStatusCode.BadRequest
+        ObjectMapper().readTree(blocked.bodyAsText()).get("error").asText() shouldBe "month-still-open"
+
+        val preserved = getBean<IMonthRepository>().fetchByPeriod(YearMonth.parse("2020-12"))
+        preserved!!.id shouldBe backdated.month.id
+        val targets = getBean<ITargetRepository>().fetchByMonth(backdated.month.id)
+        targets.classes.single().assetClass shouldBe AssetClass.ACOES
+        getBean<ISuggestedOrderRepository>().fetchBy(backdated.month.id).single().ticker shouldBe "PETR4"
+        getBean<IHarvestPairRepository>().fetchBy(backdated.month.id).single().ticker shouldBe "PETR4"
         getBean<ISnapshotRepository>().fetchByMonth(backdated.month.id) shouldBe null
-
-        months.open(
-            MonthCreation(
-                period = YearMonth.parse("2026-10"),
-                capital = BigDecimal("1000"),
-                floor = BigDecimal.ZERO,
-            ),
-        )
-
-        getBean<IMonthRepository>().fetchByPeriod(YearMonth.parse("2020-12")) shouldBe null
-        getBean<ITargetRepository>().fetchByMonth(backdated.month.id).classes shouldBe emptyList()
     }
 
     "replays the tax as of the selected period and rejects a period outside the window" {

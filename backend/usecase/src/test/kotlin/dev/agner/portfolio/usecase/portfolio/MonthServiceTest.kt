@@ -18,6 +18,7 @@ import dev.agner.portfolio.usecase.portfolio.repository.ITargetRepository
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
 import io.mockk.clearAllMocks
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -38,6 +39,7 @@ class MonthServiceTest : StringSpec({
     beforeTest {
         clearAllMocks()
         coEvery { monthRepository.fetchAll() } returns emptyList()
+        coEvery { monthRepository.fetchOpen() } returns null
         coEvery { trades.fetchExecutionDateRange() } returns null
     }
 
@@ -84,10 +86,11 @@ class MonthServiceTest : StringSpec({
             min = YearMonth.parse("2026-10"),
             max = YearMonth.parse("2026-10"),
             default = YearMonth.parse("2026-10"),
+            openMin = YearMonth.parse("2026-10"),
         )
     }
 
-    "period range takes the earlier existing month and the latest trade as default" {
+    "period range defaults to the month after the latest close" {
         coEvery { monthRepository.fetchAll() } returns listOf(monthPeriod("2020-01")) + closedMonths
         coEvery { trades.fetchExecutionDateRange() } returns
             TradeExecutionRange(LocalDate.parse("2020-03-10"), LocalDate.parse("2020-12-15"))
@@ -95,7 +98,21 @@ class MonthServiceTest : StringSpec({
         service.fetchPeriodRange() shouldBe MonthPeriodRange(
             min = YearMonth.parse("2020-01"),
             max = YearMonth.parse("2026-10"),
+            default = YearMonth.parse("2026-10"),
+            openMin = YearMonth.parse("2026-10"),
+        )
+    }
+
+    "period range falls back to the latest trade before the first close" {
+        coEvery { monthRepository.fetchAll() } returns listOf(monthPeriod("2020-01"))
+        coEvery { trades.fetchExecutionDateRange() } returns
+            TradeExecutionRange(LocalDate.parse("2020-03-10"), LocalDate.parse("2020-12-15"))
+
+        service.fetchPeriodRange() shouldBe MonthPeriodRange(
+            min = YearMonth.parse("2020-01"),
+            max = YearMonth.parse("2026-10"),
             default = YearMonth.parse("2020-12"),
+            openMin = YearMonth.parse("2020-01"),
         )
     }
 
@@ -108,6 +125,7 @@ class MonthServiceTest : StringSpec({
             min = YearMonth.parse("2026-10"),
             max = YearMonth.parse("2026-10"),
             default = YearMonth.parse("2026-10"),
+            openMin = YearMonth.parse("2026-10"),
         )
     }
 
@@ -125,14 +143,68 @@ class MonthServiceTest : StringSpec({
         coVerify(exactly = 0) { monthRepository.open(any()) }
     }
 
-    "requireClosable refuses a month before the current calendar month" {
-        shouldThrow<MonthCloseNotCurrentException> {
+    "open refuses a period at or before the latest close" {
+        coEvery { monthRepository.fetchByPeriod(any()) } returns null
+        coEvery { monthRepository.fetchAll() } returns closedMonths
+
+        val error = shouldThrow<MonthOpenBeforeLastCloseException> {
+            service.open(creation.copy(period = YearMonth.parse("2026-09")))
+        }
+
+        error.detail shouldContain "2026-10"
+        coVerify(exactly = 0) { monthRepository.open(any()) }
+    }
+
+    "open refuses while a past month is still open, preserving its book" {
+        coEvery { monthRepository.fetchByPeriod(any()) } returns null
+        coEvery { monthRepository.fetchAll() } returns emptyList()
+        coEvery { monthRepository.fetchOpen() } returns openMonth.copy(period = YearMonth.parse("2026-09"))
+
+        shouldThrow<MonthStillOpenException> {
+            service.open(creation.copy(period = YearMonth.parse("2026-10")))
+        }
+
+        coVerify(exactly = 0) { monthRepository.open(any()) }
+    }
+
+    "open refuses a backdated month while the live calendar month is open" {
+        coEvery { monthRepository.fetchByPeriod(any()) } returns null
+        coEvery { monthRepository.fetchAll() } returns listOf(monthPeriod("2026-09"))
+        coEvery { monthRepository.fetchOpen() } returns openMonth.copy(period = YearMonth.parse("2026-10"))
+
+        shouldThrow<MonthBackdatedWhileLiveException> {
+            service.open(creation.copy(period = YearMonth.parse("2026-09")))
+        }
+
+        coVerify(exactly = 0) { monthRepository.open(any()) }
+    }
+
+    "requireClosable refuses a month at or before the latest close" {
+        coEvery { monthRepository.fetchAll() } returns closedMonths
+
+        shouldThrow<MonthCloseOutOfOrderException> {
             service.requireClosable(openMonth.copy(period = YearMonth.parse("2026-09")))
         }
     }
 
-    "requireClosable accepts the current calendar month" {
+    "requireClosable accepts a past month after the latest close" {
+        coEvery { monthRepository.fetchAll() } returns closedMonths
+
         service.requireClosable(openMonth.copy(period = YearMonth.parse("2026-10")))
+    }
+
+    "requireClosable refuses a future month" {
+        shouldThrow<MonthCloseFutureException> {
+            service.requireClosable(openMonth.copy(period = YearMonth.parse("2026-11")))
+        }
+    }
+
+    "requireClosable refuses a month outside the period window" {
+        coEvery { monthRepository.fetchAll() } returns closedMonths
+
+        shouldThrow<MonthPeriodOutsideWindowException> {
+            service.requireClosable(openMonth.copy(period = YearMonth.parse("2020-01")))
+        }
     }
 
     "updateCurrent returns null when no month is open" {

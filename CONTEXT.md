@@ -115,14 +115,24 @@ _UI:_ "Pro-rata"
 _Avoid_: Partial order (that is a lifecycle state), proportional cut
 
 **Monthly Close**:
-Marking a month as done: locks that month's state and persists a Snapshot.
+Marking a month as done: locks that month's state and persists a Snapshot valued as of the month's last day. A past month inside the supported window closes the same way; months close in order.
 _UI:_ "Fechamento"
 _Avoid_: Consolidation (that is the RF engine), settlement
 
 **Snapshot**:
-The persisted state of a closed month — holdings, values, attribution — that historical evolution is built from.
+The persisted state of a closed month — holdings, values, attribution — that historical evolution is built from. A past month closes into a Snapshot valued as of its last day, never against today's book.
 _UI:_ "Fechamento" record
 _Avoid_: Backup, export
+
+**Historical Close**:
+Closing a past month inside the supported window into a Snapshot valued as of that month's last day: holdings from the dated ledger replay through month-end, listed assets at the last stored close on or before that date, and the RF book from each product's dated position series at its last point on or before that date. Months close in chronological order — never earlier than the latest close — so the Snapshot era stays gapless.
+_UI:_ "Fechamento histórico"
+_Avoid_: Retroactive close (it is not a book rewrite), plan-only close
+
+**Historical Month**:
+A past month opened for planning before it is closed. It is kept, with its targets, orders, transfers and harvest pairs, until the owner closes it; opening another month while it is still open is refused, and so is opening a backdated month while the live calendar month is open.
+_UI:_ "Mês histórico"
+_Avoid_: Plan-only month (it is no longer discarded), discarded month
 
 **Institution**:
 A broker/custodian named in imported records, normalized into a first-class entity; used for provenance and dedup of imported movements.

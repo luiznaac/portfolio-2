@@ -425,11 +425,14 @@ export interface CurrentMonth {
 
 // The inclusive window a month may be planned in (GET /month/period-range). `min` reaches back to
 // the imported history, `max` never falls before the server's calendar month, and `default` is the
-// latest imported trade month clamped into the window.
+// next month of the ritual (the month after the latest close, else the latest trade). `open_min` is
+// the earliest month that may be opened at all — the month after the latest close — so the opener's
+// picker never offers a period already in the closed past.
 export interface MonthPeriodRange {
   min: string;
   max: string;
   default: string;
+  open_min: string;
 }
 
 export interface MonthCreation {

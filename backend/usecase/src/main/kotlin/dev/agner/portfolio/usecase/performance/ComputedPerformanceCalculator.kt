@@ -2,6 +2,7 @@ package dev.agner.portfolio.usecase.performance
 
 import dev.agner.portfolio.usecase.catalog.model.AssetClass
 import dev.agner.portfolio.usecase.commons.defaultScale
+import dev.agner.portfolio.usecase.commons.nextMonth
 import dev.agner.portfolio.usecase.income.model.Income
 import dev.agner.portfolio.usecase.listedasset.model.Position
 import dev.agner.portfolio.usecase.listedasset.model.Trade
@@ -11,7 +12,6 @@ import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
 import kotlinx.datetime.minus
-import kotlinx.datetime.plus
 import kotlinx.datetime.yearMonth
 import java.math.BigDecimal
 
@@ -93,9 +93,6 @@ object ComputedPerformanceCalculator {
 
     private fun YearMonth.previousMonth(): YearMonth =
         LocalDate(year, month, 1).minus(1, DateTimeUnit.MONTH).yearMonth
-
-    private fun YearMonth.nextMonth(): YearMonth =
-        LocalDate(year, month, 1).plus(1, DateTimeUnit.MONTH).yearMonth
 
     private data class PricedPosition(val assetClass: AssetClass?, val value: BigDecimal)
 }
