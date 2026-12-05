@@ -111,6 +111,10 @@ val dockerPreflight by tasks.registering {
 
 tasks.test {
     dependsOn(dockerPreflight)
+    // Kotest 6 no longer scans for an AbstractProjectConfig, so a configured class outside
+    // io.kotest.provided.ProjectConfig must be named here or the Spring extension, MySQL container
+    // and WireMock reset never load for the lane.
+    systemProperty("kotest.framework.config.fqn", "dev.agner.portfolio.integrationTest.config.KotestConfig")
     // docker-java (3.4.2, pulled in by Testcontainers 1.21.3) negotiates an API version below the
     // Docker 29 daemon's 1.40 minimum, failing before any spec runs with an opaque
     // DockerClientProviderStrategy "Could not find a valid Docker environment". Pinning 1.44 names
