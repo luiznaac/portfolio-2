@@ -212,20 +212,13 @@ export interface SubClassTargetRow {
   percentage: string;
 }
 
-export interface TickerTargetRow {
-  id: string;
-  strategy: string;
-  ticker: string;
-  percentage: string;
-}
-
 // Every percentage is a string while it is being typed; classes and sub-classes are fixed rows (one
-// per rung), while strategies and tickers are added by the user.
+// per rung), while strategies are added by the user. Ticker weights are not entered here — they come
+// from the month's Edition.
 export interface TargetsFormState {
   classes: ClassTargetRow[];
   strategies: StrategyTargetRow[];
   subClasses: SubClassTargetRow[];
-  tickers: TickerTargetRow[];
 }
 
 export function emptyTargetsForm(): TargetsFormState {
@@ -233,7 +226,6 @@ export function emptyTargetsForm(): TargetsFormState {
     classes: ASSET_CLASSES.map((assetClass) => ({ assetClass, percentage: "" })),
     strategies: [],
     subClasses: RF_SUB_CLASSES.map((subClass) => ({ subClass, percentage: "" })),
-    tickers: [],
   };
 }
 
@@ -262,12 +254,6 @@ export function targetsFormFrom(targets: Targets): TargetsFormState {
       subClass,
       percentage: percentageString(subClassByKey.get(subClass)),
     })),
-    tickers: targets.tickers.map((target) => ({
-      id: newRowId(),
-      strategy: target.strategy,
-      ticker: target.ticker,
-      percentage: String(target.percentage),
-    })),
   };
 }
 
@@ -288,7 +274,8 @@ function newRowId(): string {
 }
 
 // Maps the form to the payload the replace-all PUT takes: a row is kept only when it carries a
-// finite percentage (and, for the named rungs, a name); a ticker is normalised to its canonical key.
+// finite percentage (and, for the named rungs, a name). Ticker weights come from the Edition, never
+// from this payload.
 export function toTargets(form: TargetsFormState): Targets {
   return {
     classes: form.classes
@@ -304,13 +291,6 @@ export function toTargets(form: TargetsFormState): Targets {
     sub_classes: form.subClasses
       .filter(hasPercentage)
       .map((row) => ({ sub_class: row.subClass, percentage: Number(row.percentage) })),
-    tickers: form.tickers
-      .filter((row) => row.ticker.trim().length > 0 && hasPercentage(row))
-      .map((row) => ({
-        strategy: row.strategy.trim(),
-        ticker: row.ticker.trim().toUpperCase(),
-        percentage: Number(row.percentage),
-      })),
   };
 }
 
@@ -384,15 +364,4 @@ export function addStrategyRow(form: TargetsFormState): TargetsFormState {
 
 export function removeStrategyRow(form: TargetsFormState, index: number): TargetsFormState {
   return { ...form, strategies: form.strategies.filter((_, position) => position !== index) };
-}
-
-export function addTickerRow(form: TargetsFormState, strategy: string): TargetsFormState {
-  return {
-    ...form,
-    tickers: [...form.tickers, { id: newRowId(), strategy, ticker: "", percentage: "" }],
-  };
-}
-
-export function removeTickerRow(form: TargetsFormState, index: number): TargetsFormState {
-  return { ...form, tickers: form.tickers.filter((_, position) => position !== index) };
 }

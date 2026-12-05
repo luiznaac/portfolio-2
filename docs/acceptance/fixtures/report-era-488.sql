@@ -2,7 +2,8 @@
 -- the Aug handoff. Idempotent: the driver re-applies it at the start of every run, so each statement
 -- starts from a clean set. It seeds the legacy pre-report book — custody, the pre-era ledger the
 -- computed performance replays, the catalog classification and the two Manual buckets that own every
--- unit — the five Report Strategies, and an open Aug/26 month whose targets mirror the Aug Editions.
+-- unit — the five Report Strategies, and an open Aug/26 month whose class/strategy chain names them.
+-- The Aug ticker leaves come from the Editions the driver imports and promotes next.
 --
 -- The handoff then runs live over the app: the order engine proposes moving the bucket units into the
 -- report slices shaped by the Aug targets, the driver approves them, and a second seed freezes
@@ -163,46 +164,11 @@ INSERT INTO quote (ticker, `date`, `close`, `source`, created_at) VALUES
 INSERT INTO `month` (id, period, capital, `floor`, aportes, status, created_at) VALUES
   (9501, '2026-08', 120000, 0, 0, 'OPEN', NOW());
 
-INSERT INTO target (month_id, `level`, asset_class, strategy, sub_class, ticker, percentage, created_at) VALUES
-  (9501, 'CLASS', 'ACOES', NULL, NULL, NULL, 60, NOW()),
-  (9501, 'CLASS', 'FIIS', NULL, NULL, NULL, 30, NOW()),
-  (9501, 'STRATEGY', 'ACOES', 'Top Ações', NULL, NULL, 30, NOW()),
-  (9501, 'STRATEGY', 'ACOES', 'Top Dividendos', NULL, NULL, 30, NOW()),
-  (9501, 'STRATEGY', 'ACOES', 'Top Small Caps', NULL, NULL, 25, NOW()),
-  (9501, 'STRATEGY', 'ACOES', 'Top Dividendos Plus', NULL, NULL, 15, NOW()),
-  (9501, 'STRATEGY', 'FIIS', 'Fundamentalista FII', NULL, NULL, 100, NOW()),
-  -- Top Ações (Aug edition: PETR4 25, VALE3 25, ITUB4 20, B3SA3 20, WEGE3 10).
-  (9501, 'TICKER', 'ACOES', 'Top Ações', NULL, 'PETR4', 25, NOW()),
-  (9501, 'TICKER', 'ACOES', 'Top Ações', NULL, 'VALE3', 25, NOW()),
-  (9501, 'TICKER', 'ACOES', 'Top Ações', NULL, 'ITUB4', 20, NOW()),
-  (9501, 'TICKER', 'ACOES', 'Top Ações', NULL, 'B3SA3', 20, NOW()),
-  (9501, 'TICKER', 'ACOES', 'Top Ações', NULL, 'WEGE3', 10, NOW()),
-  -- Top Dividendos (Aug edition: 20% each).
-  (9501, 'TICKER', 'ACOES', 'Top Dividendos', NULL, 'ITSA4', 20, NOW()),
-  (9501, 'TICKER', 'ACOES', 'Top Dividendos', NULL, 'BBAS3', 20, NOW()),
-  (9501, 'TICKER', 'ACOES', 'Top Dividendos', NULL, 'TAEE11', 20, NOW()),
-  (9501, 'TICKER', 'ACOES', 'Top Dividendos', NULL, 'CPLE6', 20, NOW()),
-  (9501, 'TICKER', 'ACOES', 'Top Dividendos', NULL, 'EGIE3', 20, NOW()),
-  -- Top Small Caps (Aug edition: 25% each).
-  (9501, 'TICKER', 'ACOES', 'Top Small Caps', NULL, 'ALOS3', 25, NOW()),
-  (9501, 'TICKER', 'ACOES', 'Top Small Caps', NULL, 'RENT3', 25, NOW()),
-  (9501, 'TICKER', 'ACOES', 'Top Small Caps', NULL, 'TEND3', 25, NOW()),
-  (9501, 'TICKER', 'ACOES', 'Top Small Caps', NULL, 'CURY3', 25, NOW()),
-  -- Top Dividendos Plus (Aug edition: 10 names at 10%).
-  (9501, 'TICKER', 'ACOES', 'Top Dividendos Plus', NULL, 'ALOS3', 10, NOW()),
-  (9501, 'TICKER', 'ACOES', 'Top Dividendos Plus', NULL, 'BBDC4', 10, NOW()),
-  (9501, 'TICKER', 'ACOES', 'Top Dividendos Plus', NULL, 'CURY3', 10, NOW()),
-  (9501, 'TICKER', 'ACOES', 'Top Dividendos Plus', NULL, 'DIRR3', 10, NOW()),
-  (9501, 'TICKER', 'ACOES', 'Top Dividendos Plus', NULL, 'IGTI11', 10, NOW()),
-  (9501, 'TICKER', 'ACOES', 'Top Dividendos Plus', NULL, 'ITSA4', 10, NOW()),
-  (9501, 'TICKER', 'ACOES', 'Top Dividendos Plus', NULL, 'PETR4', 10, NOW()),
-  (9501, 'TICKER', 'ACOES', 'Top Dividendos Plus', NULL, 'RENT3', 10, NOW()),
-  (9501, 'TICKER', 'ACOES', 'Top Dividendos Plus', NULL, 'TEND3', 10, NOW()),
-  (9501, 'TICKER', 'ACOES', 'Top Dividendos Plus', NULL, 'ENGI11', 10, NOW()),
-  -- Fundamentalista FII (Aug edition: MCCI 20, KNCR 20, BTLG 15, HGLG 15, XPML 15, VISC 15).
-  (9501, 'TICKER', 'FIIS', 'Fundamentalista FII', NULL, 'MCCI11', 20, NOW()),
-  (9501, 'TICKER', 'FIIS', 'Fundamentalista FII', NULL, 'KNCR11', 20, NOW()),
-  (9501, 'TICKER', 'FIIS', 'Fundamentalista FII', NULL, 'BTLG11', 15, NOW()),
-  (9501, 'TICKER', 'FIIS', 'Fundamentalista FII', NULL, 'HGLG11', 15, NOW()),
-  (9501, 'TICKER', 'FIIS', 'Fundamentalista FII', NULL, 'XPML11', 15, NOW()),
-  (9501, 'TICKER', 'FIIS', 'Fundamentalista FII', NULL, 'VISC11', 15, NOW());
+INSERT INTO target (month_id, `level`, asset_class, strategy, sub_class, percentage, created_at) VALUES
+  (9501, 'CLASS', 'ACOES', NULL, NULL, 60, NOW()),
+  (9501, 'CLASS', 'FIIS', NULL, NULL, 30, NOW()),
+  (9501, 'STRATEGY', 'ACOES', 'Top Ações', NULL, 30, NOW()),
+  (9501, 'STRATEGY', 'ACOES', 'Top Dividendos', NULL, 30, NOW()),
+  (9501, 'STRATEGY', 'ACOES', 'Top Small Caps', NULL, 25, NOW()),
+  (9501, 'STRATEGY', 'ACOES', 'Top Dividendos Plus', NULL, 15, NOW()),
+  (9501, 'STRATEGY', 'FIIS', 'Fundamentalista FII', NULL, 100, NOW());

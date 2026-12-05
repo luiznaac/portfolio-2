@@ -12,7 +12,6 @@ import dev.agner.portfolio.usecase.portfolio.model.MonthStatus
 import dev.agner.portfolio.usecase.portfolio.model.MonthUpdate
 import dev.agner.portfolio.usecase.portfolio.model.StrategyTarget
 import dev.agner.portfolio.usecase.portfolio.model.Targets
-import dev.agner.portfolio.usecase.portfolio.model.TickerTarget
 import dev.agner.portfolio.usecase.portfolio.repository.IMonthRepository
 import dev.agner.portfolio.usecase.portfolio.repository.ITargetRepository
 import io.kotest.assertions.throwables.shouldThrow
@@ -302,25 +301,6 @@ class MonthServiceTest : StringSpec({
 
         coVerify(exactly = 1) { targetRepository.replaceAll(7, full) }
     }
-
-    "replaceCurrentTargets normalizes each ticker to its canonical key" {
-        coEvery { monthRepository.fetchOpen() } returns openMonth
-        coEvery { targetRepository.fetchByMonth(7) } returns targets
-        val raw = Targets(
-            classes = emptyList(),
-            strategies = emptyList(),
-            subClasses = emptyList(),
-            tickers = listOf(
-                TickerTarget(strategy = "Top Dividendos", ticker = " vale3F ", percentage = BigDecimal("12.00")),
-            ),
-        )
-
-        service.replaceCurrentTargets(raw)
-
-        coVerify(exactly = 1) {
-            targetRepository.replaceAll(7, match { it.tickers.single().ticker == "VALE3" })
-        }
-    }
 })
 
 private val creation = MonthCreation(
@@ -343,13 +323,10 @@ private val targets = Targets(
     classes = listOf(ClassTarget(AssetClass.ACOES, BigDecimal("50.00"))),
     strategies = emptyList(),
     subClasses = emptyList(),
-    tickers = listOf(
-        TickerTarget(strategy = "Top Dividendos", ticker = "VALE3", percentage = BigDecimal("12.00")),
-    ),
 )
 
 private val emptyTargets =
-    Targets(classes = emptyList(), strategies = emptyList(), subClasses = emptyList(), tickers = emptyList())
+    Targets(classes = emptyList(), strategies = emptyList(), subClasses = emptyList())
 
 private val fixedClock = Clock.fixed(Instant.parse("2026-10-31T12:00:00Z"), ZoneOffset.UTC)
 

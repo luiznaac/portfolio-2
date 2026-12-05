@@ -13,7 +13,6 @@ import dev.agner.portfolio.usecase.portfolio.model.MonthStatus
 import dev.agner.portfolio.usecase.portfolio.model.StrategyTarget
 import dev.agner.portfolio.usecase.portfolio.model.SubClassTarget
 import dev.agner.portfolio.usecase.portfolio.model.Targets
-import dev.agner.portfolio.usecase.portfolio.model.TickerTarget
 import io.kotest.core.spec.style.DescribeSpec
 import io.kotest.matchers.shouldBe
 import io.ktor.client.request.get
@@ -74,7 +73,6 @@ class MonthControllerTest : DescribeSpec({
                 body.get("month").get("status").asText() shouldBe "OPEN"
                 body.get("targets").get("classes").get(0).get("asset_class").asText() shouldBe "ACOES"
                 body.get("targets").get("sub_classes").get(0).get("sub_class").asText() shouldBe "FLOATING_RATE"
-                body.get("targets").get("tickers").get(0).get("ticker").asText() shouldBe "VALE3"
             }
         }
 
@@ -161,7 +159,8 @@ class MonthControllerTest : DescribeSpec({
 
                 response.status shouldBe HttpStatusCode.OK
                 val body = ObjectMapper().readTree(response.bodyAsText())
-                body.get("tickers").get(0).get("ticker").asText() shouldBe "VALE3"
+                body.get("classes").get(0).get("asset_class").asText() shouldBe "ACOES"
+                body.get("strategies").get(0).get("strategy").asText() shouldBe "Top Dividendos"
             }
         }
 
@@ -190,8 +189,7 @@ class MonthControllerTest : DescribeSpec({
                         {
                           "classes": [{"asset_class": "ACOES", "percentage": 50.00}],
                           "strategies": [],
-                          "sub_classes": [],
-                          "tickers": [{"strategy": "Top Dividendos", "ticker": "VALE3", "percentage": 12.00}]
+                          "sub_classes": []
                         }
                         """.trimIndent(),
                     )
@@ -201,8 +199,7 @@ class MonthControllerTest : DescribeSpec({
                 coVerify(exactly = 1) {
                     service.replaceCurrentTargets(
                         match {
-                            it.classes == listOf(ClassTarget(AssetClass.ACOES, BigDecimal("50.00"))) &&
-                                it.tickers == listOf(vale3)
+                            it.classes == listOf(ClassTarget(AssetClass.ACOES, BigDecimal("50.00")))
                         },
                     )
                 }
@@ -227,8 +224,7 @@ class MonthControllerTest : DescribeSpec({
                             {"asset_class": "ACOES", "strategy": "Top Dividendos", "percentage": 60.00},
                             {"asset_class": "ACOES", "strategy": "Small Caps", "percentage": 50.00}
                           ],
-                          "sub_classes": [],
-                          "tickers": []
+                          "sub_classes": []
                         }
                         """.trimIndent(),
                     )
@@ -242,17 +238,10 @@ class MonthControllerTest : DescribeSpec({
     }
 })
 
-private val vale3 = TickerTarget(
-    strategy = "Top Dividendos",
-    ticker = "VALE3",
-    percentage = BigDecimal("12.00"),
-)
-
 private val targets = Targets(
     classes = listOf(ClassTarget(AssetClass.ACOES, BigDecimal("50.00"))),
     strategies = listOf(StrategyTarget(AssetClass.ACOES, "Top Dividendos", BigDecimal("34.00"))),
     subClasses = listOf(SubClassTarget(FixedIncomeSubClass.FLOATING_RATE, BigDecimal("55.00"))),
-    tickers = listOf(vale3),
 )
 
 private val currentMonth = CurrentMonth(

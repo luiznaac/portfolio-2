@@ -127,7 +127,7 @@ function month(period: string, status: "OPEN" | "CLOSED"): Month {
 function currentMonth(period: string): CurrentMonth {
   return {
     month: month(period, "OPEN"),
-    targets: { classes: [], strategies: [], sub_classes: [], tickers: [] },
+    targets: { classes: [], strategies: [], sub_classes: [] },
   };
 }
 

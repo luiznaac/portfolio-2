@@ -10,23 +10,21 @@ import dev.agner.portfolio.usecase.order.model.OrderPlan
 import dev.agner.portfolio.usecase.order.model.OrderPlanPhase
 import dev.agner.portfolio.usecase.order.model.tickerSlices
 import dev.agner.portfolio.usecase.portfolio.AllocationService
+import dev.agner.portfolio.usecase.portfolio.EffectiveTargetChainService
 import dev.agner.portfolio.usecase.portfolio.MonthService
-import dev.agner.portfolio.usecase.portfolio.TargetChainCalculator
 import dev.agner.portfolio.usecase.portfolio.model.Allocation
-import dev.agner.portfolio.usecase.portfolio.model.Targets
-import dev.agner.portfolio.usecase.portfolio.model.TickerTarget
 import dev.agner.portfolio.usecase.portfolio.targetedTickers
 import dev.agner.portfolio.usecase.quotes.QuoteService
 import dev.agner.portfolio.usecase.strategy.StrategyService
 import dev.agner.portfolio.usecase.strategy.model.StrategyTicker
-import dev.agner.portfolio.usecase.tickeralias.TickerAliasResolver
 import kotlinx.coroutines.awaitAll
 import org.springframework.stereotype.Service
 import java.math.BigDecimal
 
-// The order plan's read side: gathers the open month's Capital, Floor and Targets, the projected
-// positions and the latest close for every ticker the chain can leaf on, plus the NEUTRO and
-// Attribution inputs the leaf carries, then hands them to the pure calculator. At the funding phase
+// The order plan's read side: gathers the open month's Capital, Floor and effective Target chain
+// (the month's Targets composed with its Editions), the projected positions and the latest close for
+// every ticker the chain can leaf on, plus the NEUTRO and Attribution inputs the leaf carries, then
+// hands them to the pure calculator. At the funding phase
 // it adds the funding pass, whose Uninvested Balance is the one input that needs the whole book's
 // value — a shallower read never touches that path. The full phase then applies the pro-rata scaling,
 // the attribution bias and transfers, and the RF sub-class orders. computePlan never writes — the
@@ -40,7 +38,7 @@ class OrderPlanService(
     private val strategies: StrategyService,
     private val attributions: AttributionService,
     private val catalog: CatalogService,
-    private val aliases: TickerAliasResolver,
+    private val effectiveChain: EffectiveTargetChainService,
 ) {
 
     // Null when no month is open — the edge maps that to the 404 the current-month reads promise.
@@ -49,7 +47,6 @@ class OrderPlanService(
         // A right is intentionally classless and excluded from the planning tree: it can neither
         // create an order nor block the plan as an unclassified holding.
         val rights = catalog.fetchRightsTickers()
-        val targets = canonicalized(current.targets.normalized()).excludingTickers(rights)
         val positionByTicker = positions.fetchAll()
             .filterNot { it.ticker in rights }
             .associate { it.ticker to it.quantity }
@@ -58,10 +55,15 @@ class OrderPlanService(
         // The report-membership half comes from the chain leaves, exactly as the order calculator
         // reads it, so a Target the chain does not carry cannot make a ticker inside.
         val investableCapital = (current.month.capital - current.month.floor).defaultScale()
+        val chain = effectiveChain.compute(
+            period = current.month.period,
+            capital = investableCapital,
+            targets = current.targets,
+        )
         val unclassifiedTickers = catalog.fetchUnclassified(positionByTicker.keys)
         val placement = PlacementCalculator.compute(
             positions = positionByTicker,
-            targetedTickers = TargetChainCalculator.compute(investableCapital, targets).targetedTickers(),
+            targetedTickers = chain.targetedTickers(),
             ledger = ledger,
             manualStrategies = manualNames,
             unclassifiedTickers = unclassifiedTickers,
@@ -69,7 +71,7 @@ class OrderPlanService(
 
         // A targeted ticker with no position still needs a price: it is exactly where a NEW_ENTRY
         // candidate comes from. A ticker with neither a target nor a position never reaches the plan.
-        val tickers = positionByTicker.keys + targets.tickers.map { it.ticker }
+        val tickers = positionByTicker.keys + chain.targetedTickers()
         val prices = tickers
             .mapAsync { ticker -> ticker to quotes.latestClose(ticker) }
             .awaitAll()
@@ -95,11 +97,11 @@ class OrderPlanService(
             phase = phase,
             capital = current.month.capital,
             floor = current.month.floor,
-            targets = targets,
+            chain = chain,
             positions = positionByTicker,
             prices = prices,
             placement = placement,
-            neutroSlices = strategies.fetchNeutroSlices(),
+            neutroSlices = strategies.fetchNeutroSlices(current.month.period),
             attributionBySlice = ledger,
             manualSlices = ledger.filterKeys { it.strategy in manualNames },
             fixedIncomeActualBySubClass = allocation?.fixedIncomeActual.orEmpty(),
@@ -118,23 +120,6 @@ class OrderPlanService(
         } else {
             funded
         }
-    }
-
-    // A Target chain names tickers, and a chain saved before a rename still names the old code. The
-    // plan keys every rung on the paper's canonical code, so two leaves for one paper merge into one
-    // weight rather than splitting the same position across two candidates.
-    private suspend fun canonicalized(targets: Targets): Targets {
-        val canonicalByTicker = aliases.canonicalAll(targets.tickers.map { it.ticker })
-        val merged = targets.tickers
-            .groupBy { it.strategy to canonicalByTicker.getValue(it.ticker) }
-            .map { entry ->
-                TickerTarget(
-                    strategy = entry.key.first,
-                    ticker = entry.key.second,
-                    percentage = entry.value.sumOf { it.percentage },
-                )
-            }
-        return targets.copy(tickers = merged)
     }
 
     // The whole book's Actual is exactly the holdings the Capital is not sitting in cash; the

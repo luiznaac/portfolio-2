@@ -50,7 +50,7 @@ hash-deduplicated, but a missing input forces a stop and a re-derivation.
 - **Prior DARFs**, month by month across the window — the realized result, the carry, and the tax you
   actually filed. They are the acceptance reference for the tax read.
 - **Capital and weights** for Aug, Sep, Oct and Nov/26 — the money each month plans against, and the
-  class + strategy weight shares. Ticker weights can be left to the Editions.
+  class, strategy and RF sub-class weight shares; ticker weights come from the month's Edition.
 - **Strategy names** — accept the five XP product names above, or choose your own five (four Ações
   report strategies and one FIIs report strategy).
 - **Pre-2018-04-02 holdings** — confirm whether you held anything before the Notas window. If you
@@ -244,8 +244,8 @@ executadas` → `Transferência decidida` → `Mês fechado`. The Editions are a
 the plan, so do them between the targets and the plan refresh.
 
 1. **Capital do mês** (step 1) — the month's Capital (and floor/aportes if any).
-2. **Cadeia de alvos** (step 2) — the class and strategy weight shares; leave ticker weights to the
-   Editions unless you want to override.
+2. **Cadeia de alvos** (step 2) — the class, strategy and RF sub-class weight shares only; ticker
+   weights come from the month's Edition, promoted in step 3.
 3. **Editions** — Estratégias → a report strategy → `Edições` → `Importar relatório` (assistant
    `STRATEGY_EDITION`): upload that month's XP PDF, review the diff against the previous active
    Edition (entered/exited/changed weights, target-price and rating changes, a `deixa de não operar`

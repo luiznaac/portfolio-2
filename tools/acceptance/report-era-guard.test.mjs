@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import {
   boundaryValueProblems,
   editionProblems,
-  editionTargetProblems,
   handoffProblems,
   handoffTargetProblems,
   previousPeriod,
@@ -194,47 +193,6 @@ test("snapshotProblems rejects a missing month, an empty book and a broken recon
     strategies: [{ value_end: 1000 }],
   };
   assert.match(snapshotProblems([broken], ["2026-08"]).join("\n"), /class actuals|attributes/);
-});
-
-test("editionTargetProblems accepts a target chain that restates the Edition", () => {
-  const editions = [
-    {
-      name: "Top Ações",
-      edition: { entries: [{ ticker: "PETR4", weight: 25 }, { ticker: "VALE3", weight: 75 }] },
-    },
-  ];
-  const targets = {
-    tickers: [
-      { strategy: "Top Ações", ticker: "PETR4", percentage: 25 },
-      { strategy: "Top Ações", ticker: "VALE3", percentage: 75 },
-    ],
-  };
-  assert.deepEqual(editionTargetProblems({ editions, targets }), []);
-});
-
-test("editionTargetProblems rejects a drifted weight or a different ticker set", () => {
-  const editions = [
-    { name: "Top Ações", edition: { entries: [{ ticker: "PETR4", weight: 25 }, { ticker: "VALE3", weight: 75 }] } },
-  ];
-  assert.match(
-    editionTargetProblems({
-      editions,
-      targets: {
-        tickers: [
-          { strategy: "Top Ações", ticker: "PETR4", percentage: 20 },
-          { strategy: "Top Ações", ticker: "VALE3", percentage: 80 },
-        ],
-      },
-    }).join("\n"),
-    /25/,
-  );
-  assert.match(
-    editionTargetProblems({
-      editions,
-      targets: { tickers: [{ strategy: "Top Ações", ticker: "PETR4", percentage: 100 }] },
-    }).join("\n"),
-    /cover/,
-  );
 });
 
 test("boundaryValueProblems accepts a computed era that hands into the first snapshot's book", () => {

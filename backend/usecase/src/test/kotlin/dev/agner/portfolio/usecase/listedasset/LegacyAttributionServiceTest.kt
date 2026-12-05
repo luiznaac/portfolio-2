@@ -12,6 +12,7 @@ import dev.agner.portfolio.usecase.listedasset.model.LegacyAttributionSkipReason
 import dev.agner.portfolio.usecase.listedasset.model.Position
 import dev.agner.portfolio.usecase.listedasset.repository.IPositionRepository
 import dev.agner.portfolio.usecase.plain
+import dev.agner.portfolio.usecase.portfolio.EffectiveTargetChainService
 import dev.agner.portfolio.usecase.portfolio.MonthService
 import dev.agner.portfolio.usecase.quotes.QuoteService
 import dev.agner.portfolio.usecase.strategy.model.Strategy
@@ -36,7 +37,8 @@ class LegacyAttributionServiceTest : StringSpec({
     val quotes = mockk<QuoteService>(relaxed = true)
     val months = mockk<MonthService>(relaxed = true)
     val attributions = mockk<AttributionService>()
-    val service = LegacyAttributionService(positions, catalog, strategies, quotes, months, attributions)
+    val effectiveChain = mockk<EffectiveTargetChainService>(relaxed = true)
+    val service = LegacyAttributionService(positions, catalog, strategies, quotes, months, attributions, effectiveChain)
 
     beforeTest {
         clearAllMocks()

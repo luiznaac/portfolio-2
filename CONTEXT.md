@@ -35,7 +35,7 @@ _UI:_ "Aporte"
 _Avoid_: Deposit (that is an RF movement), contribution
 
 **Target**:
-A percentage a level of the chain is managed against: class, Report Strategy or sub-class share, or ticker weight. Targets belong to a month, never standing config.
+A percentage a level of the chain is managed against: class, Report Strategy share or RF sub-class share. Targets belong to a month, never standing config; a ticker's weight is not a month Target — it comes from the month's Edition.
 _UI:_ "Alvo"
 _Avoid_: Goal, weight (that is the edition's per-ticker number)
 
@@ -95,12 +95,12 @@ _UI:_ "Transferência"
 _Avoid_: Custody transfer (that is between institutions, ticketed separately), reallocation
 
 **Inside a Strategy**:
-A held Ticker is inside a Strategy when a Target names it with weight > 0, or when a Manual Strategy's Attribution holds at least one of its units. It is a property of the Ticker, not of a unit; an Attribution to a Report Strategy alone is inert.
+A held Ticker is inside a Strategy when the month's Edition names it with weight > 0, or when a Manual Strategy's Attribution holds at least one of its units. It is a property of the Ticker, not of a unit; an Attribution to a Report Strategy alone is inert.
 _UI:_ —
 _Avoid_: Attributed (that is the ledger row), targeted (that is only the Target half)
 
 **Outside Strategy**:
-A held, classified Ticker that no Target names and no Manual Strategy holds: the engine holds it and surfaces it for attention, never auto-exits it, and a manual EXIT defaults to the full position. It is a transient state, not a home for legacy money.
+A held, classified Ticker that no Edition names (weight 0 or no Edition for the month) and no Manual Strategy holds: the engine holds it and surfaces it for attention, never auto-exits it, and a manual EXIT defaults to the full position. It is a transient state, not a home for legacy money.
 _UI:_ "Fora da estratégia"
 _Avoid_: Exited (that is the manual act), untracked
 
@@ -199,7 +199,7 @@ _UI:_ "Manual (legado)" / "Legado"
 _Avoid_: Legacy Holding (there is no separate entity), synthetic strategy
 
 **Edition**:
-One monthly instance of a Report Strategy: the parsed report for a month, holding per-ticker weights; staged as a diff against the previous Edition before it goes active. One active Edition per Report Strategy; history kept; a ticker leaving a report means weight 0, not deletion.
+One monthly instance of a Report Strategy: the parsed report for a month, holding per-ticker weights; staged as a diff against the previous Edition before it goes active. One active Edition per Report Strategy; history kept; a ticker leaving a report means weight 0, not deletion. For the month it is stamped with, the active Edition is the source of the strategy's ticker leaves — the plan, the allocation tree and the close derive them from it, never from a month Target.
 _UI:_ "Edição"
 _Avoid_: Report (the PDF artifact), import (the act)
 

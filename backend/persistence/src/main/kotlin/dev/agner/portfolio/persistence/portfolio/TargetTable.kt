@@ -21,7 +21,6 @@ object TargetTable : IntIdTable("target") {
     val assetClass = enumerationByName<AssetClass>("asset_class", 20).nullable()
     val strategy = varchar("strategy", 100).nullable()
     val subClass = enumerationByName<FixedIncomeSubClass>("sub_class", 20).nullable()
-    val ticker = varchar("ticker", 12).nullable()
     val percentage = decimal("percentage", 18, 6)
     val createdAt = datetime("created_at")
 }
@@ -35,7 +34,6 @@ class TargetEntity(id: EntityID<Int>) : IntEntity(id) {
     var assetClass by TargetTable.assetClass
     var strategy by TargetTable.strategy
     var subClass by TargetTable.subClass
-    var ticker by TargetTable.ticker
     var percentage by TargetTable.percentage
     var createdAt by TargetTable.createdAt
 }

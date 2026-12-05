@@ -14,6 +14,7 @@ import dev.agner.portfolio.usecase.order.model.OrderPlanPhase
 import dev.agner.portfolio.usecase.order.model.OrderSide
 import dev.agner.portfolio.usecase.plain
 import dev.agner.portfolio.usecase.portfolio.AllocationService
+import dev.agner.portfolio.usecase.portfolio.EffectiveTargetChainService
 import dev.agner.portfolio.usecase.portfolio.MonthService
 import dev.agner.portfolio.usecase.portfolio.model.Allocation
 import dev.agner.portfolio.usecase.portfolio.model.CurrentMonth
@@ -22,12 +23,17 @@ import dev.agner.portfolio.usecase.portfolio.model.MonthStatus
 import dev.agner.portfolio.usecase.portfolio.model.Targets
 import dev.agner.portfolio.usecase.portfolio.model.UnclassifiedAllocation
 import dev.agner.portfolio.usecase.quotes.QuoteService
-import dev.agner.portfolio.usecase.rename
 import dev.agner.portfolio.usecase.strategy.StrategyService
+import dev.agner.portfolio.usecase.strategy.model.EditionDetail
+import dev.agner.portfolio.usecase.strategy.model.EditionEntry
+import dev.agner.portfolio.usecase.strategy.model.EditionStatus
+import dev.agner.portfolio.usecase.strategy.model.Strategy
+import dev.agner.portfolio.usecase.strategy.model.StrategyKind
 import dev.agner.portfolio.usecase.strategy.model.StrategyTicker
+import dev.agner.portfolio.usecase.strategy.repository.IEditionRepository
+import dev.agner.portfolio.usecase.strategy.repository.IStrategyRepository
 import dev.agner.portfolio.usecase.strategyTarget
 import dev.agner.portfolio.usecase.tickerAliases
-import dev.agner.portfolio.usecase.tickerTarget
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
@@ -50,6 +56,9 @@ class OrderPlanServiceTest : StringSpec({
     val strategies = mockk<StrategyService>(relaxed = true)
     val attributions = mockk<AttributionService>(relaxed = true)
     val catalog = mockk<CatalogService>(relaxed = true)
+    val strategyRepo = mockk<IStrategyRepository>(relaxed = true)
+    val editions = mockk<IEditionRepository>(relaxed = true)
+    val effectiveChain = EffectiveTargetChainService(strategyRepo, editions, tickerAliases(), catalog)
     val service = OrderPlanService(
         months,
         positions,
@@ -58,12 +67,15 @@ class OrderPlanServiceTest : StringSpec({
         strategies,
         attributions,
         catalog,
-        tickerAliases(),
+        effectiveChain,
     )
 
     beforeTest {
         clearAllMocks()
         coEvery { catalog.fetchUnclassified(any()) } returns emptySet()
+        coEvery { catalog.fetchRightsTickers() } returns emptySet()
+        coEvery { strategyRepo.fetchAll() } returns listOf(topStrategy)
+        coEvery { editions.fetch(any(), any()) } returns activeEdition("VALE3" to "50", "ITUB4" to "50")
     }
 
     "returns null when no month is open and reads no book" {
@@ -76,26 +88,13 @@ class OrderPlanServiceTest : StringSpec({
         coVerify(exactly = 0) { allocations.fetchCurrent() }
     }
 
-    "a target chain that names a retired code plans the paper's canonical ticker" {
-        val aliased = OrderPlanService(
-            months,
-            positions,
-            quotes,
-            allocations,
-            strategies,
-            attributions,
-            catalog,
-            tickerAliases(rename("OLD3", "NEW3")),
-        )
-        coEvery { months.fetchCurrent() } returns currentMonth.copy(
-            targets = currentMonth.targets.copy(
-                tickers = listOf(tickerTarget("Top", "OLD3", "100")),
-            ),
-        )
+    "plans the leaves the effective chain derives from the month's Edition" {
+        coEvery { months.fetchCurrent() } returns currentMonth
+        coEvery { editions.fetch(any(), any()) } returns activeEdition("NEW3" to "100")
         coEvery { positions.fetchAll() } returns emptyList()
         coEvery { quotes.latestClose("NEW3") } returns BigDecimal("10")
 
-        val plan = aliased.computePlan(OrderPlanPhase.CANDIDATES)!!
+        val plan = service.computePlan(OrderPlanPhase.CANDIDATES)!!
 
         plan.candidates.map { it.ticker } shouldBe listOf("NEW3")
     }
@@ -181,7 +180,7 @@ class OrderPlanServiceTest : StringSpec({
         coEvery { positions.fetchAll() } returns listOf(Position("VALE3", BigDecimal("10"), BigDecimal("8")))
         coEvery { quotes.latestClose("VALE3") } returns BigDecimal("12")
         coEvery { quotes.latestClose("ITUB4") } returns BigDecimal("20")
-        coEvery { strategies.fetchNeutroSlices() } returns setOf(StrategyTicker("Top", "ITUB4"))
+        coEvery { strategies.fetchNeutroSlices(any()) } returns setOf(StrategyTicker("Top", "ITUB4"))
         coEvery { attributions.fetchLedger() } returns mapOf(StrategyTicker("Top", "VALE3") to BigDecimal("5"))
 
         val plan = service.computePlan(OrderPlanPhase.FUNDING)!!
@@ -287,12 +286,8 @@ class OrderPlanServiceTest : StringSpec({
         }
     }
 
-    "keeps a held right and a right-named target out of the plan instead of blocking on its class" {
-        coEvery { months.fetchCurrent() } returns currentMonth.copy(
-            targets = currentMonth.targets.copy(
-                tickers = currentMonth.targets.tickers + tickerTarget("Top", "RBRP12", "10"),
-            ),
-        )
+    "keeps a held right out of the plan instead of blocking on its class" {
+        coEvery { months.fetchCurrent() } returns currentMonth
         coEvery { positions.fetchAll() } returns listOf(
             Position("VALE3", BigDecimal("10"), BigDecimal("8")),
             Position("RBRP12", BigDecimal("100"), BigDecimal("5")),
@@ -308,12 +303,8 @@ class OrderPlanServiceTest : StringSpec({
         coVerify(exactly = 0) { catalog.fetchUnclassified(match { "RBRP12" in it }) }
     }
 
-    "keeps a ticker named only by a Strategy the chain does not carry outside" {
-        coEvery { months.fetchCurrent() } returns currentMonth.copy(
-            targets = currentMonth.targets.copy(
-                tickers = currentMonth.targets.tickers + tickerTarget("Ghost", "MXRF11", "100"),
-            ),
-        )
+    "keeps a held ticker the effective chain does not name outside" {
+        coEvery { months.fetchCurrent() } returns currentMonth
         coEvery { positions.fetchAll() } returns listOf(Position("MXRF11", BigDecimal("40"), BigDecimal("9")))
         coEvery { quotes.latestClose("VALE3") } returns BigDecimal("12")
         coEvery { quotes.latestClose("ITUB4") } returns BigDecimal("20")
@@ -337,11 +328,18 @@ private val currentMonth = CurrentMonth(
         classes = listOf(classTarget(AssetClass.ACOES, "100")),
         strategies = listOf(strategyTarget(AssetClass.ACOES, "Top", "100")),
         subClasses = emptyList(),
-        tickers = listOf(
-            tickerTarget("Top", "VALE3", "50"),
-            tickerTarget("Top", "ITUB4", "50"),
-        ),
     ),
+)
+
+private val topStrategy = Strategy(1, "Top", AssetClass.ACOES, StrategyKind.REPORT_DRIVEN)
+
+private fun activeEdition(vararg entries: Pair<String, String>) = EditionDetail(
+    id = 1,
+    strategyId = 1,
+    referenceMonth = YearMonth.parse("2026-10"),
+    status = EditionStatus.ACTIVE,
+    diffFromPrevious = null,
+    entries = entries.map { (ticker, weight) -> EditionEntry(ticker, BigDecimal(weight)) },
 )
 
 private fun allocation(actual: String) = Allocation(

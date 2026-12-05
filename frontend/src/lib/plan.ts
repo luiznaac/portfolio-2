@@ -43,21 +43,16 @@ export interface PlanStepInput {
 
 function hasTargets(targets: Targets): boolean {
   return (
-    targets.classes.length > 0 ||
-    targets.strategies.length > 0 ||
-    targets.sub_classes.length > 0 ||
-    targets.tickers.length > 0
+    targets.classes.length > 0 || targets.strategies.length > 0 || targets.sub_classes.length > 0
   );
 }
 
 function targetsMeta(targets: Targets): string {
-  const parts = [
+  return [
     plural(targets.classes.length, "classe", "classes"),
     plural(targets.strategies.length, "estratégia", "estratégias"),
     plural(targets.sub_classes.length, "subclasse", "subclasses"),
-  ];
-  if (targets.tickers.length > 0) parts.push(plural(targets.tickers.length, "ticker", "tickers"));
-  return parts.join(" · ");
+  ].join(" · ");
 }
 
 // A persisted suggestion or transfer is the only evidence the refresh ran: the read carries no plan

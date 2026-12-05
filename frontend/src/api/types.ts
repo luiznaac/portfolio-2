@@ -405,17 +405,11 @@ export interface SubClassTarget {
   percentage: number;
 }
 
-export interface TickerTarget {
-  strategy: string;
-  ticker: string;
-  percentage: number;
-}
-
+// Ticker weights are not part of the month: they are derived from the month's Edition.
 export interface Targets {
   classes: ClassTarget[];
   strategies: StrategyTarget[];
   sub_classes: SubClassTarget[];
-  tickers: TickerTarget[];
 }
 
 export interface CurrentMonth {

@@ -24,7 +24,6 @@ class BenchmarkBlendCalculatorTest : StringSpec({
                 SubClassTarget(FixedIncomeSubClass.FLOATING_RATE, BigDecimal("70")),
                 SubClassTarget(FixedIncomeSubClass.INFLATION_LINKED, BigDecimal("30")),
             ),
-            tickers = emptyList(),
         )
 
         val blend = BenchmarkBlendCalculator.compute(
@@ -56,7 +55,6 @@ class BenchmarkBlendCalculatorTest : StringSpec({
             subClasses = listOf(
                 SubClassTarget(FixedIncomeSubClass.FIXED_RATE, BigDecimal("100")),
             ),
-            tickers = emptyList(),
         )
 
         val blend = BenchmarkBlendCalculator.compute(
@@ -78,7 +76,6 @@ class BenchmarkBlendCalculatorTest : StringSpec({
             ),
             strategies = emptyList(),
             subClasses = listOf(SubClassTarget(FixedIncomeSubClass.FLOATING_RATE, BigDecimal("100"))),
-            tickers = emptyList(),
         )
 
         val blend = BenchmarkBlendCalculator.compute(
@@ -99,7 +96,6 @@ class BenchmarkBlendCalculatorTest : StringSpec({
             subClasses = listOf(
                 SubClassTarget(FixedIncomeSubClass.FLOATING_RATE, BigDecimal("100")),
             ),
-            tickers = emptyList(),
         )
 
         val blend = BenchmarkBlendCalculator.compute(
@@ -118,7 +114,6 @@ class BenchmarkBlendCalculatorTest : StringSpec({
                 classes = listOf(ClassTarget(AssetClass.ACOES, BigDecimal("100"))),
                 strategies = emptyList(),
                 subClasses = emptyList(),
-                tickers = emptyList(),
             ),
             returns = mapOf(BenchmarkIndex.IBOV to null),
         )

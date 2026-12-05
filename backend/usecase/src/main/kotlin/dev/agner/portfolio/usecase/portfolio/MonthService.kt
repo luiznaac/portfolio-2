@@ -114,11 +114,12 @@ class MonthService(
         monthRepository.fetchOpen()?.let { targetRepository.fetchByMonth(it.id) }
 
     // Null when no month is open. Rejects a class whose report shares over-plan it, replaces the
-    // chain (normalising its tickers) and returns the refreshed current month.
+    // chain and returns the refreshed current month. Ticker weights are not part of the month's
+    // Targets — they are derived from the month's Edition.
     suspend fun replaceCurrentTargets(targets: Targets): CurrentMonth? =
         monthRepository.fetchOpen()?.let { month ->
             targets.rejectOverplannedClasses()
-            targetRepository.replaceAll(month.id, targets.normalized())
+            targetRepository.replaceAll(month.id, targets)
             view(month)
         }
 
@@ -135,7 +136,7 @@ private val STRATEGY_SHARE_LIMIT = BigDecimal("100")
 
 // Strategy Targets are shares of their class. A class may be targeted in full — 100 leaves the
 // bucket's custody as the shortfall the plan offers to transfer — but never above it. Class Targets
-// and ticker weights are not checked here.
+// are not checked here; ticker weights come from the Edition, not a month Target.
 private fun Targets.rejectOverplannedClasses() {
     val sharesByClass = strategies.groupBy { it.assetClass }
         .mapValues { (_, rows) -> rows.sumOf { it.percentage } }

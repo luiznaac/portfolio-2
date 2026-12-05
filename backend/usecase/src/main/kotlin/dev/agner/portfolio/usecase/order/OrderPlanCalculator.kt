@@ -17,7 +17,6 @@ import dev.agner.portfolio.usecase.order.model.SubClassOrderPlan
 import dev.agner.portfolio.usecase.order.model.TickerOrderPlan
 import dev.agner.portfolio.usecase.order.model.UnclassifiedHolding
 import dev.agner.portfolio.usecase.order.model.targetUnits
-import dev.agner.portfolio.usecase.portfolio.TargetChainCalculator
 import dev.agner.portfolio.usecase.portfolio.model.ClassChain
 import dev.agner.portfolio.usecase.portfolio.model.EquitiesChain
 import dev.agner.portfolio.usecase.portfolio.model.FixedIncomeChain
@@ -30,7 +29,8 @@ import java.math.RoundingMode
 // acceptance numbers (backend/AGENTS.md: a calculation-heavy feature gets its own class).
 //
 // The ideal chain is scaled against the Investable Capital (Capital − the cash Floor) by the shared
-// TargetChainCalculator. The IDEALS phase stops there; CANDIDATES adds the orders the chain implies,
+// EffectiveTargetChainService before it reaches this calculator. The IDEALS phase stops there;
+// CANDIDATES adds the orders the chain implies,
 // emitted at the leaves only: one candidate per listed ticker, with its target quantity summed over
 // the strategies that hold it. A NEUTRO slice contributes no buy target, so its deficit stays
 // visible on the leaf and unfunded. Whole units floor both ways; the remainder stays in the
@@ -45,8 +45,7 @@ object OrderPlanCalculator {
 
     fun compute(context: OrderPlanContext): OrderPlan {
         val investableCapital = (context.capital - context.floor).defaultScale()
-        val chain = TargetChainCalculator.compute(investableCapital, context.targets)
-        val classes = chain.classes.map { toPlan(chain = it, context = context) }
+        val classes = context.chain.classes.map { toPlan(chain = it, context = context) }
         val candidates = if (context.phase.includesCandidates) {
             computeCandidates(
                 classes = classes,

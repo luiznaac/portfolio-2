@@ -15,7 +15,7 @@ import dev.agner.portfolio.usecase.portfolio.model.ManualAllocation
 import dev.agner.portfolio.usecase.portfolio.model.OutsideAllocation
 import dev.agner.portfolio.usecase.portfolio.model.StrategyAllocation
 import dev.agner.portfolio.usecase.portfolio.model.SubClassAllocation
-import dev.agner.portfolio.usecase.portfolio.model.Targets
+import dev.agner.portfolio.usecase.portfolio.model.TargetChain
 import dev.agner.portfolio.usecase.portfolio.model.TickerAllocation
 import dev.agner.portfolio.usecase.portfolio.model.UnclassifiedAllocation
 import dev.agner.portfolio.usecase.strategy.model.AttributionLedger
@@ -93,7 +93,7 @@ object AllocationCalculator {
         period: YearMonth?,
         capital: BigDecimal,
         floor: BigDecimal,
-        targets: Targets,
+        chain: TargetChain,
         listed: List<ListedHolding>,
         fixedIncome: List<FixedIncomeHolding>,
         attributions: AttributionLedger = emptyMap(),
@@ -101,7 +101,6 @@ object AllocationCalculator {
         // The catalog's name → id map; the chain references a Strategy by name, the tree links by id.
         strategyIds: Map<String, Int> = emptyMap(),
     ): Allocation {
-        val chain = TargetChainCalculator.compute(capital, targets)
         // A right is excluded from the tree at the one entry point every rung reads, so it can
         // never surface as a class holding, an outside remainder or an unclassified row.
         val book = listed.filterNot { it.assetKind == AssetKind.RIGHT }

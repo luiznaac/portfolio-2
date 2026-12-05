@@ -251,7 +251,6 @@ private suspend fun openMonth(): CurrentMonth {
             classes = listOf(ClassTarget(AssetClass.ACOES, BigDecimal("100"))),
             strategies = emptyList(),
             subClasses = emptyList(),
-            tickers = emptyList(),
         ),
     )
     return current

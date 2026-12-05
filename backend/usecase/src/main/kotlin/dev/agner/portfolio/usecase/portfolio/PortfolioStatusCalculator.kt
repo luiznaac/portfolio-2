@@ -116,8 +116,7 @@ object PortfolioStatusCalculator {
         val month = input.current?.month
         val orders = input.orders
         val hasTargets = input.current?.targets?.let {
-            it.classes.isNotEmpty() || it.strategies.isNotEmpty() ||
-                it.subClasses.isNotEmpty() || it.tickers.isNotEmpty()
+            it.classes.isNotEmpty() || it.strategies.isNotEmpty() || it.subClasses.isNotEmpty()
         } == true
         // A persisted suggestion or transfer is the only evidence the refresh ran: the read carries
         // no separate plan marker. An unplanned trade is not evidence — it is a trade the plan did

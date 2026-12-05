@@ -6,6 +6,7 @@ import dev.agner.portfolio.usecase.fixedincome.model.FixedIncomeSubClass
 import dev.agner.portfolio.usecase.portfolio.model.EquitiesChain
 import dev.agner.portfolio.usecase.portfolio.model.FixedIncomeChain
 import dev.agner.portfolio.usecase.portfolio.model.StrategyChain
+import dev.agner.portfolio.usecase.portfolio.model.StrategyTickerWeights
 import dev.agner.portfolio.usecase.portfolio.model.SubClassChain
 import dev.agner.portfolio.usecase.portfolio.model.TargetChain
 import dev.agner.portfolio.usecase.portfolio.model.Targets
@@ -15,12 +16,14 @@ import java.math.BigDecimal
 // The one home of the ideal chain's arithmetic: Ideal = Capital × the chain (class % × strategy or
 // sub-class share × ticker weight), computed at every rung. A consumer supplies the Capital it wants
 // the chain scaled against — the allocation tree uses Capital, the order engine its Investable
-// Capital — and each adds its own actuals or units on top.
+// Capital — and each adds its own actuals or units on top. The ticker weights themselves are derived
+// from the month's Edition and handed in by EffectiveTargetChainService; this calculator only turns
+// them into leaves.
 object TargetChainCalculator {
 
     private val HUNDRED = BigDecimal("100")
 
-    fun compute(capital: BigDecimal, targets: Targets): TargetChain {
+    fun compute(capital: BigDecimal, targets: Targets, tickerWeights: StrategyTickerWeights): TargetChain {
         val classTargets = targets.classes.associate { it.assetClass to it.percentage }
         val classes = AssetClass.entries.map { assetClass ->
             val classIdeal = proportion(amount = capital, percentage = classTargets[assetClass]).defaultScale()
@@ -36,6 +39,7 @@ object TargetChainCalculator {
                     classTarget = classTargets[assetClass],
                     classIdeal = classIdeal,
                     targets = targets,
+                    tickerWeights = tickerWeights,
                 )
             }
         }
@@ -47,10 +51,11 @@ object TargetChainCalculator {
         classTarget: BigDecimal?,
         classIdeal: BigDecimal,
         targets: Targets,
+        tickerWeights: StrategyTickerWeights,
     ): EquitiesChain {
         val strategies = targets.strategies.filter { it.assetClass == assetClass }.map { strategy ->
             val strategyIdeal = proportion(amount = classIdeal, percentage = strategy.percentage).defaultScale()
-            val tickers = targets.tickers.filter { it.strategy == strategy.strategy }.map { ticker ->
+            val tickers = tickerWeights[strategy.strategy].orEmpty().map { ticker ->
                 TickerChain(
                     ticker = ticker.ticker,
                     target = ticker.percentage,

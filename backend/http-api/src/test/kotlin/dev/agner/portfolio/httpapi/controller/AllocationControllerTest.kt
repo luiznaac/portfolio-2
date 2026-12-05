@@ -6,12 +6,13 @@ import dev.agner.portfolio.usecase.portfolio.AllocationCalculator
 import dev.agner.portfolio.usecase.portfolio.AllocationService
 import dev.agner.portfolio.usecase.portfolio.ListedHolding
 import dev.agner.portfolio.usecase.portfolio.ManualStrategyHolding
+import dev.agner.portfolio.usecase.portfolio.TargetChainCalculator
 import dev.agner.portfolio.usecase.portfolio.model.ActualTickerAllocation
 import dev.agner.portfolio.usecase.portfolio.model.ClassTarget
 import dev.agner.portfolio.usecase.portfolio.model.HeldTicker
 import dev.agner.portfolio.usecase.portfolio.model.StrategyTarget
 import dev.agner.portfolio.usecase.portfolio.model.Targets
-import dev.agner.portfolio.usecase.portfolio.model.TickerTarget
+import dev.agner.portfolio.usecase.portfolio.model.TickerWeight
 import dev.agner.portfolio.usecase.strategy.model.StrategyTicker
 import io.kotest.core.spec.style.DescribeSpec
 import io.kotest.matchers.shouldBe
@@ -123,11 +124,14 @@ private val allocation = AllocationCalculator.compute(
     period = YearMonth.parse("2026-09"),
     capital = BigDecimal("100000"),
     floor = BigDecimal("20000"),
-    targets = Targets(
-        classes = listOf(ClassTarget(AssetClass.ACOES, BigDecimal("50"))),
-        strategies = listOf(StrategyTarget(AssetClass.ACOES, "Top Dividendos", BigDecimal("100"))),
-        subClasses = emptyList(),
-        tickers = listOf(TickerTarget("Top Dividendos", "VALE3", BigDecimal("100"))),
+    chain = TargetChainCalculator.compute(
+        capital = BigDecimal("100000"),
+        targets = Targets(
+            classes = listOf(ClassTarget(AssetClass.ACOES, BigDecimal("50"))),
+            strategies = listOf(StrategyTarget(AssetClass.ACOES, "Top Dividendos", BigDecimal("100"))),
+            subClasses = emptyList(),
+        ),
+        tickerWeights = mapOf("Top Dividendos" to listOf(TickerWeight("VALE3", BigDecimal("100")))),
     ),
     listed = listOf(
         ListedHolding(

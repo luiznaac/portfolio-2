@@ -23,9 +23,11 @@ import dev.agner.portfolio.usecase.order.model.ProRataSummary
 import dev.agner.portfolio.usecase.order.model.SubClassOrderPlan
 import dev.agner.portfolio.usecase.order.model.UnclassifiedHolding
 import dev.agner.portfolio.usecase.order.model.tickerSlices
+import dev.agner.portfolio.usecase.portfolio.TargetChainCalculator
 import dev.agner.portfolio.usecase.portfolio.model.Targets
+import dev.agner.portfolio.usecase.portfolio.targetedTickers
 import dev.agner.portfolio.usecase.strategyTarget
-import dev.agner.portfolio.usecase.tickerTarget
+import dev.agner.portfolio.usecase.tickerWeight
 import io.kotest.core.spec.style.DescribeSpec
 import io.kotest.matchers.shouldBe
 import io.ktor.client.request.get
@@ -167,18 +169,21 @@ class OrderPlanControllerTest : DescribeSpec({
 })
 
 private fun plan(phase: OrderPlanPhase): OrderPlan {
-    val targets = Targets(
-        classes = listOf(classTarget(AssetClass.ACOES, "100")),
-        strategies = listOf(
-            strategyTarget(AssetClass.ACOES, "Top", "50"),
-            strategyTarget(AssetClass.ACOES, "Dividendos", "25"),
-            strategyTarget(AssetClass.ACOES, "Dividendos Plus", "25"),
+    val chain = TargetChainCalculator.compute(
+        capital = BigDecimal("33075"),
+        targets = Targets(
+            classes = listOf(classTarget(AssetClass.ACOES, "100")),
+            strategies = listOf(
+                strategyTarget(AssetClass.ACOES, "Top", "50"),
+                strategyTarget(AssetClass.ACOES, "Dividendos", "25"),
+                strategyTarget(AssetClass.ACOES, "Dividendos Plus", "25"),
+            ),
+            subClasses = emptyList(),
         ),
-        subClasses = emptyList(),
-        tickers = listOf(
-            tickerTarget("Top", "ITUB4", "10"),
-            tickerTarget("Dividendos", "ITUB4", "15"),
-            tickerTarget("Dividendos Plus", "ITUB4", "10"),
+        tickerWeights = mapOf(
+            "Top" to listOf(tickerWeight("ITUB4", "10")),
+            "Dividendos" to listOf(tickerWeight("ITUB4", "15")),
+            "Dividendos Plus" to listOf(tickerWeight("ITUB4", "10")),
         ),
     )
     val positions = mapOf("ITUB4" to BigDecimal("76"))
@@ -188,10 +193,10 @@ private fun plan(phase: OrderPlanPhase): OrderPlan {
             phase = phase,
             capital = BigDecimal("49075"),
             floor = BigDecimal("16000"),
-            targets = targets,
+            chain = chain,
             positions = positions,
             prices = mapOf("ITUB4" to BigDecimal("42.62")),
-            placement = placement(positions, targets),
+            placement = placement(positions, chain.targetedTickers()),
         ),
     )
 }
@@ -201,23 +206,25 @@ private fun plan(phase: OrderPlanPhase): OrderPlan {
 private fun fundingPlan(): OrderPlan {
     val positions = mapOf("ITUB4" to BigDecimal("120"))
     val prices = mapOf("VALE3" to BigDecimal("100"), "ITUB4" to BigDecimal("50"))
-    val targets = Targets(
-        classes = listOf(classTarget(AssetClass.ACOES, "100")),
-        strategies = listOf(strategyTarget(AssetClass.ACOES, "Top", "100")),
-        subClasses = emptyList(),
-        tickers = listOf(
-            tickerTarget("Top", "VALE3", "50"),
-            tickerTarget("Top", "ITUB4", "50"),
+    val chain = TargetChainCalculator.compute(
+        capital = BigDecimal("10000"),
+        targets = Targets(
+            classes = listOf(classTarget(AssetClass.ACOES, "100")),
+            strategies = listOf(strategyTarget(AssetClass.ACOES, "Top", "100")),
+            subClasses = emptyList(),
+        ),
+        tickerWeights = mapOf(
+            "Top" to listOf(tickerWeight("VALE3", "50"), tickerWeight("ITUB4", "50")),
         ),
     )
-    val placement = placement(positions, targets)
+    val placement = placement(positions, chain.targetedTickers())
     val plan = OrderPlanCalculator.compute(
         OrderPlanContext(
             period = YearMonth.parse("2026-10"),
             phase = OrderPlanPhase.FUNDING,
             capital = BigDecimal("10000"),
             floor = BigDecimal("0"),
-            targets = targets,
+            chain = chain,
             positions = positions,
             prices = prices,
             placement = placement,
@@ -309,9 +316,9 @@ private fun fixedIncomePlan(): FixedIncomeOrderPlan = FixedIncomeOrderPlan(
     ),
 )
 
-private fun placement(positions: Map<String, BigDecimal>, targets: Targets) = PlacementCalculator.compute(
+private fun placement(positions: Map<String, BigDecimal>, targetedTickers: Set<String>) = PlacementCalculator.compute(
     positions = positions,
-    targetedTickers = targets.tickers.filter { it.percentage.signum() > 0 }.map { it.ticker }.toSet(),
+    targetedTickers = targetedTickers,
     ledger = emptyMap(),
     manualStrategies = emptySet(),
     unclassifiedTickers = emptySet(),
