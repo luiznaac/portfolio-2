@@ -2,6 +2,7 @@ package dev.agner.portfolio.usecase.listedasset
 
 import dev.agner.portfolio.usecase.corporateAction
 import dev.agner.portfolio.usecase.corporateaction.model.CorporateActionKind
+import dev.agner.portfolio.usecase.corporateaction.model.CorporateActionSource
 import dev.agner.portfolio.usecase.corporateaction.repository.ICorporateActionRepository
 import dev.agner.portfolio.usecase.listedasset.model.Position
 import dev.agner.portfolio.usecase.listedasset.model.Trade
@@ -76,6 +77,52 @@ class PositionServiceTest : StringSpec({
             it.averagePrice.compareTo(BigDecimal.ZERO) shouldBe 0
         }
         saved.captured.ticker shouldBe "RBRP12"
+    }
+
+    // The documented one-off repair: the runbook neutralises the brapi duplicate's ratio, then this
+    // reproject replays the paper to the single conversion. Idempotent — a second reproject is the
+    // same position.
+    "reprojectAll restores the single application on a book the repair neutralised" {
+        val aliased = PositionService(
+            positions,
+            trades,
+            corporateActions,
+            gaps,
+            tickerAliases(rename("SULA11", "RDOR3")),
+        )
+        coEvery { trades.fetchAll() } returns
+            listOf(buy(id = 1, ticker = "SULA11", date = "2022-12-20", quantity = "1000", unitPrice = "10"))
+        coEvery { corporateActions.fetchApplied() } returns listOf(
+            corporateAction(
+                CorporateActionKind.TICKER_CHANGE,
+                id = 1,
+                ticker = "SULA11",
+                targetTicker = "RDOR3",
+                ratio = null,
+                exDate = "2022-12-26",
+                source = CorporateActionSource.BRAPI,
+            ),
+            corporateAction(
+                CorporateActionKind.INCORPORATION,
+                id = 2,
+                ticker = "RDOR3",
+                targetTicker = "SULA11",
+                ratio = "0.765",
+                grantedQuantity = "765",
+                exDate = "2022-12-27",
+            ),
+        )
+        coEvery { gaps.fetchAll() } returns emptyList()
+        coEvery { positions.save(any()) } returns Unit
+
+        val first = aliased.reprojectAll().single()
+        val second = aliased.reprojectAll().single()
+
+        first.ticker shouldBe "RDOR3"
+        first.quantity.compareTo(BigDecimal("765")) shouldBe 0
+        // The cost basis is the single B3 application's: the trade's R$ 10 divided by the B3 ratio.
+        first.averagePrice.compareTo(BigDecimal("13.071895")) shouldBe 0
+        second shouldBe first
     }
 
     "reproject folds in the ticker's applied corporate actions" {
