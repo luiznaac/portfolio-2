@@ -596,6 +596,8 @@ export function ratingLabel(rating?: Rating): string {
       return "Neutro";
     case "SELL":
       return "Venda";
+    case "RESTRICTED":
+      return "Restrito";
     default:
       return "—";
   }

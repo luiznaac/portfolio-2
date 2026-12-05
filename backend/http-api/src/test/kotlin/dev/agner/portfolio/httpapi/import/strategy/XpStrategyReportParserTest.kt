@@ -70,6 +70,37 @@ class XpStrategyReportParserTest : StringSpec({
         weightSum(report) shouldBe BigDecimal("100.00")
     }
 
+    "the FII parser reads a Restrito row instead of dropping it" {
+        val page = """
+            Carteira Fundamentalista de Fundos Imobiliários 1 de outubro de 2026
+            Peso % Segmento Ticker Recomendação Nome DY 12m Risco
+            10,50% Shoppings XPML11 RESTRITO XP Malls 6.408 100 110 90% -1,2% 5,0% 11,1% 17
+            89,50% FOF/Multiestratégia RBRX11 COMPRA Patria Plus Multiestratégia Real Estate 1.051 7 9 78% -0,8% 4,3% 15,0% 21
+        """.trimIndent()
+
+        val report = fii.parse("restrito.pdf", listOf(page))
+
+        report.entries.map { it.ticker } shouldBe listOf("XPML11", "RBRX11")
+        report.entries.first { it.ticker == "XPML11" }.rating shouldBe Rating.RESTRICTED
+        weightSum(report) shouldBe BigDecimal("100.00")
+    }
+
+    "the FII parser reads a row whose fund name wrapped to its own line" {
+        val page = """
+            Carteira Fundamentalista de Fundos Imobiliários 1 de agosto de 2026
+            Peso % Segmento Ticker Recomendação Nome DY 12m Risco
+            Patria Plus Multiestratégia Real Estate
+            9,00% FOF/Multiestratégia RBRX11 COMPRA 1.118 8 9 82% -4,3% 13,5% 14,1% 21
+            91,00% Recebíveis KNCR11 COMPRA Kinea Rendimentos 11.573 108 102 105% 1,2% 18,3% 12,2% 17
+        """.trimIndent()
+
+        val report = fii.parse("wrapped-name.pdf", listOf(page))
+
+        report.entries.map { it.ticker } shouldBe listOf("RBRX11", "KNCR11")
+        report.entries.first { it.ticker == "RBRX11" }.rating shouldBe Rating.BUY
+        weightSum(report) shouldBe BigDecimal("100.00")
+    }
+
     "each concrete parser claims only its own layout" {
         val equityPages = pages("top-dividendos.txt")
         val quantPages = pages("top-dividendos-plus.txt")

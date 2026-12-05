@@ -30,7 +30,7 @@ class XpEquityCarteiraParser : XpTableReportParser() {
     // A dollar-quoted target is a valid row, not a missing one: the symbol is captured so the price
     // keeps its currency instead of the row vanishing from the table.
     override val row = Regex(
-        "$TICKER_GROUP\\s+$WEIGHT_GROUP\\s+(Compra|Neutro|Venda)\\s+(R\\$|US\\$)\\s*([\\d.,]+)",
+        "$TICKER_GROUP\\s+$WEIGHT_GROUP\\s+$RATING_GROUP\\s+(R\\$|US\\$)\\s*([\\d.,]+)",
         RegexOption.IGNORE_CASE,
     )
 }

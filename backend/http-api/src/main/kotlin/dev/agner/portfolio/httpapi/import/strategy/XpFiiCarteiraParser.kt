@@ -26,8 +26,12 @@ class XpFiiCarteiraParser : XpTableReportParser() {
     )
 
     override val row = Regex(
-        "$WEIGHT_GROUP\\s+(\\S.*?)\\s+$TICKER_GROUP\\s+(COMPRA|NEUTRO|VENDA)\\s+" +
-            "(.+?)\\s+([\\d.]+)\\s+(\\d+)\\s+(\\d+)\\s+(\\d+)%\\s+(-?[\\d,]+%)\\s+" +
+        "$WEIGHT_GROUP\\s+(\\S.*?)\\s+$TICKER_GROUP\\s+$RATING_GROUP\\s+" +
+            // The fund name is optional: PDFBox sometimes lifts a long name to its own line,
+            // leaving the row as `peso% Segmento TICKER Rating VM Cota VP ...`. The name is not part
+            // of the Edition Entry, so the row must still match without it (issue reported on the
+            // Aug/26 report, where "Patria Plus Multiestratégia Real Estate" wrapped away).
+            "(?:(\\S.*?)\\s+)?([\\d.]+)\\s+(\\d+)\\s+(\\d+)\\s+(\\d+)%\\s+(-?[\\d,]+%)\\s+" +
             "(-?[\\d,]+%)\\s+([\\d,]+%)\\s+(\\d+)\\s*$",
         RegexOption.IGNORE_CASE,
     )
