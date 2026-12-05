@@ -148,34 +148,6 @@ export function handoffProblems({ transfers, summaries }) {
   return problems;
 }
 
-// "Shaped by the Edition": a month's target chain must restate its Edition — the same tickers at the
-// same weights — so the handoff the plan proposes is the report's proposal, not a target the seed
-// made up independently.
-export function editionTargetProblems({ editions, targets }) {
-  const problems = [];
-  const targeted = new Map();
-  for (const ticker of targets.tickers ?? []) {
-    if (!targeted.has(ticker.strategy)) targeted.set(ticker.strategy, new Map());
-    targeted.get(ticker.strategy).set(ticker.ticker, Number(ticker.percentage));
-  }
-  for (const { name, edition } of editions) {
-    const expected = new Map((edition.entries ?? []).map((entry) => [entry.ticker, Number(entry.weight)]));
-    const actual = targeted.get(name) ?? new Map();
-    const expectedTickers = [...expected.keys()].sort();
-    const actualTickers = [...actual.keys()].sort();
-    if (JSON.stringify(expectedTickers) !== JSON.stringify(actualTickers)) {
-      problems.push(`${name}: targets cover ${actualTickers.join(", ") || "none"}, Edition covers ${expectedTickers.join(", ") || "none"}`);
-      continue;
-    }
-    for (const [ticker, weight] of expected) {
-      if (!near(actual.get(ticker), weight)) {
-        problems.push(`${name} ${ticker}: target ${actual.get(ticker)}%, Edition ${weight}%`);
-      }
-    }
-  }
-  return problems;
-}
-
 // Value continuity across the boundary: the first snapshot's booked holdings (Capital − Caixa) are
 // exactly the computed era's last month-end value, so the series reads as one portfolio, not two.
 export function boundaryValueProblems({ lastComputedValue, firstSnapshot }) {
@@ -304,17 +276,9 @@ async function checkHandoff(api) {
   for (const ticker of tickers) {
     summaries[ticker] = await getJson(api, `/positions/${encodeURIComponent(ticker)}/attribution`);
   }
-  const targets = await getJson(api, "/month/current/targets");
-  const augEditions = [];
-  for (const strategy of SCENARIO.strategies) {
-    const editions = await getJson(api, `/strategies/${strategy.id}/editions`);
-    const edition = editions.find((candidate) => candidate.reference_month === "2026-08");
-    if (edition !== undefined) augEditions.push({ name: strategy.name, edition });
-  }
   return [
     ...handoffProblems({ transfers: orders.transfers, summaries }),
     ...handoffTargetProblems({ leaves, summaries }),
-    ...editionTargetProblems({ editions: augEditions, targets }),
   ];
 }
 
@@ -352,14 +316,11 @@ async function checkFinal(api) {
     );
   }
 
-  const novEditions = [];
   for (const strategy of SCENARIO.strategies) {
     const editions = await getJson(api, `/strategies/${strategy.id}/editions`);
     problems.push(
       ...editionProblems(editions, SCENARIO.editionMonths).map((problem) => `${strategy.name}: ${problem}`),
     );
-    const novEdition = editions.find((candidate) => candidate.reference_month === SCENARIO.openMonth);
-    if (novEdition !== undefined) novEditions.push({ name: strategy.name, edition: novEdition });
     for (const [month, expected] of Object.entries(SCENARIO.diffs[strategy.id] ?? {})) {
       const edition = editions.find((candidate) => candidate.reference_month === month);
       if (edition === undefined) continue;
@@ -381,8 +342,6 @@ async function checkFinal(api) {
     }
   }
 
-  const novTargets = await getJson(api, "/month/current/targets");
-  problems.push(...editionTargetProblems({ editions: novEditions, targets: novTargets }));
 
   const novPlan = await getJson(api, "/month/current/orders?phase=full");
   const leaves = (novPlan.classes ?? []).flatMap((classPlan) => (classPlan.strategies ?? []).flatMap((strategy) => strategy.tickers ?? []));

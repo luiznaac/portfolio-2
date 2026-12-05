@@ -9,7 +9,7 @@ import dev.agner.portfolio.usecase.portfolio.model.FixedIncomeChain
 import dev.agner.portfolio.usecase.portfolio.model.Targets
 import dev.agner.portfolio.usecase.strategyTarget
 import dev.agner.portfolio.usecase.subClassTarget
-import dev.agner.portfolio.usecase.tickerTarget
+import dev.agner.portfolio.usecase.tickerWeight
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
 import java.math.BigDecimal
@@ -31,8 +31,8 @@ class TargetChainCalculatorTest : StringSpec({
                     subClassTarget(FixedIncomeSubClass.FLOATING_RATE, "60"),
                     subClassTarget(FixedIncomeSubClass.INFLATION_LINKED, "40"),
                 ),
-                tickers = listOf(tickerTarget("Top", "VALE3", "25")),
             ),
+            tickerWeights = mapOf("Top" to listOf(tickerWeight("VALE3", "25"))),
         )
 
         val acoes = chain.classes.filterIsInstance<EquitiesChain>().single { it.assetClass == AssetClass.ACOES }
@@ -59,11 +59,10 @@ class TargetChainCalculatorTest : StringSpec({
                 classes = listOf(classTarget(AssetClass.ACOES, "100")),
                 strategies = listOf(strategyTarget(AssetClass.ACOES, "Top", "100")),
                 subClasses = emptyList(),
-                tickers = listOf(
-                    tickerTarget("Top", "VALE3", "50"),
-                    tickerTarget("Top", "ITUB4", "0"),
-                    tickerTarget("Ghost", "MXRF11", "50"),
-                ),
+            ),
+            tickerWeights = mapOf(
+                "Top" to listOf(tickerWeight("VALE3", "50"), tickerWeight("ITUB4", "0")),
+                "Ghost" to listOf(tickerWeight("MXRF11", "50")),
             ),
         )
 
@@ -73,7 +72,8 @@ class TargetChainCalculatorTest : StringSpec({
     "always carries the three asset classes and the three RF sub-classes" {
         val chain = TargetChainCalculator.compute(
             capital = BigDecimal("100000"),
-            targets = Targets(emptyList(), emptyList(), emptyList(), emptyList()),
+            targets = Targets(emptyList(), emptyList(), emptyList()),
+            tickerWeights = emptyMap(),
         )
 
         chain.classes.map { it.assetClass } shouldBe AssetClass.entries.toList()

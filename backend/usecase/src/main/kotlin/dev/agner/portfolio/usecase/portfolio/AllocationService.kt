@@ -28,9 +28,10 @@ import org.springframework.stereotype.Service
 import java.math.BigDecimal
 import java.time.Clock
 
-// Composes the open month's allocation: the target chain from MonthService, the listed book
-// (Position × current quote) and the RF book (the consolidation engine's latest principal + yield per
-// product). The arithmetic itself lives in AllocationCalculator; this class only gathers its inputs.
+// Composes the open month's allocation: the effective target chain (the month's Targets and its
+// Editions, composed by EffectiveTargetChainService), the listed book (Position × current quote) and
+// the RF book (the consolidation engine's latest principal + yield per product). The arithmetic
+// itself lives in AllocationCalculator; this class only gathers its inputs.
 @Service
 class AllocationService(
     private val months: MonthService,
@@ -42,6 +43,7 @@ class AllocationService(
     private val strategies: IStrategyRepository,
     private val attributions: IAttributionRepository,
     private val aliases: TickerAliasResolver,
+    private val effectiveChain: EffectiveTargetChainService,
     private val clock: Clock = Clock.systemDefaultZone(),
 ) {
 
@@ -85,15 +87,21 @@ class AllocationService(
         val manual = strategyList
             .filter { it.kind == StrategyKind.MANUAL }
             .map { ManualStrategyHolding(it.name, it.assetClass) }
-        // A right is intentionally classless and excluded from the planning tree, so a stored target
-        // that names one is dropped before the chain is built.
-        val rights = catalog.fetchRightsTickers()
+        val period = current?.month?.period
+        val capital = current?.month?.capital ?: BigDecimal.ZERO
+        // The one seam that derives the month's ticker leaves from its Edition, so the tree, the
+        // order plan and the close slice all read the same chain.
+        val chain = effectiveChain.compute(
+            period = period,
+            capital = capital,
+            targets = current?.targets ?: EMPTY_TARGETS,
+        )
 
         return AllocationCalculator.compute(
-            period = current?.month?.period,
-            capital = current?.month?.capital ?: BigDecimal.ZERO,
+            period = period,
+            capital = capital,
             floor = current?.month?.floor ?: BigDecimal.ZERO,
-            targets = (current?.targets ?: EMPTY_TARGETS).excludingTickers(rights),
+            chain = chain,
             listed = listed,
             fixedIncome = fixedIncome,
             attributions = ledger,
@@ -145,5 +153,4 @@ private val EMPTY_TARGETS = Targets(
     classes = emptyList(),
     strategies = emptyList(),
     subClasses = emptyList(),
-    tickers = emptyList(),
 )

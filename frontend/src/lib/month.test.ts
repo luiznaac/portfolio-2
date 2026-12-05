@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Month, MonthPeriodRange, Targets } from "../api/types.ts";
 import {
   addStrategyRow,
-  addTickerRow,
   assetClassLabel,
   boundPeriod,
   defaultClosedMonthId,
@@ -23,7 +22,6 @@ import {
   periodYearOptions,
   remainingLegacyShares,
   removeStrategyRow,
-  removeTickerRow,
   type StrategyTargetRow,
   targetsFormFrom,
   toMonthCreation,
@@ -51,7 +49,6 @@ const storedTargets: Targets = {
   classes: [{ asset_class: "ACOES", percentage: 50 }],
   strategies: [{ asset_class: "ACOES", strategy: "Top Dividendos", percentage: 34 }],
   sub_classes: [{ sub_class: "FLOATING_RATE", percentage: 55 }],
-  tickers: [{ strategy: "Top Dividendos", ticker: "VALE3", percentage: 12 }],
 };
 
 describe("month form", () => {
@@ -226,7 +223,7 @@ describe("month labels", () => {
 });
 
 describe("targets form", () => {
-  it("seeds a row for every class and every RF sub-class, with no strategies or tickers", () => {
+  it("seeds a row for every class and every RF sub-class, with no strategies", () => {
     const form = emptyTargetsForm();
 
     expect(form.classes.map((row) => row.assetClass)).toEqual(["ACOES", "FIIS", "RENDA_FIXA"]);
@@ -236,7 +233,6 @@ describe("targets form", () => {
       "INFLATION_LINKED",
     ]);
     expect(form.strategies).toEqual([]);
-    expect(form.tickers).toEqual([]);
     expect(form.classes.every((row) => row.percentage === "")).toBe(true);
   });
 
@@ -257,10 +253,6 @@ describe("targets form", () => {
         { id: "s2", assetClass: "ACOES" as const, strategy: "  ", percentage: "10" },
       ],
       subClasses: [{ subClass: "FLOATING_RATE" as const, percentage: "55" }],
-      tickers: [
-        { id: "t1", strategy: "Top Dividendos", ticker: "vale3", percentage: "12" },
-        { id: "t2", strategy: "Top Dividendos", ticker: "", percentage: "5" },
-      ],
     };
 
     expect(toTargets(form)).toEqual({
@@ -270,11 +262,10 @@ describe("targets form", () => {
       ],
       strategies: [{ asset_class: "ACOES", strategy: "Top Dividendos", percentage: 34 }],
       sub_classes: [{ sub_class: "FLOATING_RATE", percentage: 55 }],
-      tickers: [{ strategy: "Top Dividendos", ticker: "VALE3", percentage: 12 }],
     });
   });
 
-  it("fills the fixed rows from stored targets and keeps the strategies and tickers", () => {
+  it("fills the fixed rows from stored targets and keeps the strategies", () => {
     const form = targetsFormFrom(storedTargets);
 
     expect(form.classes).toEqual([
@@ -289,9 +280,6 @@ describe("targets form", () => {
     ]);
     expect(form.strategies).toEqual([
       { id: expect.any(String), assetClass: "ACOES", strategy: "Top Dividendos", percentage: "34" },
-    ]);
-    expect(form.tickers).toEqual([
-      { id: expect.any(String), strategy: "Top Dividendos", ticker: "VALE3", percentage: "12" },
     ]);
   });
 });
@@ -324,27 +312,6 @@ describe("targets form rows", () => {
 
     expect(removeStrategyRow(form, 0).strategies).toEqual([strategyRow("B")]);
   });
-
-  it("appends a ticker row under the given strategy", () => {
-    const [row] = addTickerRow(emptyTargetsForm(), "Top Dividendos").tickers;
-
-    expect(row).toMatchObject({ strategy: "Top Dividendos", ticker: "", percentage: "" });
-    expect(row.id).toBeTruthy();
-  });
-
-  it("removes a ticker row by index and leaves the rest", () => {
-    const form = {
-      ...emptyTargetsForm(),
-      tickers: [
-        { id: "v", strategy: "Top Dividendos", ticker: "VALE3", percentage: "" },
-        { id: "i", strategy: "Top Dividendos", ticker: "ITUB4", percentage: "" },
-      ],
-    };
-
-    expect(removeTickerRow(form, 0).tickers).toEqual([
-      { id: "i", strategy: "Top Dividendos", ticker: "ITUB4", percentage: "" },
-    ]);
-  });
 });
 
 describe("row identity outside a secure context", () => {
@@ -366,14 +333,6 @@ describe("row identity outside a secure context", () => {
     expect(row.id).toBeTruthy();
   });
 
-  it("appends a ticker row when crypto.randomUUID is unavailable", () => {
-    insecureCrypto();
-
-    const [row] = addTickerRow(emptyTargetsForm(), "Top Dividendos").tickers;
-
-    expect(row.id).toBeTruthy();
-  });
-
   it("seeds the form from stored targets when crypto.randomUUID is unavailable", () => {
     insecureCrypto();
 
@@ -381,11 +340,9 @@ describe("row identity outside a secure context", () => {
       classes: [],
       sub_classes: [],
       strategies: [{ asset_class: "ACOES", strategy: "Top Dividendos", percentage: 100 }],
-      tickers: [{ strategy: "Top Dividendos", ticker: "VALE3", percentage: 20 }],
     });
 
     expect(form.strategies[0]?.id).toBeTruthy();
-    expect(form.tickers[0]?.id).toBeTruthy();
   });
 });
 

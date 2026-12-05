@@ -303,5 +303,5 @@ private val currentMonth = CurrentMonth(
         floor = bd("10000"),
         status = MonthStatus.OPEN,
     ),
-    targets = Targets(classes = emptyList(), strategies = emptyList(), subClasses = emptyList(), tickers = emptyList()),
+    targets = Targets(classes = emptyList(), strategies = emptyList(), subClasses = emptyList()),
 )

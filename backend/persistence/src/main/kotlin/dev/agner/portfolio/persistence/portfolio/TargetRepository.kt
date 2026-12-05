@@ -6,7 +6,6 @@ import dev.agner.portfolio.usecase.portfolio.model.StrategyTarget
 import dev.agner.portfolio.usecase.portfolio.model.SubClassTarget
 import dev.agner.portfolio.usecase.portfolio.model.TargetLevel
 import dev.agner.portfolio.usecase.portfolio.model.Targets
-import dev.agner.portfolio.usecase.portfolio.model.TickerTarget
 import dev.agner.portfolio.usecase.portfolio.repository.ITargetRepository
 import kotlinx.datetime.LocalDateTime
 import org.jetbrains.exposed.v1.core.eq
@@ -35,13 +34,6 @@ class TargetRepository(
             },
             subClasses = rows.filter { it.level == TargetLevel.SUB_CLASS }.map {
                 SubClassTarget(it.required(it.subClass, "sub_class"), it.percentage)
-            },
-            tickers = rows.filter { it.level == TargetLevel.TICKER }.map {
-                TickerTarget(
-                    strategy = it.required(it.strategy, "strategy"),
-                    ticker = it.required(it.ticker, "ticker"),
-                    percentage = it.percentage,
-                )
             },
         )
     }
@@ -72,13 +64,6 @@ class TargetRepository(
             for (target in targets.subClasses) {
                 newTarget(month, TargetLevel.SUB_CLASS, createdAt).apply {
                     subClass = target.subClass
-                    percentage = target.percentage
-                }
-            }
-            for (target in targets.tickers) {
-                newTarget(month, TargetLevel.TICKER, createdAt).apply {
-                    strategy = target.strategy
-                    ticker = target.ticker
                     percentage = target.percentage
                 }
             }

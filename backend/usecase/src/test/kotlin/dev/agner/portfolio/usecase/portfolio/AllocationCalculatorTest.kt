@@ -8,12 +8,12 @@ import dev.agner.portfolio.usecase.plain
 import dev.agner.portfolio.usecase.portfolio.model.ClassTarget
 import dev.agner.portfolio.usecase.portfolio.model.HeldTicker
 import dev.agner.portfolio.usecase.portfolio.model.Targets
-import dev.agner.portfolio.usecase.portfolio.model.TickerTarget
+import dev.agner.portfolio.usecase.portfolio.model.TickerWeight
 import dev.agner.portfolio.usecase.strategy.model.AttributionLedger
 import dev.agner.portfolio.usecase.strategy.model.StrategyTicker
 import dev.agner.portfolio.usecase.strategyTarget
 import dev.agner.portfolio.usecase.subClassTarget
-import dev.agner.portfolio.usecase.tickerTarget
+import dev.agner.portfolio.usecase.tickerWeight
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
 import kotlinx.datetime.YearMonth
@@ -57,8 +57,8 @@ class AllocationCalculatorTest : StringSpec({
                 classes = listOf(classTarget(AssetClass.ACOES, "50")),
                 strategies = listOf(strategyTarget(AssetClass.ACOES, "Top Dividendos", "40")),
                 subClasses = emptyList(),
-                tickers = listOf(tickerTarget("Top Dividendos", "VALE3", "25")),
             ),
+            tickers = listOf(tickerWeight("VALE3", "25")),
             listed = listOf(listed("VALE3", AssetClass.ACOES, quantity = "100", price = "10")),
             fixedIncome = emptyList(),
         )
@@ -75,7 +75,8 @@ class AllocationCalculatorTest : StringSpec({
     "the whole listed book is unattributed until the Attribution ledger lands" {
         val allocation = compute(
             capital = "100000",
-            targets = chainWithStrategy(tickerTarget("Top Dividendos", "VALE3", "100")),
+            targets = chainTargets(),
+            tickers = listOf(tickerWeight("VALE3", "100")),
             listed = listOf(listed("VALE3", AssetClass.ACOES, "100", "10")),
             fixedIncome = emptyList(),
         )
@@ -93,7 +94,8 @@ class AllocationCalculatorTest : StringSpec({
     "a held ticker the chain does not name is still part of the unattributed segment" {
         val allocation = compute(
             capital = "100000",
-            targets = chainWithStrategy(tickerTarget("Top Dividendos", "VALE3", "25")),
+            targets = chainTargets(),
+            tickers = listOf(tickerWeight("VALE3", "25")),
             listed = listOf(
                 listed("VALE3", AssetClass.ACOES, "100", "10"),
                 listed("ITUB4", AssetClass.ACOES, "50", "10"),
@@ -118,7 +120,6 @@ class AllocationCalculatorTest : StringSpec({
                     subClassTarget(FixedIncomeSubClass.FLOATING_RATE, "60"),
                     subClassTarget(FixedIncomeSubClass.INFLATION_LINKED, "40"),
                 ),
-                tickers = emptyList(),
             ),
             listed = emptyList(),
             fixedIncome = listOf(
@@ -157,7 +158,8 @@ class AllocationCalculatorTest : StringSpec({
     "an unclassified holding joins neither a class nor a strategy, only the total and the unattributed" {
         val allocation = compute(
             capital = "100000",
-            targets = chainWithStrategy(tickerTarget("Top Dividendos", "VALE3", "100")),
+            targets = chainTargets(),
+            tickers = listOf(tickerWeight("VALE3", "100")),
             listed = listOf(
                 listed("VALE3", AssetClass.ACOES, "100", "10"),
                 listed("ZZZZ9", null, "10", "10"),
@@ -175,7 +177,8 @@ class AllocationCalculatorTest : StringSpec({
     "every strategy row and ticker leaf shows only its attributed units × the current quote" {
         val allocation = compute(
             capital = "100000",
-            targets = chainWithStrategy(tickerTarget("Top Dividendos", "VALE3", "100")),
+            targets = chainTargets(),
+            tickers = listOf(tickerWeight("VALE3", "100")),
             listed = listOf(listed("VALE3", AssetClass.ACOES, "100", "10")),
             fixedIncome = emptyList(),
             attributions = mapOf(attributed("Top Dividendos", "VALE3", "60")),
@@ -191,7 +194,8 @@ class AllocationCalculatorTest : StringSpec({
     "renders the bucket after the report strategies with no target, ideal, deficit or drift" {
         val allocation = compute(
             capital = "100000",
-            targets = chainWithStrategy(tickerTarget("Top Dividendos", "VALE3", "100")),
+            targets = chainTargets(),
+            tickers = listOf(tickerWeight("VALE3", "100")),
             listed = listOf(
                 listed("VALE3", AssetClass.ACOES, "100", "10"),
                 listed("ITUB4", AssetClass.ACOES, "50", "10"),
@@ -218,7 +222,8 @@ class AllocationCalculatorTest : StringSpec({
     "links a report Strategy and the manual bucket to their catalog ids" {
         val allocation = compute(
             capital = "100000",
-            targets = chainWithStrategy(tickerTarget("Top Dividendos", "VALE3", "100")),
+            targets = chainTargets(),
+            tickers = listOf(tickerWeight("VALE3", "100")),
             listed = emptyList(),
             fixedIncome = emptyList(),
             manualStrategies = listOf(manualStrategy("Legado Ações", AssetClass.ACOES)),
@@ -234,7 +239,8 @@ class AllocationCalculatorTest : StringSpec({
     "leaves the id absent when the chain names a Strategy the catalog does not carry" {
         val allocation = compute(
             capital = "100000",
-            targets = chainWithStrategy(tickerTarget("Top Dividendos", "VALE3", "100")),
+            targets = chainTargets(),
+            tickers = listOf(tickerWeight("VALE3", "100")),
             listed = emptyList(),
             fixedIncome = emptyList(),
         )
@@ -250,7 +256,8 @@ class AllocationCalculatorTest : StringSpec({
     "an outside row follows the bucket so the class rows sum to its full-custody Actual" {
         val allocation = compute(
             capital = "100000",
-            targets = chainWithStrategy(tickerTarget("Top Dividendos", "VALE3", "100")),
+            targets = chainTargets(),
+            tickers = listOf(tickerWeight("VALE3", "100")),
             listed = listOf(
                 listed("VALE3", AssetClass.ACOES, "100", "10"),
                 listed("ITUB4", AssetClass.ACOES, "50", "10"),
@@ -278,7 +285,8 @@ class AllocationCalculatorTest : StringSpec({
     "unattributed excludes the bucket and carries only outside and unclassified custody" {
         val allocation = compute(
             capital = "100000",
-            targets = chainWithStrategy(tickerTarget("Top Dividendos", "VALE3", "100")),
+            targets = chainTargets(),
+            tickers = listOf(tickerWeight("VALE3", "100")),
             listed = listOf(
                 listed("VALE3", AssetClass.ACOES, "100", "10"),
                 listed("ITUB4", AssetClass.ACOES, "50", "10"),
@@ -301,7 +309,8 @@ class AllocationCalculatorTest : StringSpec({
     "a report attribution to a ticker the chain does not name stays outside" {
         val allocation = compute(
             capital = "100000",
-            targets = chainWithStrategy(tickerTarget("Top Dividendos", "VALE3", "100")),
+            targets = chainTargets(),
+            tickers = listOf(tickerWeight("VALE3", "100")),
             listed = listOf(listed("ITUB4", AssetClass.ACOES, "50", "10")),
             fixedIncome = emptyList(),
             attributions = mapOf(attributed("Top Dividendos", "ITUB4", "20")),
@@ -362,7 +371,8 @@ class AllocationCalculatorTest : StringSpec({
     "a held ticker with no close is excluded from Actual, carried as unpriced and makes the read partial" {
         val allocation = compute(
             capital = "100000",
-            targets = chainWithStrategy(tickerTarget("Top Dividendos", "VALE3", "100")),
+            targets = chainTargets(),
+            tickers = listOf(tickerWeight("VALE3", "100")),
             listed = listOf(
                 listed("VALE3", AssetClass.ACOES, "100", "10"),
                 listed("ZZZZ9", AssetClass.ACOES, "5", null),
@@ -416,7 +426,8 @@ class AllocationCalculatorTest : StringSpec({
     "an attributed slice of an unpriced ticker leaves the leaf unknown instead of zero" {
         val allocation = compute(
             capital = "100000",
-            targets = chainWithStrategy(tickerTarget("Top Dividendos", "ZZZZ9", "100")),
+            targets = chainTargets(),
+            tickers = listOf(tickerWeight("ZZZZ9", "100")),
             listed = listOf(listed("ZZZZ9", AssetClass.ACOES, "10", null)),
             fixedIncome = emptyList(),
             attributions = mapOf(attributed("Top Dividendos", "ZZZZ9", "10")),
@@ -468,19 +479,19 @@ class AllocationCalculatorTest : StringSpec({
     }
 })
 
-private fun chainWithStrategy(vararg tickers: TickerTarget) = Targets(
+private fun chainTargets() = Targets(
     classes = listOf(classTarget(AssetClass.ACOES, "50")),
     strategies = listOf(strategyTarget(AssetClass.ACOES, "Top Dividendos", "100")),
     subClasses = emptyList(),
-    tickers = tickers.toList(),
 )
 
-private fun emptyTargets() = Targets(emptyList(), emptyList(), emptyList(), emptyList())
+private fun emptyTargets() = Targets(emptyList(), emptyList(), emptyList())
 
 private fun compute(
     period: YearMonth? = YearMonth.parse("2026-09"),
     capital: String,
     targets: Targets,
+    tickers: List<TickerWeight> = emptyList(),
     listed: List<ListedHolding>,
     fixedIncome: List<FixedIncomeHolding>,
     attributions: AttributionLedger = emptyMap(),
@@ -490,7 +501,11 @@ private fun compute(
     period = period,
     capital = BigDecimal(capital),
     floor = BigDecimal("20000"),
-    targets = targets,
+    chain = TargetChainCalculator.compute(
+        capital = BigDecimal(capital),
+        targets = targets,
+        tickerWeights = if (tickers.isEmpty()) emptyMap() else mapOf("Top Dividendos" to tickers),
+    ),
     listed = listed,
     fixedIncome = fixedIncome,
     attributions = attributions,
@@ -505,7 +520,7 @@ private fun manualStrategy(name: String, assetClass: AssetClass) =
     ManualStrategyHolding(name, assetClass)
 
 private fun targets(vararg classes: ClassTarget) =
-    Targets(classes.toList(), emptyList(), emptyList(), emptyList())
+    Targets(classes.toList(), emptyList(), emptyList())
 
 private fun listed(
     ticker: String,

@@ -20,6 +20,7 @@ import dev.agner.portfolio.usecase.strategy.model.StrategyKind
 import dev.agner.portfolio.usecase.strategy.model.StrategyTicker
 import dev.agner.portfolio.usecase.strategy.repository.IEditionRepository
 import dev.agner.portfolio.usecase.strategy.repository.IStrategyRepository
+import dev.agner.portfolio.usecase.tickerAliases
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
 import io.mockk.clearAllMocks
@@ -33,7 +34,7 @@ class StrategyServiceTest : StringSpec({
     val strategies = mockk<IStrategyRepository>(relaxed = true)
     val editions = mockk<IEditionRepository>(relaxed = true)
     val transaction = CountingTransaction()
-    val service = StrategyService(strategies, editions, EditionDiffCalculator(), transaction)
+    val service = StrategyService(strategies, editions, EditionDiffCalculator(), tickerAliases(), transaction)
 
     beforeTest {
         clearAllMocks()
@@ -145,23 +146,24 @@ class StrategyServiceTest : StringSpec({
         service.fetchEditions(1) shouldBe listOf(previousEdition, stagedEdition)
     }
 
-    "fetchNeutroSlices reads the current edition's doNotTrade entries" {
+    "fetchNeutroSlices reads the exact-month active edition's doNotTrade entries" {
         coEvery { strategies.fetchAll() } returns listOf(strategy)
-        coEvery { editions.fetchLatestActive(1, null) } returns previousEdition.copy(
+        coEvery { editions.fetch(1, SEPTEMBER) } returns previousEdition.copy(
+            status = EditionStatus.ACTIVE,
             entries = listOf(
                 EditionEntry("PETR4", BigDecimal("50.00"), Rating.BUY, doNotTrade = true),
                 EditionEntry("VALE3", BigDecimal("50.00"), Rating.NEUTRAL, doNotTrade = false),
             ),
         )
 
-        service.fetchNeutroSlices() shouldBe setOf(StrategyTicker("Top Dividendos", "PETR4"))
+        service.fetchNeutroSlices(SEPTEMBER) shouldBe setOf(StrategyTicker("Top Dividendos", "PETR4"))
     }
 
-    "fetchNeutroSlices contributes nothing for a strategy with no active edition" {
+    "fetchNeutroSlices contributes nothing for a strategy with no active edition for the month" {
         coEvery { strategies.fetchAll() } returns listOf(strategy)
-        coEvery { editions.fetchLatestActive(1, null) } returns null
+        coEvery { editions.fetch(1, SEPTEMBER) } returns previousEdition.copy(status = EditionStatus.STAGED)
 
-        service.fetchNeutroSlices() shouldBe emptySet()
+        service.fetchNeutroSlices(SEPTEMBER) shouldBe emptySet()
     }
 
     "importEdition is null when the strategy does not exist" {

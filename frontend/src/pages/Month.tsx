@@ -50,7 +50,6 @@ import { formatCurrency, formatNumber, formatPercent } from "../lib/format.ts";
 import {
   ASSET_CLASSES,
   addStrategyRow,
-  addTickerRow,
   assetClassLabel,
   isBackdatedPeriod,
   type MonthFormState,
@@ -60,7 +59,6 @@ import {
   overplannedStrategyClasses,
   remainingLegacyShares,
   removeStrategyRow,
-  removeTickerRow,
   type TargetsFormState,
   targetsFormFrom,
   toMonthUpdate,
@@ -752,7 +750,7 @@ function ClosedMonthView({
 }) {
   const steps = planSteps({
     month,
-    targets: { classes: [], strategies: [], sub_classes: [], tickers: [] },
+    targets: { classes: [], strategies: [], sub_classes: [] },
     orders: snapshotOrderList(snapshot),
     planStale: false,
   });
@@ -813,8 +811,9 @@ function MonthClosed({ month, snapshot }: { month: MonthModel; snapshot: Snapsho
   );
 }
 
-// Step 2 — Cadeia de alvos: the fixed class and RF sub-class rungs plus the strategy and ticker rows,
-// all replaced through PUT /month/current/targets. Submitting replaces the whole chain.
+// Step 2 — Cadeia de alvos: the fixed class and RF sub-class rungs plus the strategy rows, all
+// replaced through PUT /month/current/targets. Submitting replaces the whole chain. Ticker weights
+// are promoted with the month's Edition, so this form never enters them.
 function TargetsStep({ targets, onSaved }: { targets: Targets; onSaved: () => void }) {
   const [form, setForm] = useState<TargetsFormState>(() => targetsFormFrom(targets));
   const replace = useReplaceTargets();
@@ -943,67 +942,6 @@ function TargetsStep({ targets, onSaved }: { targets: Targets; onSaved: () => vo
               A soma dos alvos das estratégias de {assetClassLabel(assetClass)} passa de 100%.
             </p>
           ))}
-        </Rung>
-
-        <Rung title="Tickers por estratégia">
-          {form.tickers.map((row, index) => (
-            <div key={row.id} className="flex flex-wrap items-end gap-2">
-              <label className="flex flex-col gap-1 text-[12.5px] text-ink-dim">
-                Estratégia
-                <input
-                  type="text"
-                  placeholder="Top Dividendos"
-                  value={row.strategy}
-                  onChange={(event) =>
-                    setForm((current) => ({
-                      ...current,
-                      tickers: patchRow(current.tickers, index, { strategy: event.target.value }),
-                    }))
-                  }
-                  className={FIELD}
-                />
-              </label>
-              <label className="flex flex-col gap-1 text-[12.5px] text-ink-dim">
-                Ticker
-                <input
-                  type="text"
-                  placeholder="VALE3"
-                  value={row.ticker}
-                  onChange={(event) =>
-                    setForm((current) => ({
-                      ...current,
-                      tickers: patchRow(current.tickers, index, { ticker: event.target.value }),
-                    }))
-                  }
-                  className={FIELD}
-                />
-              </label>
-              <NumberField
-                label="Peso (%)"
-                value={row.percentage}
-                onChange={(value) =>
-                  setForm((current) => ({
-                    ...current,
-                    tickers: patchRow(current.tickers, index, { percentage: value }),
-                  }))
-                }
-              />
-              <Button
-                variant="ghost"
-                onClick={() => setForm((current) => removeTickerRow(current, index))}
-              >
-                Remover
-              </Button>
-            </div>
-          ))}
-          <Button
-            variant="default"
-            onClick={() =>
-              setForm((current) => addTickerRow(current, current.strategies[0]?.strategy ?? ""))
-            }
-          >
-            Adicionar ticker
-          </Button>
         </Rung>
 
         {replace.error && <p className="text-[12.5px] text-tax">{replace.error.message}</p>}

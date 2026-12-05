@@ -14,8 +14,8 @@ import dev.agner.portfolio.usecase.listedasset.model.LegacyAttributionSkipReason
 import dev.agner.portfolio.usecase.listedasset.model.toLedger
 import dev.agner.portfolio.usecase.listedasset.repository.IPositionRepository
 import dev.agner.portfolio.usecase.order.PlacementCalculator
+import dev.agner.portfolio.usecase.portfolio.EffectiveTargetChainService
 import dev.agner.portfolio.usecase.portfolio.MonthService
-import dev.agner.portfolio.usecase.portfolio.TargetChainCalculator
 import dev.agner.portfolio.usecase.portfolio.targetedTickers
 import dev.agner.portfolio.usecase.quotes.QuoteService
 import dev.agner.portfolio.usecase.strategy.model.StrategyKind
@@ -35,6 +35,7 @@ class LegacyAttributionService(
     private val quotes: QuoteService,
     private val months: MonthService,
     private val attributions: AttributionService,
+    private val effectiveChain: EffectiveTargetChainService,
 ) {
 
     suspend fun preview(): LegacyAttributionPreview {
@@ -46,7 +47,14 @@ class LegacyAttributionService(
             .associateBy { it.assetClass }
         val slicesByTicker = attributions.fetchSlicesByTicker()
         val targeted = months.fetchCurrent()
-            ?.let { TargetChainCalculator.compute(it.month.capital, it.targets.normalized()).targetedTickers() }
+            ?.let { current ->
+                effectiveChain.compute(
+                    period = current.month.period,
+                    capital = current.month.capital,
+                    targets = current.targets,
+                )
+            }
+            ?.targetedTickers()
             .orEmpty()
         val placement = PlacementCalculator.compute(
             positions = held.associate { it.ticker to it.quantity },

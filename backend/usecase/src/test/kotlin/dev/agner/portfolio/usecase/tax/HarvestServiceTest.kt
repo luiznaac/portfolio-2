@@ -265,7 +265,7 @@ private fun service(
             )
         },
         strategies = mockk {
-            coEvery { fetchNeutroSlices() } returns setOf(StrategyTicker("Dividendos", "PETR4"))
+            coEvery { fetchNeutroSlices(any()) } returns setOf(StrategyTicker("Dividendos", "PETR4"))
         },
         suggestedOrders = suggestedOrders,
         optOuts = optOuts,
@@ -388,6 +388,5 @@ private val currentMonth = CurrentMonth(
         classes = emptyList(),
         strategies = emptyList(),
         subClasses = emptyList(),
-        tickers = emptyList(),
     ),
 )

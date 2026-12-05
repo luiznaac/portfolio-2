@@ -42,6 +42,9 @@ import dev.agner.portfolio.usecase.performance.model.PeriodPerformance
 import dev.agner.portfolio.usecase.performance.model.PeriodStrategy
 import dev.agner.portfolio.usecase.performance.model.StrategyPerformance
 import dev.agner.portfolio.usecase.performance.model.TickerPerformance
+import dev.agner.portfolio.usecase.portfolio.EffectiveTargetChainService
+import dev.agner.portfolio.usecase.portfolio.model.EquitiesChain
+import dev.agner.portfolio.usecase.portfolio.model.TargetChain
 import dev.agner.portfolio.usecase.portfolio.model.Targets
 import dev.agner.portfolio.usecase.portfolio.repository.ITargetRepository
 import dev.agner.portfolio.usecase.quotes.QuoteService
@@ -78,6 +81,7 @@ class PerformanceService(
     private val corporateActions: ICorporateActionRepository,
     private val gaps: IGapRepository,
     private val aliases: TickerAliasResolver,
+    private val effectiveChain: EffectiveTargetChainService,
     private val clock: Clock,
 ) {
 
@@ -96,6 +100,11 @@ class PerformanceService(
         val monthEnd = period.endDate()
         val incomeByTicker = canonicalIncomeByTicker(current.state.incomeByTicker)
         val chain = targets.fetchByMonth(monthId)
+        // The report Strategy owns the tickers its exact-month Edition names, the same chain the
+        // close froze; the Capital only scales ideals, so a zero Capital still yields the leaves.
+        val reportTickers = effectiveChain
+            .compute(period = period, capital = BigDecimal.ZERO, targets = chain)
+            .reportTickers()
         val observations = benchmarkObservations(period, period)
         val returns = returnsFor(observations, period)
         val blend = BenchmarkBlendCalculator.compute(chain, returns)
@@ -112,6 +121,7 @@ class PerformanceService(
                     current = current.state,
                     incomeByTicker = incomeByTicker,
                     chain = chain,
+                    reportTickers = reportTickers,
                     blend = blend,
                 ),
             ),
@@ -317,9 +327,6 @@ class PerformanceService(
         // A Strategy's Asset Class is immutable — there is no conversion — so the live catalog
         // supplies the rung a frozen slice was written under; the slice itself freezes its identity.
         val strategyCatalog = strategies.fetchAll().associateBy { it.id }
-        val reportTickers = context.chain.tickers
-            .groupBy({ it.strategy }, { it.ticker })
-            .mapValues { (_, tickers) -> tickers.toSet() }
 
         return context.current.classes.map { classTotal ->
             val target = targetByClass[classTotal.assetClass] ?: BigDecimal.ZERO
@@ -340,7 +347,7 @@ class PerformanceService(
                     classAportes = aportes,
                     classEnd = classTotal.actual,
                     strategyCatalog = strategyCatalog,
-                    reportTickers = reportTickers,
+                    reportTickers = context.reportTickers,
                 ),
             )
             ClassPerformance(
@@ -591,6 +598,7 @@ private data class ClassPerformanceContext(
     val current: CloseState,
     val incomeByTicker: Map<String, BigDecimal>,
     val chain: Targets,
+    val reportTickers: Map<String, Set<String>>,
     val blend: BenchmarkBlend,
 )
 
@@ -613,3 +621,10 @@ private data class TickerPerformanceContext(
     val chain: Targets,
     val blend: BenchmarkBlend,
 )
+
+// The report Strategy → tickers map the performance slice reads, taken from the effective chain's
+// leaves so a report slice owns exactly the tickers the month's Edition named.
+private fun TargetChain.reportTickers(): Map<String, Set<String>> = classes
+    .filterIsInstance<EquitiesChain>()
+    .flatMap { it.strategies }
+    .associate { strategy -> strategy.strategy to strategy.tickers.map { it.ticker }.toSet() }

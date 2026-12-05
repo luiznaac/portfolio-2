@@ -20,13 +20,16 @@ import dev.agner.portfolio.usecase.portfolio.model.Month
 import dev.agner.portfolio.usecase.portfolio.model.MonthStatus
 import dev.agner.portfolio.usecase.portfolio.model.StrategyTarget
 import dev.agner.portfolio.usecase.portfolio.model.Targets
-import dev.agner.portfolio.usecase.portfolio.model.TickerTarget
 import dev.agner.portfolio.usecase.quotes.QuoteService
 import dev.agner.portfolio.usecase.quotes.model.Quote
 import dev.agner.portfolio.usecase.quotes.model.QuoteSource
 import dev.agner.portfolio.usecase.rename
+import dev.agner.portfolio.usecase.strategy.model.EditionDetail
+import dev.agner.portfolio.usecase.strategy.model.EditionEntry
+import dev.agner.portfolio.usecase.strategy.model.EditionStatus
 import dev.agner.portfolio.usecase.strategy.model.Strategy
 import dev.agner.portfolio.usecase.strategy.model.StrategyKind
+import dev.agner.portfolio.usecase.strategy.repository.IEditionRepository
 import dev.agner.portfolio.usecase.strategy.repository.IStrategyRepository
 import dev.agner.portfolio.usecase.tickerAliases
 import io.kotest.core.spec.style.StringSpec
@@ -53,6 +56,8 @@ class AllocationServiceTest : StringSpec({
     val bondPositions = mockk<BondPositionService>(relaxed = true)
     val strategies = mockk<IStrategyRepository>(relaxed = true)
     val attributions = mockk<IAttributionRepository>(relaxed = true)
+    val editions = mockk<IEditionRepository>(relaxed = true)
+    val effectiveChain = EffectiveTargetChainService(strategies, editions, tickerAliases(), catalog)
     val service = AllocationService(
         months,
         positions,
@@ -63,9 +68,14 @@ class AllocationServiceTest : StringSpec({
         strategies,
         attributions,
         tickerAliases(),
+        effectiveChain,
     )
 
-    beforeTest { clearAllMocks() }
+    beforeTest {
+        clearAllMocks()
+        coEvery { catalog.fetchRightsTickers() } returns emptySet()
+        coEvery { editions.fetch(any(), any()) } returns activeEdition("VALE3" to "100")
+    }
 
     "returns an Actual-only tree when no month is open" {
         coEvery { months.fetchCurrent() } returns null
@@ -99,6 +109,7 @@ class AllocationServiceTest : StringSpec({
             strategies,
             attributions,
             tickerAliases(rename("OLD3", "NEW3")),
+            effectiveChain,
         )
         coEvery { months.fetchCurrent() } returns null
         coEvery { positions.fetchAll() } returns listOf(Position("NEW3", BigDecimal("100"), BigDecimal("10")))
@@ -218,12 +229,8 @@ class AllocationServiceTest : StringSpec({
         allocation.unpriced.single().quantity.plain() shouldBe "100"
     }
 
-    "excludes a held right and a right-named strategy target from the tree" {
-        coEvery { months.fetchCurrent() } returns currentMonth.copy(
-            targets = currentMonth.targets.copy(
-                tickers = currentMonth.targets.tickers + TickerTarget("Top Dividendos", "RBRP12", BigDecimal("10")),
-            ),
-        )
+    "excludes a held right from the tree" {
+        coEvery { months.fetchCurrent() } returns currentMonth
         coEvery { positions.fetchAll() } returns listOf(
             Position("VALE3", BigDecimal("100"), BigDecimal("10")),
             Position("RBRP12", BigDecimal("100"), BigDecimal("5")),
@@ -233,7 +240,7 @@ class AllocationServiceTest : StringSpec({
         coEvery { catalog.fetchRightsTickers() } returns setOf("RBRP12")
         coEvery { quotes.latestQuote("VALE3") } returns quote("2026-10-13", "10")
         coEvery { bonds.fetchAll() } returns emptySet()
-        coEvery { strategies.fetchAll() } returns emptyList()
+        coEvery { strategies.fetchAll() } returns listOf(reportStrategy)
         coEvery { attributions.fetchAll() } returns emptyList()
 
         val allocation = service.fetchCurrent()
@@ -294,6 +301,7 @@ class AllocationServiceTest : StringSpec({
             strategies,
             attributions,
             tickerAliases(),
+            effectiveChain,
             fixedClock,
         )
         coEvery { months.fetchCurrent() } returns currentMonth
@@ -331,7 +339,6 @@ private val currentMonth = CurrentMonth(
         ),
         strategies = listOf(StrategyTarget(AssetClass.ACOES, "Top Dividendos", BigDecimal("100"))),
         subClasses = emptyList(),
-        tickers = listOf(TickerTarget("Top Dividendos", "VALE3", BigDecimal("100"))),
     ),
 )
 
@@ -389,6 +396,15 @@ private val secondBondPosition = BondPosition(
     principal = BigDecimal("2500.00"),
     yield = BigDecimal("500.00"),
     taxes = BigDecimal("50.00"),
+)
+
+private fun activeEdition(vararg entries: Pair<String, String>) = EditionDetail(
+    id = 1,
+    strategyId = 1,
+    referenceMonth = YearMonth.parse("2026-09"),
+    status = EditionStatus.ACTIVE,
+    diffFromPrevious = null,
+    entries = entries.map { (ticker, weight) -> EditionEntry(ticker, BigDecimal(weight)) },
 )
 
 private fun quote(date: String, close: String) = Quote(

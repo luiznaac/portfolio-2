@@ -34,7 +34,6 @@ import dev.agner.portfolio.usecase.portfolio.model.ClassTarget
 import dev.agner.portfolio.usecase.portfolio.model.MonthCreation
 import dev.agner.portfolio.usecase.portfolio.model.StrategyTarget
 import dev.agner.portfolio.usecase.portfolio.model.Targets
-import dev.agner.portfolio.usecase.portfolio.model.TickerTarget
 import dev.agner.portfolio.usecase.quotes.model.Quote
 import dev.agner.portfolio.usecase.quotes.model.QuoteSource
 import dev.agner.portfolio.usecase.quotes.repository.IQuoteRepository
@@ -192,13 +191,11 @@ class FocusedSeamsTest : StringSpec({
             .create(StrategyCreation("Legado", AssetClass.ACOES, StrategyKind.MANUAL))
         getBean<AttributionService>()
             .setSlice("ITUB4", AttributionSliceCreation(bucket.id, BigDecimal("100")))
+        seedEdition(top.id, OCTOBER, EditionEntry("ITUB4", BigDecimal("100")))
 
         openMonth(
             capital = "1000",
-            targets = targets(
-                "Top Dividendos" to "100",
-                tickers = listOf(TickerShare("Top Dividendos", "ITUB4", "100")),
-            ),
+            targets = targets("Top Dividendos" to "100"),
         )
 
         val lifecycle = getBean<OrderLifecycleService>()
@@ -235,17 +232,12 @@ class FocusedSeamsTest : StringSpec({
             .setSlice("ITUB4", AttributionSliceCreation(donor.id, BigDecimal("80")))
         getBean<AttributionService>()
             .setSlice("ITUB4", AttributionSliceCreation(receiver.id, BigDecimal("20")))
+        seedEdition(donor.id, OCTOBER, EditionEntry("ITUB4", BigDecimal("100")))
+        seedEdition(receiver.id, OCTOBER, EditionEntry("ITUB4", BigDecimal("100")))
 
         openMonth(
             capital = "1000",
-            targets = targets(
-                "Doadora" to "60",
-                "Recebedora" to "40",
-                tickers = listOf(
-                    TickerShare("Doadora", "ITUB4", "100"),
-                    TickerShare("Recebedora", "ITUB4", "100"),
-                ),
-            ),
+            targets = targets("Doadora" to "60", "Recebedora" to "40"),
         )
 
         val lifecycle = getBean<OrderLifecycleService>()
@@ -272,14 +264,11 @@ class FocusedSeamsTest : StringSpec({
             .create(StrategyCreation("Top Dividendos", AssetClass.ACOES, StrategyKind.REPORT_DRIVEN))
         getBean<AttributionService>()
             .setSlice("PETR4", AttributionSliceCreation(top.id, BigDecimal("40")))
-        seedNeutroEdition(top.id, "PETR4", YearMonth.parse("2026-08"))
+        seedNeutroEdition(top.id, "PETR4", OCTOBER)
 
         openMonth(
             capital = "1000",
-            targets = targets(
-                "Top Dividendos" to "100",
-                tickers = listOf(TickerShare("Top Dividendos", "PETR4", "100")),
-            ),
+            targets = targets("Top Dividendos" to "100"),
         )
 
         val plan = getBean<OrderPlanService>().computePlan(OrderPlanPhase.FULL)!!
@@ -361,31 +350,30 @@ private suspend fun openMonth(capital: String, targets: Targets) {
     getBean<MonthService>().replaceCurrentTargets(targets)
 }
 
-// One ticker leaf's share of its strategy, named so the three same-typed strings never travel bare.
-private data class TickerShare(val strategy: String, val ticker: String, val percentage: String)
+private val OCTOBER = YearMonth.parse("2026-10")
 
-private fun targets(
-    vararg strategyShares: Pair<String, String>,
-    tickers: List<TickerShare>,
-) = Targets(
+private fun targets(vararg strategyShares: Pair<String, String>) = Targets(
     classes = listOf(ClassTarget(AssetClass.ACOES, BigDecimal("100"))),
     strategies = strategyShares.map { (name, share) ->
         StrategyTarget(AssetClass.ACOES, name, BigDecimal(share))
     },
     subClasses = emptyList(),
-    tickers = tickers.map { share ->
-        TickerTarget(strategy = share.strategy, ticker = share.ticker, percentage = BigDecimal(share.percentage))
-    },
 )
+
+// An active Edition for the month, the source of the strategy's ticker leaves.
+private suspend fun seedEdition(strategyId: Int, referenceMonth: YearMonth, vararg entries: EditionEntry) {
+    getBean<StrategyService>().importEdition(
+        strategyId,
+        ParsedStrategyReport(referenceMonth = referenceMonth, parser = "test", entries = entries.toList()),
+    )
+    getBean<StrategyService>().activateEdition(strategyId, referenceMonth, entries.toList())
+}
 
 // An active Edition whose one Entry carries the "não operar" flag the order engine reads.
 private suspend fun seedNeutroEdition(strategyId: Int, ticker: String, referenceMonth: YearMonth) {
-    val entries = listOf(
+    seedEdition(
+        strategyId,
+        referenceMonth,
         EditionEntry(ticker = ticker, weight = BigDecimal("100"), rating = Rating.NEUTRAL, doNotTrade = true),
     )
-    getBean<StrategyService>().importEdition(
-        strategyId,
-        ParsedStrategyReport(referenceMonth = referenceMonth, parser = "test", entries = entries),
-    )
-    getBean<StrategyService>().activateEdition(strategyId, referenceMonth, entries)
 }

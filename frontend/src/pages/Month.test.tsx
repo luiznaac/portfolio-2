@@ -21,7 +21,7 @@ vi.mock("../lib/dates.ts", async (importOriginal) => {
   return { ...actual, todayIso: () => "2026-10-15" };
 });
 
-// The targets form renders variable rows (strategies, tickers) whose inputs are controlled by the
+// The targets form renders variable strategy rows whose inputs are controlled by the
 // form state. A row must keep its React identity while its fields are edited: a key derived from the
 // edited value remounts the input on the first keystroke and the browser drops focus.
 const mock = vi.hoisted(() => ({
@@ -92,7 +92,6 @@ function defaultTargets(): Targets {
     classes: [{ asset_class: "ACOES", percentage: 40 }],
     strategies: [{ asset_class: "ACOES", strategy: "Top Dividendos", percentage: 34 }],
     sub_classes: [],
-    tickers: [{ strategy: "Top Dividendos", ticker: "VALE3", percentage: 12 }],
   };
 }
 
@@ -192,28 +191,6 @@ describe("Month target rows keep focus while typing", () => {
 
     expect(document.activeElement).toBe(strategyInput);
   });
-
-  it("keeps focus on the ticker rung's Estratégia field", async () => {
-    const user = userEvent.setup();
-    render(<Month />);
-    await user.click(screen.getByTestId("plan-step-rail-targets"));
-
-    const [, tickerStrategyInput] = screen.getAllByDisplayValue("Top Dividendos");
-    await user.type(tickerStrategyInput, "X");
-
-    expect(document.activeElement).toBe(tickerStrategyInput);
-  });
-
-  it("keeps focus on the ticker rung's Ticker field", async () => {
-    const user = userEvent.setup();
-    render(<Month />);
-    await user.click(screen.getByTestId("plan-step-rail-targets"));
-
-    const tickerInput = screen.getByDisplayValue("VALE3");
-    await user.type(tickerInput, "X");
-
-    expect(document.activeElement).toBe(tickerInput);
-  });
 });
 
 describe("Month window states", () => {
@@ -234,7 +211,7 @@ describe("Month window states", () => {
 });
 
 describe("Month strategy targets", () => {
-  it("writes every rung — class, strategy, sub-class and ticker — through the targets endpoint", async () => {
+  it("writes every rung — class, strategy and sub-class — through the targets endpoint", async () => {
     const user = userEvent.setup();
     render(<Month />);
     await user.click(screen.getByTestId("plan-step-rail-targets"));
@@ -247,7 +224,6 @@ describe("Month strategy targets", () => {
         classes: [{ asset_class: "ACOES", percentage: 40 }],
         strategies: [{ asset_class: "ACOES", strategy: "Top Dividendos", percentage: 34 }],
         sub_classes: [{ sub_class: "FIXED_RATE", percentage: 20 }],
-        tickers: [{ strategy: "Top Dividendos", ticker: "VALE3", percentage: 12 }],
       },
       expect.anything(),
     );

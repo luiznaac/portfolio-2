@@ -330,7 +330,6 @@ private suspend fun seedTwoClosedMonths(): dev.agner.portfolio.usecase.portfolio
             classes = listOf(ClassTarget(AssetClass.ACOES, BigDecimal("100"))),
             strategies = emptyList(),
             subClasses = emptyList(),
-            tickers = emptyList(),
         ),
     )
     months.close(february.id)

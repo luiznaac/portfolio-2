@@ -25,11 +25,12 @@ import dev.agner.portfolio.usecase.portfolio.model.ClassTarget
 import dev.agner.portfolio.usecase.portfolio.model.MonthCreation
 import dev.agner.portfolio.usecase.portfolio.model.StrategyTarget
 import dev.agner.portfolio.usecase.portfolio.model.Targets
-import dev.agner.portfolio.usecase.portfolio.model.TickerTarget
 import dev.agner.portfolio.usecase.quotes.model.Quote
 import dev.agner.portfolio.usecase.quotes.model.QuoteSource
 import dev.agner.portfolio.usecase.quotes.repository.IQuoteRepository
 import dev.agner.portfolio.usecase.strategy.StrategyService
+import dev.agner.portfolio.usecase.strategy.model.EditionEntry
+import dev.agner.portfolio.usecase.strategy.model.ParsedStrategyReport
 import dev.agner.portfolio.usecase.strategy.model.StrategyCreation
 import dev.agner.portfolio.usecase.strategy.model.StrategyKind
 import io.kotest.assertions.throwables.shouldThrow
@@ -120,7 +121,6 @@ class MonthlyCloseTest : StringSpec({
                 classes = listOf(ClassTarget(AssetClass.ACOES, BigDecimal("100"))),
                 strategies = emptyList(),
                 subClasses = emptyList(),
-                tickers = emptyList(),
             ),
         )
 
@@ -203,12 +203,14 @@ private val period = YearMonth.parse("2026-10")
 // R$500, so the threshold leaves it pending for a human.
 private suspend fun openMonthWithPendingTransfer(): Int {
     seedBoughtPosition(quantity = BigDecimal("200"))
-    getBean<StrategyService>().create(
+    val top = getBean<StrategyService>().create(
         StrategyCreation("Top Dividendos", AssetClass.ACOES, StrategyKind.REPORT_DRIVEN),
     )
     val small = getBean<StrategyService>().create(
         StrategyCreation("Small Caps", AssetClass.ACOES, StrategyKind.REPORT_DRIVEN),
     )
+    activateEdition(top.id, listOf(EditionEntry("ITUB4", BigDecimal("100"))))
+    activateEdition(small.id, listOf(EditionEntry("ITUB4", BigDecimal("100"))))
 
     val month = getBean<MonthService>().open(
         MonthCreation(period = period, capital = BigDecimal("1000"), floor = BigDecimal.ZERO),
@@ -237,7 +239,6 @@ private suspend fun openMonthWithAttributedHolding(): Pair<Int, Int> {
             classes = listOf(ClassTarget(AssetClass.ACOES, BigDecimal("100"))),
             strategies = listOf(StrategyTarget(AssetClass.ACOES, "Top Dividendos", BigDecimal("0"))),
             subClasses = emptyList(),
-            tickers = emptyList(),
         ),
     )
     getBean<AttributionService>().setSlice("ITUB4", AttributionSliceCreation(bucket.id, BigDecimal("100")))
@@ -288,8 +289,13 @@ private fun targets() = Targets(
         StrategyTarget(AssetClass.ACOES, "Small Caps", BigDecimal("50")),
     ),
     subClasses = emptyList(),
-    tickers = listOf(
-        TickerTarget(strategy = "Top Dividendos", ticker = "ITUB4", percentage = BigDecimal("100")),
-        TickerTarget(strategy = "Small Caps", ticker = "ITUB4", percentage = BigDecimal("100")),
-    ),
 )
+
+// The strategy's ACTIVE Edition for the close's month — the source of its ticker leaves.
+private suspend fun activateEdition(strategyId: Int, entries: List<EditionEntry>) {
+    getBean<StrategyService>().importEdition(
+        strategyId,
+        ParsedStrategyReport(referenceMonth = period, parser = "test", entries = entries),
+    )
+    getBean<StrategyService>().activateEdition(strategyId, period, entries)
+}

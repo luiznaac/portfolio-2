@@ -21,7 +21,7 @@ function month(overrides: Partial<Month> = {}): Month {
 }
 
 function targets(overrides: Partial<Targets> = {}): Targets {
-  return { classes: [], strategies: [], sub_classes: [], tickers: [], ...overrides };
+  return { classes: [], strategies: [], sub_classes: [], ...overrides };
 }
 
 function order(status: SuggestedOrder["status"], executed = 0): SuggestedOrder {

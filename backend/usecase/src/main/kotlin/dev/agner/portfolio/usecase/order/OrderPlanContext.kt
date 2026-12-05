@@ -5,7 +5,7 @@ import dev.agner.portfolio.usecase.order.model.OrderCandidate
 import dev.agner.portfolio.usecase.order.model.OrderPlanPhase
 import dev.agner.portfolio.usecase.order.model.PlacedTicker
 import dev.agner.portfolio.usecase.order.model.TickerOrderPlan
-import dev.agner.portfolio.usecase.portfolio.model.Targets
+import dev.agner.portfolio.usecase.portfolio.model.TargetChain
 import dev.agner.portfolio.usecase.strategy.model.StrategyTicker
 import kotlinx.datetime.YearMonth
 import java.math.BigDecimal
@@ -23,7 +23,8 @@ fun TickerPrices.priceOf(ticker: String): BigDecimal? = this[ticker]?.takeIf { i
 typealias SubClassAmounts = Map<FixedIncomeSubClass, BigDecimal>
 
 // Everything the pure order-plan calculation needs: the open month's Capital and cash Floor, its
-// Target chain (already canonical — MonthService normalizes it), the projected listed positions and
+// effective Target chain (composed from the month's Targets and Editions by the shared seam), the
+// projected listed positions and
 // the latest close for every ticker the chain can leaf on. Bundled as one context rather than a long
 // parameter list, so a new input extends the context without reshaping every call.
 //
@@ -40,7 +41,7 @@ data class OrderPlanContext(
     val phase: OrderPlanPhase,
     val capital: BigDecimal,
     val floor: BigDecimal,
-    val targets: Targets,
+    val chain: TargetChain,
     val positions: TickerPositions,
     val prices: TickerPrices,
     val placement: TickerPlacements,

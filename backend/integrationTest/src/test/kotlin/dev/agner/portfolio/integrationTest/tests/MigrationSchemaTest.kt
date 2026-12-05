@@ -7,6 +7,7 @@ import dev.agner.portfolio.persistence.configuration.mysqlJdbcUrl
 import dev.agner.portfolio.persistence.migration.allTables
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.shouldBe
 import org.jetbrains.exposed.v1.core.ExperimentalDatabaseMigrationApi
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
@@ -33,6 +34,22 @@ class MigrationSchemaTest : StringSpec({
         )
         transaction(db) {
             MigrationUtils.statementsRequiredForDatabaseMigration(*allTables).shouldBeEmpty()
+
+            // The month Target no longer carries a ticker rung: V35 drops the column and any
+            // TICKER rows, so a drifted column or a stale level row fails here, not at a later read.
+            val tickerColumn = exec(
+                "SELECT COUNT(*) FROM information_schema.columns " +
+                    "WHERE table_schema = DATABASE() AND table_name = 'target' AND column_name = 'ticker'",
+            ) { rs ->
+                rs.next()
+                rs.getInt(1)
+            } ?: 0
+            tickerColumn shouldBe 0
+            val tickerRow = exec("SELECT COUNT(*) FROM target WHERE `level` = 'TICKER'") { rs ->
+                rs.next()
+                rs.getInt(1)
+            } ?: 0
+            tickerRow shouldBe 0
         }
     }
 })

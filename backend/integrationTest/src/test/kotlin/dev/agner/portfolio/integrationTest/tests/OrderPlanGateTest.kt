@@ -13,10 +13,14 @@ import dev.agner.portfolio.usecase.portfolio.model.ClassTarget
 import dev.agner.portfolio.usecase.portfolio.model.MonthCreation
 import dev.agner.portfolio.usecase.portfolio.model.StrategyTarget
 import dev.agner.portfolio.usecase.portfolio.model.Targets
-import dev.agner.portfolio.usecase.portfolio.model.TickerTarget
 import dev.agner.portfolio.usecase.quotes.model.Quote
 import dev.agner.portfolio.usecase.quotes.model.QuoteSource
 import dev.agner.portfolio.usecase.quotes.repository.IQuoteRepository
+import dev.agner.portfolio.usecase.strategy.StrategyService
+import dev.agner.portfolio.usecase.strategy.model.EditionEntry
+import dev.agner.portfolio.usecase.strategy.model.ParsedStrategyReport
+import dev.agner.portfolio.usecase.strategy.model.StrategyCreation
+import dev.agner.portfolio.usecase.strategy.model.StrategyKind
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
@@ -63,12 +67,14 @@ class OrderPlanGateTest : StringSpec({
 
     "a target-only ticker with no position and no close does not block the plan" {
         openMonth()
+        val top = getBean<StrategyService>()
+            .create(StrategyCreation("Top", AssetClass.ACOES, StrategyKind.REPORT_DRIVEN))
+        activateEdition(top.id, YearMonth.parse("2026-10"), listOf(EditionEntry("NOPOS3", BigDecimal("100"))))
         getBean<MonthService>().replaceCurrentTargets(
             Targets(
                 classes = listOf(ClassTarget(AssetClass.ACOES, BigDecimal("100"))),
                 strategies = listOf(StrategyTarget(AssetClass.ACOES, "Top", BigDecimal("100"))),
                 subClasses = emptyList(),
-                tickers = listOf(TickerTarget("Top", "NOPOS3", BigDecimal("100"))),
             ),
         )
 
@@ -77,6 +83,14 @@ class OrderPlanGateTest : StringSpec({
 })
 
 private suspend fun orders() = getBean<HttpClient>().get("${appBaseUrl()}/month/current/orders")
+
+private suspend fun activateEdition(strategyId: Int, month: YearMonth, entries: List<EditionEntry>) {
+    getBean<StrategyService>().importEdition(
+        strategyId,
+        ParsedStrategyReport(referenceMonth = month, parser = "test", entries = entries),
+    )
+    getBean<StrategyService>().activateEdition(strategyId, month, entries)
+}
 
 private suspend fun openMonth() {
     getBean<MonthService>().open(

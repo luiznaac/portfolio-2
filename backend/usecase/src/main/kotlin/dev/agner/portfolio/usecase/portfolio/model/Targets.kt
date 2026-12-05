@@ -1,7 +1,6 @@
 package dev.agner.portfolio.usecase.portfolio.model
 
 import dev.agner.portfolio.usecase.catalog.model.AssetClass
-import dev.agner.portfolio.usecase.catalog.model.normalizedTicker
 import dev.agner.portfolio.usecase.fixedincome.model.FixedIncomeSubClass
 import java.math.BigDecimal
 
@@ -29,34 +28,15 @@ data class SubClassTarget(
     val percentage: BigDecimal,
 )
 
-// A ticker's weight inside its strategy — the chain's leaf.
-data class TickerTarget(
-    val strategy: String,
-    val ticker: String,
-    val percentage: BigDecimal,
-)
-
-// The month's whole target chain, grouped by rung. Grouping (rather than a flat list of rows
-// carrying a level discriminator) keeps the edge contract symmetric — the shape an entry form posts
-// is the shape the read returns — and gives each rung its own key fields instead of a set of
-// nullable ones. The single stored `target` table still carries the TargetLevel discriminator; the
-// repository owns that translation.
+// The month's owner-authored target chain, grouped by rung: class, Report Strategy share and RF
+// sub-class share. Ticker weights are not part of the month — they are derived from the month's
+// Edition (see EffectiveTargetChainService). Grouping (rather than a flat list of rows carrying a
+// level discriminator) keeps the edge contract symmetric — the shape an entry form posts is the
+// shape the read returns — and gives each rung its own key fields instead of a set of nullable ones.
+// The single stored `target` table still carries the TargetLevel discriminator; the repository owns
+// that translation.
 data class Targets(
     val classes: List<ClassTarget>,
     val strategies: List<StrategyTarget>,
     val subClasses: List<SubClassTarget>,
-    val tickers: List<TickerTarget>,
-) {
-    // Every ticker crossing the domain boundary is canonicalised (see normalizedTicker). A target
-    // chain arrives from an edge payload, so it normalises its tickers on the way in, exactly as a
-    // TradeCreation does — the fractional-market `F` suffix is stripped once, here.
-    fun normalized(): Targets = copy(
-        tickers = tickers.map { it.copy(ticker = it.ticker.normalizedTicker()) },
-    )
-
-    // A right is intentionally classless and excluded from the planning tree, so a stored target
-    // that names one is dropped before the chain is built — it can neither create an order nor
-    // appear as a leaf.
-    fun excludingTickers(excluded: Set<String>): Targets =
-        if (excluded.isEmpty()) this else copy(tickers = tickers.filterNot { it.ticker in excluded })
-}
+)

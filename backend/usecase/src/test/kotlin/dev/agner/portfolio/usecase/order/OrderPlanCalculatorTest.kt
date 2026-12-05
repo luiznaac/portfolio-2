@@ -12,14 +12,16 @@ import dev.agner.portfolio.usecase.order.model.OrderPlanPhase
 import dev.agner.portfolio.usecase.order.model.OrderSide
 import dev.agner.portfolio.usecase.plain
 import dev.agner.portfolio.usecase.portfolio.TargetChainCalculator
+import dev.agner.portfolio.usecase.portfolio.model.ClassTarget
 import dev.agner.portfolio.usecase.portfolio.model.StrategyTarget
+import dev.agner.portfolio.usecase.portfolio.model.SubClassTarget
 import dev.agner.portfolio.usecase.portfolio.model.Targets
-import dev.agner.portfolio.usecase.portfolio.model.TickerTarget
+import dev.agner.portfolio.usecase.portfolio.model.TickerWeight
 import dev.agner.portfolio.usecase.portfolio.targetedTickers
 import dev.agner.portfolio.usecase.strategy.model.StrategyTicker
 import dev.agner.portfolio.usecase.strategyTarget
 import dev.agner.portfolio.usecase.subClassTarget
-import dev.agner.portfolio.usecase.tickerTarget
+import dev.agner.portfolio.usecase.tickerWeight
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
 import kotlinx.datetime.YearMonth
@@ -32,16 +34,16 @@ class OrderPlanCalculatorTest : StringSpec({
 
     "computes the ideal chain from the Investable Capital and the ITUB4 ticker target" {
         val plan = compute(
-            targets = chain(
+            chain = chain(
                 strategies = listOf(
                     strategyTarget(AssetClass.ACOES, "Top", "50"),
                     strategyTarget(AssetClass.ACOES, "Dividendos", "25"),
                     strategyTarget(AssetClass.ACOES, "Dividendos Plus", "25"),
                 ),
                 tickers = listOf(
-                    tickerTarget("Top", "ITUB4", "10"),
-                    tickerTarget("Dividendos", "ITUB4", "15"),
-                    tickerTarget("Dividendos Plus", "ITUB4", "10"),
+                    weight("Top", "ITUB4", "10"),
+                    weight("Dividendos", "ITUB4", "15"),
+                    weight("Dividendos Plus", "ITUB4", "10"),
                 ),
             ),
             positions = mapOf("ITUB4" to "76"),
@@ -72,7 +74,7 @@ class OrderPlanCalculatorTest : StringSpec({
 
     "previews the chain without candidates in the ideals phase" {
         val plan = compute(
-            targets = chain(tickers = listOf(tickerTarget("Top", "ITUB4", "10"))),
+            chain = chain(tickers = listOf(weight("Top", "ITUB4", "10"))),
             prices = mapOf("ITUB4" to "42.62"),
             phase = OrderPlanPhase.IDEALS,
         )
@@ -89,7 +91,7 @@ class OrderPlanCalculatorTest : StringSpec({
         val plan = compute(
             capital = "10000",
             floor = "0",
-            targets = chain(tickers = listOf(tickerTarget("Top", "VALE3", "100"))),
+            chain = chain(tickers = listOf(weight("Top", "VALE3", "100"))),
             prices = mapOf("VALE3" to "30"),
         )
 
@@ -105,7 +107,7 @@ class OrderPlanCalculatorTest : StringSpec({
         val plan = compute(
             capital = "10000",
             floor = "0",
-            targets = chain(tickers = listOf(tickerTarget("Top", "VALE3", "100"))),
+            chain = chain(tickers = listOf(weight("Top", "VALE3", "100"))),
             positions = mapOf("VALE3" to "10"),
             prices = mapOf("VALE3" to "30"),
         )
@@ -119,7 +121,7 @@ class OrderPlanCalculatorTest : StringSpec({
         val plan = compute(
             capital = "1000",
             floor = "0",
-            targets = chain(tickers = listOf(tickerTarget("Top", "VALE3", "100"))),
+            chain = chain(tickers = listOf(weight("Top", "VALE3", "100"))),
             positions = mapOf("VALE3" to "25.9"),
             prices = mapOf("VALE3" to "38"),
         )
@@ -131,7 +133,7 @@ class OrderPlanCalculatorTest : StringSpec({
         val plan = compute(
             capital = "1000",
             floor = "0",
-            targets = chain(tickers = listOf(tickerTarget("Top", "VALE3", "100"))),
+            chain = chain(tickers = listOf(weight("Top", "VALE3", "100"))),
             positions = mapOf("VALE3" to "20.9"),
             prices = mapOf("VALE3" to "38"),
         )
@@ -143,10 +145,10 @@ class OrderPlanCalculatorTest : StringSpec({
         val plan = compute(
             capital = "10000",
             floor = "0",
-            targets = chain(
+            chain = chain(
                 tickers = listOf(
-                    tickerTarget("Top", "VALE3", "100"),
-                    tickerTarget("Top", "ITUB4", "0"),
+                    weight("Top", "VALE3", "100"),
+                    weight("Top", "ITUB4", "0"),
                 ),
             ),
             positions = mapOf(
@@ -174,7 +176,7 @@ class OrderPlanCalculatorTest : StringSpec({
         val plan = compute(
             capital = "10000",
             floor = "0",
-            targets = chain(tickers = listOf(tickerTarget("Top", "VALE3", "100"))),
+            chain = chain(tickers = listOf(weight("Top", "VALE3", "100"))),
             positions = mapOf(
                 "VALE3" to "400",
                 "MXRF11" to "25",
@@ -196,7 +198,7 @@ class OrderPlanCalculatorTest : StringSpec({
         val plan = compute(
             capital = "1000",
             floor = "0",
-            targets = chain(tickers = listOf(tickerTarget("Top", "VALE3", "100"))),
+            chain = chain(tickers = listOf(weight("Top", "VALE3", "100"))),
             positions = mapOf("VALE3" to "80"),
             prices = mapOf("VALE3" to "10"),
             attributionBySlice = mapOf(StrategyTicker("Legado", "VALE3") to BigDecimal("30")),
@@ -213,7 +215,7 @@ class OrderPlanCalculatorTest : StringSpec({
         val plan = compute(
             capital = "10000",
             floor = "0",
-            targets = chain(tickers = listOf(tickerTarget("Top", "VALE3", "100"))),
+            chain = chain(tickers = listOf(weight("Top", "VALE3", "100"))),
             positions = mapOf("MXRF11" to "25"),
             prices = mapOf("MXRF11" to "10"),
             attributionBySlice = mapOf(StrategyTicker("Top", "MXRF11") to BigDecimal("25")),
@@ -228,7 +230,7 @@ class OrderPlanCalculatorTest : StringSpec({
         val plan = compute(
             capital = "10000",
             floor = "0",
-            targets = chain(tickers = listOf(tickerTarget("Top", "VALE3", "100"))),
+            chain = chain(tickers = listOf(weight("Top", "VALE3", "100"))),
             positions = mapOf(
                 "VALE3" to "400",
                 "PETR4" to "10",
@@ -252,7 +254,7 @@ class OrderPlanCalculatorTest : StringSpec({
         val plan = compute(
             capital = "10000",
             floor = "0",
-            targets = chain(tickers = listOf(tickerTarget("Top", "PETR4", "100"))),
+            chain = chain(tickers = listOf(weight("Top", "PETR4", "100"))),
             positions = mapOf("PETR4" to "10"),
             prices = mapOf("PETR4" to "40"),
             unclassifiedTickers = setOf("PETR4"),
@@ -267,9 +269,9 @@ class OrderPlanCalculatorTest : StringSpec({
         val plan = compute(
             capital = "10000",
             floor = "0",
-            targets = chain(
+            chain = chain(
                 assetClass = AssetClass.FIIS,
-                tickers = listOf(tickerTarget("Top", "BTLG11", "100")),
+                tickers = listOf(weight("Top", "BTLG11", "100")),
             ),
             positions = mapOf(
                 "MXRF11" to "300",
@@ -294,7 +296,7 @@ class OrderPlanCalculatorTest : StringSpec({
         val plan = compute(
             capital = "10000",
             floor = "0",
-            targets = chain(tickers = listOf(tickerTarget("Top", "VALE3", "100"))),
+            chain = chain(tickers = listOf(weight("Top", "VALE3", "100"))),
             positions = mapOf("MXRF11" to "25"),
         )
 
@@ -308,7 +310,7 @@ class OrderPlanCalculatorTest : StringSpec({
         val plan = compute(
             capital = "10000",
             floor = "0",
-            targets = chain(tickers = listOf(tickerTarget("Top", "VALE3", "100"))),
+            chain = chain(tickers = listOf(weight("Top", "VALE3", "100"))),
             positions = mapOf(
                 "VALE3" to "400",
                 "MXRF11" to "25.9",
@@ -329,14 +331,13 @@ class OrderPlanCalculatorTest : StringSpec({
             capital = "100000",
             floor = "0",
             phase = OrderPlanPhase.FULL,
-            targets = Targets(
+            chain = spec(
                 classes = listOf(classTarget(AssetClass.RENDA_FIXA, "100")),
                 strategies = emptyList(),
                 subClasses = listOf(
                     subClassTarget(FixedIncomeSubClass.FLOATING_RATE, "60"),
                     subClassTarget(FixedIncomeSubClass.INFLATION_LINKED, "40"),
                 ),
-                tickers = emptyList(),
             ),
             fixedIncomeActualBySubClass = mapOf(
                 FixedIncomeSubClass.FLOATING_RATE to BigDecimal("50000"),
@@ -364,14 +365,13 @@ class OrderPlanCalculatorTest : StringSpec({
         val plan = compute(
             capital = "100000",
             floor = "20000",
-            targets = Targets(
+            chain = spec(
                 classes = listOf(classTarget(AssetClass.RENDA_FIXA, "100")),
                 strategies = emptyList(),
                 subClasses = listOf(
                     subClassTarget(FixedIncomeSubClass.FLOATING_RATE, "60"),
                     subClassTarget(FixedIncomeSubClass.INFLATION_LINKED, "40"),
                 ),
-                tickers = emptyList(),
             ),
         )
 
@@ -390,7 +390,7 @@ class OrderPlanCalculatorTest : StringSpec({
         val plan = compute(
             capital = "10000",
             floor = "0",
-            targets = chain(tickers = listOf(tickerTarget("Top", "VALE3", "100"))),
+            chain = chain(tickers = listOf(weight("Top", "VALE3", "100"))),
         )
 
         val ticker = plan.classes.filterIsInstance<EquitiesOrderPlan>()
@@ -407,9 +407,9 @@ class OrderPlanCalculatorTest : StringSpec({
         val plan = compute(
             capital = "8262.60",
             floor = "0",
-            targets = chain(
+            chain = chain(
                 strategies = listOf(strategyTarget(AssetClass.ACOES, "Dividendos", "100")),
-                tickers = listOf(tickerTarget("Dividendos", "B3SA3", "10")),
+                tickers = listOf(weight("Dividendos", "B3SA3", "10")),
             ),
             prices = mapOf("B3SA3" to "17.58"),
             neutroSlices = setOf(StrategyTicker("Dividendos", "B3SA3")),
@@ -429,14 +429,14 @@ class OrderPlanCalculatorTest : StringSpec({
         val plan = compute(
             capital = "1000",
             floor = "0",
-            targets = chain(
+            chain = chain(
                 strategies = listOf(
                     strategyTarget(AssetClass.ACOES, "Top", "50"),
                     strategyTarget(AssetClass.ACOES, "Dividendos", "50"),
                 ),
                 tickers = listOf(
-                    tickerTarget("Top", "VALE3", "100"),
-                    tickerTarget("Dividendos", "VALE3", "100"),
+                    weight("Top", "VALE3", "100"),
+                    weight("Dividendos", "VALE3", "100"),
                 ),
             ),
             positions = mapOf("VALE3" to "100"),
@@ -454,14 +454,14 @@ class OrderPlanCalculatorTest : StringSpec({
         val plan = compute(
             capital = "2000",
             floor = "0",
-            targets = chain(
+            chain = chain(
                 strategies = listOf(
                     strategyTarget(AssetClass.ACOES, "Top", "50"),
                     strategyTarget(AssetClass.ACOES, "Dividendos", "50"),
                 ),
                 tickers = listOf(
-                    tickerTarget("Top", "ITUB4", "10"),
-                    tickerTarget("Dividendos", "ITUB4", "10"),
+                    weight("Top", "ITUB4", "10"),
+                    weight("Dividendos", "ITUB4", "10"),
                 ),
             ),
             prices = mapOf("ITUB4" to "10"),
@@ -478,7 +478,7 @@ class OrderPlanCalculatorTest : StringSpec({
 private fun compute(
     capital: String = "49075",
     floor: String = "16000",
-    targets: Targets,
+    chain: ChainSpec,
     positions: Map<String, String> = emptyMap(),
     prices: Map<String, String> = emptyMap(),
     phase: OrderPlanPhase = OrderPlanPhase.CANDIDATES,
@@ -489,13 +489,18 @@ private fun compute(
     unclassifiedTickers: Set<String> = emptySet(),
 ): OrderPlan {
     val positionByTicker = positions.mapValues { BigDecimal(it.value) }
+    val targetChain = TargetChainCalculator.compute(
+        capital = (BigDecimal(capital) - BigDecimal(floor)).defaultScale(),
+        targets = chain.targets,
+        tickerWeights = chain.tickerWeights,
+    )
     return OrderPlanCalculator.compute(
         OrderPlanContext(
             period = YearMonth.parse("2026-10"),
             phase = phase,
             capital = BigDecimal(capital),
             floor = BigDecimal(floor),
-            targets = targets,
+            chain = targetChain,
             positions = positionByTicker,
             prices = prices.mapValues { BigDecimal(it.value) },
             neutroSlices = neutroSlices,
@@ -503,9 +508,7 @@ private fun compute(
             fixedIncomeActualBySubClass = fixedIncomeActualBySubClass,
             placement = PlacementCalculator.compute(
                 positions = positionByTicker,
-                targetedTickers = TargetChainCalculator
-                    .compute((BigDecimal(capital) - BigDecimal(floor)).defaultScale(), targets)
-                    .targetedTickers(),
+                targetedTickers = targetChain.targetedTickers(),
                 ledger = attributionBySlice,
                 manualStrategies = manualStrategies,
                 unclassifiedTickers = unclassifiedTickers,
@@ -514,13 +517,28 @@ private fun compute(
     )
 }
 
+private data class ChainSpec(val targets: Targets, val tickerWeights: Map<String, List<TickerWeight>>)
+
+private data class Weight(val strategy: String, val ticker: String, val percentage: String)
+
+private fun weight(strategy: String, ticker: String, percentage: String) = Weight(strategy, ticker, percentage)
+
+private fun spec(
+    classes: List<ClassTarget>,
+    strategies: List<StrategyTarget>,
+    subClasses: List<SubClassTarget>,
+) = ChainSpec(Targets(classes, strategies, subClasses), emptyMap())
+
 private fun chain(
     assetClass: AssetClass = AssetClass.ACOES,
     strategies: List<StrategyTarget> = listOf(strategyTarget(assetClass, "Top", "100")),
-    tickers: List<TickerTarget>,
-) = Targets(
-    classes = listOf(classTarget(assetClass, "100")),
-    strategies = strategies,
-    subClasses = emptyList(),
-    tickers = tickers,
+    tickers: List<Weight>,
+) = ChainSpec(
+    targets = Targets(
+        classes = listOf(classTarget(assetClass, "100")),
+        strategies = strategies,
+        subClasses = emptyList(),
+    ),
+    tickerWeights = tickers.groupBy { it.strategy }
+        .mapValues { (_, rows) -> rows.map { tickerWeight(it.ticker, it.percentage) } },
 )

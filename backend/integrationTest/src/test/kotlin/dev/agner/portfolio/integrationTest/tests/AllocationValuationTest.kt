@@ -144,7 +144,6 @@ private suspend fun openMonth() {
             classes = listOf(ClassTarget(AssetClass.ACOES, BigDecimal("100"))),
             strategies = emptyList(),
             subClasses = emptyList(),
-            tickers = emptyList(),
         ),
     )
 }

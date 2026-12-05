@@ -1,5 +1,6 @@
 package dev.agner.portfolio.usecase.monthlyclose
 
+import dev.agner.portfolio.usecase.catalog.CatalogService
 import dev.agner.portfolio.usecase.catalog.model.AssetClass
 import dev.agner.portfolio.usecase.closeStateFixture
 import dev.agner.portfolio.usecase.configuration.ITransactionTemplate
@@ -33,27 +34,38 @@ import dev.agner.portfolio.usecase.order.model.TransferProposal
 import dev.agner.portfolio.usecase.order.model.TransferStatus
 import dev.agner.portfolio.usecase.order.model.UnplannedTrade
 import dev.agner.portfolio.usecase.plain
+import dev.agner.portfolio.usecase.portfolio.AllocationCalculator
 import dev.agner.portfolio.usecase.portfolio.AllocationService
+import dev.agner.portfolio.usecase.portfolio.EffectiveTargetChainService
+import dev.agner.portfolio.usecase.portfolio.ListedHolding
 import dev.agner.portfolio.usecase.portfolio.MonthCloseOutOfOrderException
 import dev.agner.portfolio.usecase.portfolio.MonthService
 import dev.agner.portfolio.usecase.portfolio.model.Allocation
 import dev.agner.portfolio.usecase.portfolio.model.ClassAllocation
+import dev.agner.portfolio.usecase.portfolio.model.ClassTarget
 import dev.agner.portfolio.usecase.portfolio.model.CurrentMonth
 import dev.agner.portfolio.usecase.portfolio.model.MonthStatus
 import dev.agner.portfolio.usecase.portfolio.model.OutsideAllocation
 import dev.agner.portfolio.usecase.portfolio.model.StrategyAllocation
+import dev.agner.portfolio.usecase.portfolio.model.StrategyTarget
 import dev.agner.portfolio.usecase.portfolio.model.Targets
 import dev.agner.portfolio.usecase.portfolio.model.TickerAllocation
 import dev.agner.portfolio.usecase.portfolio.model.UnclassifiedAllocation
 import dev.agner.portfolio.usecase.quotes.QuoteService
+import dev.agner.portfolio.usecase.strategy.model.EditionDetail
+import dev.agner.portfolio.usecase.strategy.model.EditionEntry
+import dev.agner.portfolio.usecase.strategy.model.EditionStatus
 import dev.agner.portfolio.usecase.strategy.model.Strategy
 import dev.agner.portfolio.usecase.strategy.model.StrategyKind
+import dev.agner.portfolio.usecase.strategy.model.StrategyTicker
+import dev.agner.portfolio.usecase.strategy.repository.IEditionRepository
 import dev.agner.portfolio.usecase.strategy.repository.IStrategyRepository
 import dev.agner.portfolio.usecase.tax.StockTaxService
 import dev.agner.portfolio.usecase.tax.model.CarryBucket
 import dev.agner.portfolio.usecase.tax.model.ExemptionMeter
 import dev.agner.portfolio.usecase.tax.model.RealizedKind
 import dev.agner.portfolio.usecase.tax.model.StockTaxReport
+import dev.agner.portfolio.usecase.tickerAliases
 import dev.agner.portfolio.usecase.transferProposal
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
@@ -235,6 +247,51 @@ class MonthlyCloseServiceTest : StringSpec({
         persisted.tax.carry shouldBe taxReport.carry
     }
 
+    "closes a report slice whose ticker leaves come from the month's Edition" {
+        val strategyRepo = mockk<IStrategyRepository>(relaxed = true)
+        val editionRepo = mockk<IEditionRepository>(relaxed = true)
+        val catalog = mockk<CatalogService>(relaxed = true)
+        coEvery { catalog.fetchRightsTickers() } returns emptySet()
+        coEvery { strategyRepo.fetchAll() } returns listOf(strategy(1, "Top Dividendos"))
+        coEvery { editionRepo.fetch(1, period) } returns EditionDetail(
+            id = 1,
+            strategyId = 1,
+            referenceMonth = period,
+            status = EditionStatus.ACTIVE,
+            diffFromPrevious = null,
+            entries = listOf(EditionEntry("ITUB4", BigDecimal("100"))),
+        )
+        val chain = EffectiveTargetChainService(strategyRepo, editionRepo, tickerAliases(), catalog).compute(
+            period = period,
+            capital = BigDecimal("1000"),
+            targets = Targets(
+                classes = listOf(ClassTarget(AssetClass.ACOES, BigDecimal("100"))),
+                strategies = listOf(StrategyTarget(AssetClass.ACOES, "Top Dividendos", BigDecimal("100"))),
+                subClasses = emptyList(),
+            ),
+        )
+        coEvery { allocations.fetchAsOf(any()) } returns AllocationCalculator.compute(
+            period = period,
+            capital = BigDecimal("1000"),
+            floor = BigDecimal.ZERO,
+            chain = chain,
+            listed = listOf(ListedHolding("ITUB4", AssetClass.ACOES, BigDecimal("40"), BigDecimal("10"))),
+            fixedIncome = emptyList(),
+            attributions = mapOf(StrategyTicker("Top Dividendos", "ITUB4") to BigDecimal("40")),
+            strategyIds = mapOf("Top Dividendos" to 1),
+        )
+        val state = slot<CloseState>()
+        coEvery { snapshots.save(month.id, capture(state)) } answers {
+            Snapshot(id = 9, monthId = month.id, state = state.captured, createdAt = closedAt)
+        }
+
+        service.closeCurrent()
+
+        val slice = state.captured.strategies.single()
+        slice.strategy shouldBe "Top Dividendos"
+        slice.valueEnd.plain() shouldBe "400"
+    }
+
     "freezes the bucket slice and nets each slice's attribution change against the previous close" {
         coEvery { snapshots.fetchAll() } returns listOf(previousSnapshot)
         coEvery { strategies.fetchAll() } returns listOf(
@@ -334,7 +391,7 @@ private val closedMonth = monthFixture(MonthStatus.CLOSED)
 
 private val currentMonth = CurrentMonth(
     month = month,
-    targets = Targets(classes = emptyList(), strategies = emptyList(), subClasses = emptyList(), tickers = emptyList()),
+    targets = Targets(classes = emptyList(), strategies = emptyList(), subClasses = emptyList()),
 )
 
 private val persistedSnapshot = Snapshot(id = 1, monthId = 7, state = closeStateFixture(), createdAt = closedAt)

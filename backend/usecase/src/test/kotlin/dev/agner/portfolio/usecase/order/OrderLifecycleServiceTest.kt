@@ -25,10 +25,12 @@ import dev.agner.portfolio.usecase.order.repository.ISuggestedOrderRepository
 import dev.agner.portfolio.usecase.order.repository.ITransferProposalRepository
 import dev.agner.portfolio.usecase.plain
 import dev.agner.portfolio.usecase.portfolio.MonthService
+import dev.agner.portfolio.usecase.portfolio.TargetChainCalculator
 import dev.agner.portfolio.usecase.portfolio.model.CurrentMonth
 import dev.agner.portfolio.usecase.portfolio.model.Month
 import dev.agner.portfolio.usecase.portfolio.model.MonthStatus
 import dev.agner.portfolio.usecase.portfolio.model.Targets
+import dev.agner.portfolio.usecase.portfolio.targetedTickers
 import dev.agner.portfolio.usecase.rename
 import dev.agner.portfolio.usecase.strategy.model.Strategy
 import dev.agner.portfolio.usecase.strategy.model.StrategyKind
@@ -36,7 +38,7 @@ import dev.agner.portfolio.usecase.strategy.model.StrategyTicker
 import dev.agner.portfolio.usecase.strategy.repository.IStrategyRepository
 import dev.agner.portfolio.usecase.strategyTarget
 import dev.agner.portfolio.usecase.tickerAliases
-import dev.agner.portfolio.usecase.tickerTarget
+import dev.agner.portfolio.usecase.tickerWeight
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
@@ -430,7 +432,7 @@ private val currentMonth = CurrentMonth(
         floor = BigDecimal.ZERO,
         status = MonthStatus.OPEN,
     ),
-    targets = Targets(classes = emptyList(), strategies = emptyList(), subClasses = emptyList(), tickers = emptyList()),
+    targets = Targets(classes = emptyList(), strategies = emptyList(), subClasses = emptyList()),
 )
 
 private fun plan(
@@ -442,13 +444,17 @@ private fun plan(
     attributions: Map<String, String> = emptyMap(),
     transfers: List<AttributionTransfer> = emptyList(),
 ): OrderPlan {
-    val targets = Targets(
-        classes = listOf(classTarget(AssetClass.ACOES, "100")),
-        strategies = strategies.map { (strategy, percentage) ->
-            strategyTarget(AssetClass.ACOES, strategy, percentage)
-        },
-        subClasses = emptyList(),
-        tickers = tickers.map { (strategy, percentage) -> tickerTarget(strategy, "ITUB4", percentage) },
+    val chain = TargetChainCalculator.compute(
+        capital = BigDecimal(capital),
+        targets = Targets(
+            classes = listOf(classTarget(AssetClass.ACOES, "100")),
+            strategies = strategies.map { (strategy, percentage) ->
+                strategyTarget(AssetClass.ACOES, strategy, percentage)
+            },
+            subClasses = emptyList(),
+        ),
+        tickerWeights = tickers.groupBy { it.first }
+            .mapValues { (_, rows) -> rows.map { tickerWeight("ITUB4", it.second) } },
     )
     val positionByTicker = mapOf("ITUB4" to BigDecimal(position))
     val ledger = attributions.map { (strategy, quantity) ->
@@ -460,15 +466,12 @@ private fun plan(
             phase = OrderPlanPhase.FUNDING,
             capital = BigDecimal(capital),
             floor = BigDecimal.ZERO,
-            targets = targets,
+            chain = chain,
             positions = positionByTicker,
             prices = mapOf("ITUB4" to BigDecimal(price)),
             placement = PlacementCalculator.compute(
                 positions = positionByTicker,
-                targetedTickers = targets.tickers
-                    .filter { it.percentage.signum() > 0 }
-                    .map { it.ticker }
-                    .toSet(),
+                targetedTickers = chain.targetedTickers(),
                 ledger = ledger,
                 manualStrategies = emptySet(),
                 unclassifiedTickers = emptySet(),

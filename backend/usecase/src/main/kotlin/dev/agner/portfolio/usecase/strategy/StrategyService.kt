@@ -17,6 +17,7 @@ import dev.agner.portfolio.usecase.strategy.model.editionWeightProblem
 import dev.agner.portfolio.usecase.strategy.model.normalizedEntries
 import dev.agner.portfolio.usecase.strategy.repository.IEditionRepository
 import dev.agner.portfolio.usecase.strategy.repository.IStrategyRepository
+import dev.agner.portfolio.usecase.tickeralias.TickerAliasResolver
 import kotlinx.coroutines.awaitAll
 import kotlinx.datetime.YearMonth
 import org.springframework.stereotype.Service
@@ -26,6 +27,7 @@ class StrategyService(
     private val strategies: IStrategyRepository,
     private val editions: IEditionRepository,
     private val diffCalculator: EditionDiffCalculator,
+    private val aliases: TickerAliasResolver,
     private val transaction: ITransactionTemplate,
 ) {
 
@@ -71,13 +73,13 @@ class StrategyService(
         .map { it.name }
         .toSet()
 
-    // The "não operar" slices of every strategy's current (latest active) edition. A strategy with
-    // no active edition contributes none — an absent report never blocks trading.
-    suspend fun fetchNeutroSlices(): Set<StrategyTicker> = strategies.fetchAll()
+    // The "não operar" slices of every strategy's ACTIVE edition whose reference month exactly
+    // equals the month being planned. A strategy with no active edition for that month contributes
+    // none — an absent report never blocks trading. Tickers are canonicalised so a NEUTRO slice lines
+    // up with the leaf the effective chain derives from the same edition.
+    suspend fun fetchNeutroSlices(period: YearMonth): Set<StrategyTicker> = strategies.fetchAll()
         .mapAsync { strategy ->
-            editions.fetchLatestActive(strategy.id)
-                ?.entries
-                .orEmpty()
+            activeEditionEntries(editions, strategy.id, period, aliases)
                 .filter { it.doNotTrade }
                 .map { entry -> StrategyTicker(strategy.name, entry.ticker) }
         }

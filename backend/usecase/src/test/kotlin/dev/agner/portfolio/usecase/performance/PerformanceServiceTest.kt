@@ -27,10 +27,12 @@ import dev.agner.portfolio.usecase.performance.benchmark.BenchmarkIndex
 import dev.agner.portfolio.usecase.performance.benchmark.BenchmarkObservation
 import dev.agner.portfolio.usecase.performance.gateway.IBenchmarkGateway
 import dev.agner.portfolio.usecase.performance.model.PerformanceSource
+import dev.agner.portfolio.usecase.portfolio.EffectiveTargetChainService
+import dev.agner.portfolio.usecase.portfolio.TargetChainCalculator
 import dev.agner.portfolio.usecase.portfolio.model.ClassTarget
 import dev.agner.portfolio.usecase.portfolio.model.StrategyTarget
 import dev.agner.portfolio.usecase.portfolio.model.Targets
-import dev.agner.portfolio.usecase.portfolio.model.TickerTarget
+import dev.agner.portfolio.usecase.portfolio.model.TickerWeight
 import dev.agner.portfolio.usecase.portfolio.repository.ITargetRepository
 import dev.agner.portfolio.usecase.quotes.QuoteService
 import dev.agner.portfolio.usecase.quotes.model.Quote
@@ -382,6 +384,7 @@ private fun service(
     trades: List<Trade> = emptyList(),
     incomes: List<Income> = emptyList(),
     aliases: TickerAliasResolver = tickerAliases(),
+    tickerWeights: Map<String, List<TickerWeight>> = emptyMap(),
     clock: Clock = Clock.fixed(Instant.parse("2026-03-01T12:00:00Z"), ZoneOffset.UTC),
 ): PerformanceService {
     val snapshotRepository = mockk<ISnapshotRepository>(relaxed = true)
@@ -409,6 +412,14 @@ private fun service(
     coEvery { corporateActionRepository.fetchApplied() } returns emptyList()
     val gapRepository = mockk<IGapRepository>(relaxed = true)
     coEvery { gapRepository.fetchAll() } returns emptyList()
+    val effectiveChain = mockk<EffectiveTargetChainService>(relaxed = true)
+    coEvery { effectiveChain.compute(any(), any(), any()) } answers {
+        TargetChainCalculator.compute(
+            capital = secondArg<BigDecimal>(),
+            targets = thirdArg<Targets>(),
+            tickerWeights = tickerWeights,
+        )
+    }
 
     return PerformanceService(
         snapshots = snapshotRepository,
@@ -422,6 +433,7 @@ private fun service(
         corporateActions = corporateActionRepository,
         gaps = gapRepository,
         aliases = aliases,
+        effectiveChain = effectiveChain,
         clock = clock,
     )
 }
@@ -439,16 +451,16 @@ private fun targets() = Targets(
     classes = listOf(ClassTarget(AssetClass.ACOES, BigDecimal("100"))),
     strategies = emptyList(),
     subClasses = emptyList(),
-    tickers = emptyList(),
 )
 
 // The report Strategy names PETR4, so that ticker is inside it; the bucket owns every ticker it is
 // attributed. A second holding (VALE3) is attributed to nobody and stays in the outside row.
+private val sharedTickerWeights = mapOf("Top Dividendos" to listOf(TickerWeight("PETR4", BigDecimal("100"))))
+
 private fun sharedTargets() = Targets(
     classes = listOf(ClassTarget(AssetClass.ACOES, BigDecimal("100"))),
     strategies = listOf(StrategyTarget(AssetClass.ACOES, "Top Dividendos", BigDecimal("40"))),
     subClasses = emptyList(),
-    tickers = listOf(TickerTarget("Top Dividendos", "PETR4", BigDecimal("100"))),
 )
 
 private val strategyCatalog = listOf(
@@ -710,6 +722,7 @@ private val sharedService = service(
     targets = sharedTargets(),
     quotes = sharedQuotes,
     catalogEntries = sharedCatalog,
+    tickerWeights = sharedTickerWeights,
 )
 
 private val transferService = service(
@@ -717,6 +730,7 @@ private val transferService = service(
     targets = sharedTargets(),
     quotes = petr4Quotes,
     catalogEntries = listOf(petr4CatalogEntry),
+    tickerWeights = sharedTickerWeights,
 )
 
 private val newStrategyService = service(
@@ -724,6 +738,7 @@ private val newStrategyService = service(
     targets = sharedTargets(),
     quotes = petr4Quotes,
     catalogEntries = listOf(petr4CatalogEntry),
+    tickerWeights = sharedTickerWeights,
 )
 
 // The prior close predates the strategy rung: it froze the attribution ledger but no slices.
@@ -735,4 +750,5 @@ private val legacyService = service(
     targets = sharedTargets(),
     quotes = sharedQuotes,
     catalogEntries = sharedCatalog,
+    tickerWeights = sharedTickerWeights,
 )

@@ -74,7 +74,7 @@ class HarvestService(
                 prices = prices,
                 assetKinds = assetKinds,
                 slicesByTicker = attributions.fetchSlicesByTicker(),
-                neutroSlices = strategies.fetchNeutroSlices(),
+                neutroSlices = strategies.fetchNeutroSlices(current.month.period),
                 optOuts = optOuts.fetchAll(),
                 acceptedTickers = acceptedPairs.map { it.ticker }.toSet(),
             ),
