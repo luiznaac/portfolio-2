@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Allocation, Gap, Position, Quote } from "../api/types.ts";
-import { latestQuote, positionRows, positionValue, positionsTotal } from "./position.ts";
+import { latestQuote, positionRows, positionsTotal, positionValue } from "./position.ts";
 
 function quote(date: string, close: number): Quote {
   return { ticker: "PETR4", date, close, source: "COTAHIST" };

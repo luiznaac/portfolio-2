@@ -2,10 +2,10 @@
 // host table share the same controls and matching rules.
 
 import {
-  type FilterField,
-  type FilterValues,
   applyFilters,
   emptyFilterValues,
+  type FilterField,
+  type FilterValues,
   matchesText,
 } from "./filters.ts";
 import { INCOME_STATUSES, type IncomeRow, incomeStatusLabel } from "./income.ts";

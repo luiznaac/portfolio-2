@@ -18,8 +18,8 @@ import {
   positionRows,
   positionsTotal,
 } from "../lib/position.ts";
-import { POSITION_FILTER_FIELDS, filterPositions } from "../lib/positionFilters.ts";
-import { ROUTES, positionDetail } from "../lib/routes.ts";
+import { filterPositions, POSITION_FILTER_FIELDS } from "../lib/positionFilters.ts";
+import { positionDetail, ROUTES } from "../lib/routes.ts";
 
 const COLUMNS: Column<PositionRow>[] = [
   {

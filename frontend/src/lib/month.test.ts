@@ -1,8 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Month, MonthPeriodRange, Targets } from "../api/types.ts";
 import {
-  MONTH_OPTIONS,
-  type StrategyTargetRow,
   addStrategyRow,
   addTickerRow,
   assetClassLabel,
@@ -12,6 +10,7 @@ import {
   emptyTargetsForm,
   inPeriodWindow,
   isBackdatedPeriod,
+  MONTH_OPTIONS,
   monthFormFrom,
   monthOptionsFor,
   monthPeriodLabel,
@@ -25,6 +24,7 @@ import {
   remainingLegacyShares,
   removeStrategyRow,
   removeTickerRow,
+  type StrategyTargetRow,
   targetsFormFrom,
   toMonthCreation,
   toMonthUpdate,

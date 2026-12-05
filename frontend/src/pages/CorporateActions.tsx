@@ -14,10 +14,8 @@ import { DateField } from "../components/DateField.tsx";
 import { Field, Input, inputClassName } from "../components/Field.tsx";
 import { Panel } from "../components/Panel.tsx";
 import {
-  type CorporateActionRow,
-  type ResolutionDraft,
-  type ResolutionMode,
   appliedHistory,
+  type CorporateActionRow,
   catalogBlocked,
   corporateActionDetail,
   corporateActionKindLabel,
@@ -28,6 +26,8 @@ import {
   isCreditCandidate,
   isCreditMode,
   isManualReview,
+  type ResolutionDraft,
+  type ResolutionMode,
   resolutionFieldLabel,
   resolutionFields,
   resolutionPayload,

@@ -13,15 +13,15 @@ import { DateField } from "../components/DateField.tsx";
 import { Panel } from "../components/Panel.tsx";
 import { type Column, Table } from "../components/Table.tsx";
 import {
+  emptyFixedIncomeForm,
   type FixedIncomeFormState,
   type FixedIncomeKind,
   type FixedIncomeRow,
   type FixedIncomeTotal,
-  MATURITY_DURATIONS,
-  emptyFixedIncomeForm,
   fixedIncomeProductRefs,
   fixedIncomeRows,
   fixedIncomeTotal,
+  MATURITY_DURATIONS,
   positionsByProductKey,
   toProductInput,
   withKind,

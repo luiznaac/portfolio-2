@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 import { emptyFilterValues } from "./filters.ts";
 import type { PositionRow } from "./position.ts";
 import {
+  filterPositions,
   POSITION_FILTER_FIELDS,
   UNCLASSIFIED_CLASS_FILTER,
-  filterPositions,
 } from "./positionFilters.ts";
 
 function row(overrides: Partial<PositionRow>): PositionRow {

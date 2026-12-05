@@ -24,9 +24,9 @@ import {
   formatSignedPercent,
 } from "./format.ts";
 import { assetClassLabel, monthPeriodLabel } from "./month.ts";
-import { ROUTES, positionDetail } from "./routes.ts";
+import { positionDetail, ROUTES } from "./routes.ts";
 import { openMonthRef } from "./status.ts";
-import { type Tone, deficitTone, driftTone } from "./tones.ts";
+import { deficitTone, driftTone, type Tone } from "./tones.ts";
 
 export type StripTone = Extract<Tone, "default" | "deficit" | "surplus" | "muted">;
 

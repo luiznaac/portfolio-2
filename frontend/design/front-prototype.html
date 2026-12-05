@@ -761,7 +761,7 @@ function costBasis(a){ return a.qty * a.avg; }
 function unrealized(a){ return marketValue(a) - costBasis(a); }
 
 // plano de ordens (order engine) — proposta de transferências + ordens líquidas
-let TRANSFERS = [
+const TRANSFERS = [
   { id: 101, listed_asset_id: 5,  ticker: "CURY3", from_strategy_id: 4, to_strategy_id: 2, from_name: "Small Caps",     to_name: "Top Ações",       proposed_quantity: 60, applied_quantity: null, status: "PENDING", avoids: 1565, why: "Small Caps sem edição de setembro; Top Ações abaixo do ideal" },
   { id: 102, listed_asset_id: 12, ticker: "CPLE6", from_strategy_id: 3, to_strategy_id: 1, from_name: "Dividendos Plus", to_name: "Top Dividendos",  proposed_quantity: 40, applied_quantity: null, status: "PENDING", avoids: 425,  why: "CPLE6 saiu de Dividendos Plus na edição de setembro" },
   { id: 103, listed_asset_id: 8,  ticker: "ITSA4", from_strategy_id: 3, to_strategy_id: 1, from_name: "Dividendos Plus", to_name: "Top Dividendos",  proposed_quantity: 120, applied_quantity: null, status: "PENDING", avoids: 1363, why: "Rebalanceamento entre estratégias de dividendos" },

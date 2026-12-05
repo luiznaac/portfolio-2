@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Allocation, Edition, EditionDiff, MonthPerformance, Strategy } from "../api/types.ts";
 import {
-  type StrategyPricing,
   activeEdition,
   activeEditionBefore,
   editionDeltaRows,
@@ -16,6 +15,7 @@ import {
   ratingLabel,
   referenceMonthLabel,
   reportDrivenStrategies,
+  type StrategyPricing,
   stagedEdition,
   strategyComposition,
   strategyFatiaView,

@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { Month, OrderList, SuggestedOrder, Targets, TransferProposal } from "../api/types.ts";
 import {
-  PLAN_STEPS_TOTAL,
   chainPreview,
   doneStepCount,
   firstUnfinishedStep,
+  PLAN_STEPS_TOTAL,
   planSteps,
 } from "./plan.ts";
 

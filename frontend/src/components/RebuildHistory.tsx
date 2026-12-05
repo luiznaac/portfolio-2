@@ -278,13 +278,7 @@ function resolveDraft(
 }
 
 // The two reconstruction uploads share one look: a labelled .xlsx picker beside the action it enables.
-function FileField({
-  label,
-  onFile,
-}: {
-  label: string;
-  onFile: (file: File | null) => void;
-}) {
+function FileField({ label, onFile }: { label: string; onFile: (file: File | null) => void }) {
   return (
     <label className="flex flex-col gap-1 text-[11.5px] text-ink-dim">
       {label}

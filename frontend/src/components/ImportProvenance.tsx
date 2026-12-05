@@ -9,13 +9,7 @@ export function shortHash(hash: string): string {
 }
 
 // File name, sha256 prefix and the retained original — the applied record's provenance.
-export function ImportProvenance({
-  record,
-  className,
-}: {
-  record: Import;
-  className?: string;
-}) {
+export function ImportProvenance({ record, className }: { record: Import; className?: string }) {
   return (
     <span className={cn("flex flex-wrap items-center gap-x-2 text-[11.5px]", className)}>
       <span className="font-mono">{record.file_name}</span>

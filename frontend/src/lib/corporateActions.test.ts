@@ -470,7 +470,7 @@ describe("resolutionPayload", () => {
   });
 });
 
-describe("corporateActionSourceLabel", () => {
+describe("corporateActionSourceLabel paid feed", () => {
   it("names the export and the paid feed", () => {
     expect(corporateActionSourceLabel("B3_MOVEMENTS")).toBe("B3 · Movimentações");
     expect(corporateActionSourceLabel("BRAPI")).toBe("BRAPI");

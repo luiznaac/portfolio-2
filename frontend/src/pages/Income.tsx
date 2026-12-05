@@ -23,7 +23,7 @@ import {
   incomeWindowView,
   isOpenIncome,
 } from "../lib/income.ts";
-import { INCOME_FILTER_FIELDS, filterIncome } from "../lib/incomeFilters.ts";
+import { filterIncome, INCOME_FILTER_FIELDS } from "../lib/incomeFilters.ts";
 
 // The lifecycle stage maps to the reference sign palette (Chip names a tone, never a colour): a
 // forecast is neutral/blue, a settled payment green, a reconciled one violet.

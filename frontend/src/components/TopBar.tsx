@@ -1,7 +1,6 @@
 import { Link, useLocation } from "react-router-dom";
 import { usePortfolioStatus } from "../api/queries.ts";
-import { resolveCrumb } from "../lib/routes.ts";
-import { ROUTES } from "../lib/routes.ts";
+import { ROUTES, resolveCrumb } from "../lib/routes.ts";
 import { openMonthLabel, quoteFreshnessLabel } from "../lib/status.ts";
 import { IconMenu } from "./icons.tsx";
 

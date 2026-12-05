@@ -43,8 +43,8 @@ import {
 import {
   DESTINATIONS,
   type DestinationMeta,
-  type ImportVariant,
   destinationRoute,
+  type ImportVariant,
   importVariants,
   resolveDestination,
   sessionPath,
@@ -60,11 +60,11 @@ import {
 import { rejectedBatch, summarizeOutcomes, summarizeSituations } from "../lib/importSituations.ts";
 import { ROUTES, strategyDetailTab } from "../lib/routes.ts";
 import {
+  activeEdition,
+  activeEditionBefore,
   type EditionDecision,
   type EditionDeltaRow,
   type EditionEntryChange,
-  activeEdition,
-  activeEditionBefore,
   editionDeltaRows,
   editionDeltaSummary,
   editionExitedRows,
@@ -1108,7 +1108,10 @@ function StepFile({
 function StepDestination({
   destination,
   record,
-}: { destination: DestinationMeta; record: Import }) {
+}: {
+  destination: DestinationMeta;
+  record: Import;
+}) {
   const variant = variantFor(destination, record.source);
   return (
     <div className="space-y-4">

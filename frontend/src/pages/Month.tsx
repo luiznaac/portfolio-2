@@ -1,8 +1,8 @@
 import { type FormEvent, type ReactNode, useState } from "react";
 import { Link } from "react-router-dom";
 import {
-  useCloseMonth,
   useClosedMonths,
+  useCloseMonth,
   useCurrentMonth,
   useMonthPeriodRange,
   useMonthSnapshot,
@@ -24,8 +24,8 @@ import type {
 } from "../api/types.ts";
 import { Button } from "../components/Button.tsx";
 import { Chip } from "../components/Chip.tsx";
-import { CLOSE_NON_BLOCKING_NOTE, CloseGateReason } from "../components/CloseGateReason.tsx";
 import { ClosedMonthStats } from "../components/ClosedMonthStats.tsx";
+import { CLOSE_NON_BLOCKING_NOTE, CloseGateReason } from "../components/CloseGateReason.tsx";
 import { FrozenOrders } from "../components/FrozenOrders.tsx";
 import { HistoricalCloseNotice } from "../components/HistoricalCloseNotice.tsx";
 import { Kpi } from "../components/Kpi.tsx";
@@ -37,8 +37,8 @@ import { cn } from "../lib/cn.ts";
 import { monthKey, todayIso } from "../lib/dates.ts";
 import {
   closeActionLabel,
-  closeGateView,
   closedMonthSummary,
+  closeGateView,
   decidedTransferNoun,
   decidedTransfers,
   pendingTransferNoun,
@@ -49,12 +49,11 @@ import { subClassLabel } from "../lib/fixedIncome.ts";
 import { formatCurrency, formatNumber, formatPercent } from "../lib/format.ts";
 import {
   ASSET_CLASSES,
-  type MonthFormState,
-  type TargetsFormState,
   addStrategyRow,
   addTickerRow,
   assetClassLabel,
   isBackdatedPeriod,
+  type MonthFormState,
   monthFormFrom,
   monthPeriodLabel,
   monthStatusLabel,
@@ -62,6 +61,7 @@ import {
   remainingLegacyShares,
   removeStrategyRow,
   removeTickerRow,
+  type TargetsFormState,
   targetsFormFrom,
   toMonthUpdate,
   toTargets,
@@ -78,16 +78,16 @@ import {
 } from "../lib/orders.ts";
 import {
   type ChainPreviewRow,
-  PLAN_STEPS_TOTAL,
-  type PlanStep,
-  type PlanStepKey,
   chainPreview,
   doneStepCount,
   firstUnfinishedStep,
   hasPersistedPlan,
+  PLAN_STEPS_TOTAL,
+  type PlanStep,
+  type PlanStepKey,
   planSteps,
 } from "../lib/plan.ts";
-import { ROUTES, portfolioHistoryDetail } from "../lib/routes.ts";
+import { portfolioHistoryDetail, ROUTES } from "../lib/routes.ts";
 
 // Plano / Mês · Mês atual (issue #388): the six-step month, opened on its first unfinished step. The
 // rail is the only step list — the body renders the active step's form, and a concluded step

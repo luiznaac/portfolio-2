@@ -193,7 +193,7 @@ describe("incomeLedgerRows", () => {
   });
 });
 
-describe("incomeRows", () => {
+describe("incomeRows estimated marker", () => {
   it("carries the estimated marker through to the row", () => {
     const rows = incomeRows([
       { ...dividend, estimated: true },

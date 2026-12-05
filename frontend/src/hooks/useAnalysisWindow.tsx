@@ -1,12 +1,12 @@
-import { type ReactNode, createContext, useContext, useState } from "react";
+import { createContext, type ReactNode, useContext, useState } from "react";
 import {
+  clampPeriod,
   DEFAULT_WINDOW_PRESET,
+  defaultAnchor,
+  shiftAnchor,
   type WindowBounds,
   type WindowPreset,
   type WindowRange,
-  clampPeriod,
-  defaultAnchor,
-  shiftAnchor,
   windowBounds,
   windowRange,
 } from "../lib/analysisWindow.ts";

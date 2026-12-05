@@ -1,9 +1,9 @@
 import { useState } from "react";
 import {
-  type FilterBarField,
-  type FilterValues,
   clearFilterValues,
   emptyFilterValues,
+  type FilterBarField,
+  type FilterValues,
   setFilterValue,
 } from "../lib/filters.ts";
 
