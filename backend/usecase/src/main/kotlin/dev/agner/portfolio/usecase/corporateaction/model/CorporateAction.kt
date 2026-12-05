@@ -39,9 +39,10 @@ data class CorporateAction(
     // outcome share it. Null on every single-row event. `ratio` is non-null on the survivor (the
     // conversion factor its attribution slices scale by) and null on an outcome row.
     val conversionGroup: String? = null,
-    // Read-only: why the engine parked the row, for the review queue. `SUSPECTED_CONVERSION` on an
-    // unclassified restatement (`Atualização`) under a code with no prior ledger history. Never
-    // stored; `fetchAll` derives it.
+    // Read-only: why the engine parked the row, for the review queue. `QUANTITY_CREDIT_OR_CONVERSION`
+    // on a restatement (`Atualização`) carrying a quantity — the owner credits the same code or
+    // supplies the conversion origin; `SUSPECTED_CONVERSION` on a grant-less one under a code with no
+    // prior ledger history (a rename signal). Never stored; `fetchAll` derives it.
     val reviewReason: String? = null,
 ) {
     val isApplied: Boolean get() = status == CorporateActionStatus.APPLIED
@@ -106,6 +107,9 @@ data class CorporateActionCreation(
         // the units this leg grants. The ratio (survivor) and per-unit cost are derived at resolve.
         val conversionMissingTerms = kind == CorporateActionKind.CONVERSION &&
             (targetTicker == null || !grantedQuantity.isPositive())
+        // A same-ticker credit adds its granted units to the position; without a positive grant it
+        // would be an applied event with no effect, so it stays parked.
+        val creditMissingTerms = kind == CorporateActionKind.CREDIT && !grantedQuantity.isPositive()
         return exDate == null ||
             kind.requiresReview ||
             (kind.isQuantityEvent && !ratio.isPositive()) ||
@@ -114,7 +118,8 @@ data class CorporateActionCreation(
             (kind == CorporateActionKind.TICKER_CHANGE && targetTicker == null) ||
             (kind == CorporateActionKind.RIGHTS_ALLOTMENT && (targetTicker == null || !ratio.isPositive())) ||
             incorporationMissingTerms ||
-            conversionMissingTerms
+            conversionMissingTerms ||
+            creditMissingTerms
     }
 }
 

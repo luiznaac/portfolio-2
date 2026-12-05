@@ -97,7 +97,7 @@ class GapService(
                     trade.side == gap.side &&
                     trade.quantity.compareTo(gap.quantity) == 0
             } || actions.any { action ->
-                action.id > gap.actionWatermark && action.isApplied && action.kind.isQuantityEvent
+                action.id > gap.actionWatermark && action.isApplied && action.kind.changesQuantity
             }
         }
         .onEach { gaps.markReplaced(it.id) }

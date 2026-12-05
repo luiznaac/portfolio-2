@@ -66,6 +66,19 @@ class GapServiceTest : StringSpec({
         coVerify { gaps.markReplaced(gap.id) }
     }
 
+    "a new applied quantity credit retires the record" {
+        val gap = sellGap(actionWatermark = 2)
+        val gaps = mockk<IGapRepository>(relaxed = true)
+        val actions = mockk<ICorporateActionRepository>(relaxed = true)
+        coEvery { gaps.fetchOpenBy("PETR4") } returns listOf(gap)
+        coEvery { actions.fetchByTicker("PETR4") } returns listOf(credit(id = 3))
+        coEvery { gaps.markReplaced(gap.id) } returns gap.copy(status = GapStatus.REPLACED)
+
+        GapService(gaps, mockk(relaxed = true), actions, mockk(relaxed = true), tickerAliases(), transaction())
+            .reconcile("PETR4") shouldBe true
+        coVerify { gaps.markReplaced(gap.id) }
+    }
+
     "an OPENING seed of the same shape does not retire the record" {
         val gap = sellGap()
         val gaps = mockk<IGapRepository>(relaxed = true)
@@ -156,4 +169,10 @@ private fun split(id: Int) = CorporateAction(
     rawType = null,
     ordinal = 1,
     status = CorporateActionStatus.APPLIED,
+)
+
+private fun credit(id: Int) = split(id).copy(
+    kind = CorporateActionKind.CREDIT,
+    ratio = null,
+    grantedQuantity = BigDecimal("30"),
 )

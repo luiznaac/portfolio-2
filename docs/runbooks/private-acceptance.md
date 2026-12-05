@@ -117,12 +117,16 @@ Review the `Fila de revisão` and resolve each remaining event by supplying what
   ticker converted in) in `Código de origem`; the engine derives the ratio, moves the source
   position into the surviving code carrying its cost basis, and retires the source. If the source
   code has no position before the event, enter the source holding first (it is the cost basis).
-- **Atualização** — a position restatement: acknowledge it as a statement, with **no ledger effect**.
-  Reconciliation against the custody snapshots (A8) is the check, not the row itself. A restatement
-  under a code with no prior ledger history is the only signal of a **rename** the export never
-  states — enter that ticker change (or correct the source holding) rather than acknowledging it.
-- **Genuinely informational `OTHER`** (an RF or an unknown label with no quantity or cash) —
-  acknowledge it as handled; it clears with no ledger effect.
+- **Atualização with a quantity** — a real credit: a subscription or bonificação. Apply it as
+  **Crédito de cotas** on the same code; when it was a paid subscription, enter the cost per cota so
+  the average price carries the basis. Never acknowledge it as a no-effect statement. If it is
+  actually a class conversion to a new code, switch to **Conversão de classe** and supply the origin
+  code instead.
+- **Genuinely informational `OTHER`** (an RF, an unknown label, or an `Atualização` with no
+  quantity or cash) — acknowledge it as handled; it clears with no ledger effect. A grant-less
+  `Atualização` under a code with no prior ledger history is the only signal of a **rename** the
+  export never states — enter that ticker change (or correct the source holding) rather than
+  acknowledging it.
 
 Out-of-scope rows (Renda Fixa products, broker transfers, transferred-income pairs and subscription
 rights) are skipped by the parser and never reach the queue.

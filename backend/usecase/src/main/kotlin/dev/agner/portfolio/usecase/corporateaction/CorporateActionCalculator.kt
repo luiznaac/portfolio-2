@@ -28,6 +28,7 @@ object CorporateActionCalculator {
         CorporateActionKind.BONUS_SHARES -> bonusShares(position, action)
         CorporateActionKind.CAPITAL_RETURN -> capitalReturn(position, action)
         CorporateActionKind.RIGHTS_ALLOTMENT -> rightsAllotment(position, action)
+        CorporateActionKind.CREDIT -> credit(position, action)
         // A conversion row sets the position to the units it grants at the cost basis the conversion
         // allocated to this leg. The survivor row's book already carries the combined source cost via
         // the alias; this replaces it with the survivor's allocated share, and each redeemable row
@@ -108,13 +109,31 @@ object CorporateActionCalculator {
     // its purchase price as the basis until an issuance dilutes it.
     private fun rightsAllotment(position: Position, action: CorporateAction): Position {
         val granted = action.grantedQuantity ?: return position
+        return addGrant(position, granted, paidCostPerUnit = BigDecimal.ZERO)
+    }
+
+    // A same-ticker quantity credit adds its granted units. A free credit (a bonificação) passes a
+    // zero paid cost and only dilutes the average; a paid subscription adds its per-unit cost to the
+    // pool first. Unlike a split or conversion this never floors an existing book — the grant is
+    // already whole shares.
+    private fun credit(position: Position, action: CorporateAction): Position {
+        val granted = action.grantedQuantity ?: return position
+        val paidCost = action.declaredValuePerShare?.takeIf { it.signum() > 0 } ?: BigDecimal.ZERO
+        return addGrant(position, granted, paidCostPerUnit = paidCost)
+    }
+
+    // The shared grant arithmetic behind a rights allotment and a same-ticker credit: add the granted
+    // units and recompute the average over the new quantity, with the paid cost (if any) joining the
+    // pool. A non-positive result leaves no shares.
+    private fun addGrant(position: Position, granted: BigDecimal, paidCostPerUnit: BigDecimal): Position {
         if (granted.signum() <= 0) return position
         val newQuantity = position.quantity.add(granted)
         if (newQuantity.signum() <= 0) return position.copy(quantity = newQuantity, averagePrice = BigDecimal.ZERO)
         val priorCost = position.quantity.multiply(position.averagePrice)
+        val addedCost = granted.multiply(paidCostPerUnit)
         return position.copy(
             quantity = newQuantity,
-            averagePrice = priorCost.divide(newQuantity, SCALE, RoundingMode.HALF_UP),
+            averagePrice = priorCost.add(addedCost).divide(newQuantity, SCALE, RoundingMode.HALF_UP),
         )
     }
 

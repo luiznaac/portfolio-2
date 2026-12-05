@@ -62,10 +62,12 @@ class CorporateActionService(
     }
 
     // A restatement (`Atualização`) the parser could not classify is the only signal of a class
-    // conversion whose source the export omitted. The review row says so, so the owner supplies the
-    // origin code instead of acknowledging it away with no ledger effect.
+    // conversion whose source the export omitted. A grant-bearing one may instead be a same-ticker
+    // subscription/bonificação credit, so the review row names that choice rather than asserting a
+    // conversion. The review row is what stops the owner acknowledging it away with no ledger effect.
     private fun reviewReasonOf(action: CorporateAction): String? = when {
         action.status != CorporateActionStatus.NEEDS_REVIEW -> null
+        isQuantityBearingRestatement(action) -> QUANTITY_CREDIT_OR_CONVERSION
         action.kind == CorporateActionKind.OTHER && isRestatement(action.rawType) -> SUSPECTED_CONVERSION
         else -> null
     }
@@ -101,12 +103,33 @@ class CorporateActionService(
             if (parked.status != CorporateActionStatus.NEEDS_REVIEW) {
                 throw InvalidCorporateActionResolutionException(id, "the event is already ${parked.status}")
             }
+            if (resolution.applyAsCredit && resolution.targetTicker != null) {
+                throw InvalidCorporateActionResolutionException(
+                    id,
+                    "a restatement resolution cannot be both a same-ticker credit and a conversion",
+                )
+            }
             // An unclassified restatement resolved with a source is a multi-outcome conversion: the
             // parked row becomes the survivor and its sibling restatements (or the supplied outcomes)
             // become the redeemable legs. The redeemed leg is then disposed by the ordinary RESGATE
             // sale, realizing against the basis the conversion allocated to it.
             if (isConversionPromotion(parked, resolution)) {
                 return@execute promoteConversion(id, parked, resolution)
+            }
+            // A grant-bearing restatement resolved as a credit stays on its own code: the stored grant
+            // is applied as a same-ticker quantity credit, never acknowledged away with no effect.
+            if (resolution.applyAsCredit) {
+                return@execute applyCredit(id, parked, resolution)
+            }
+            // A quantity-bearing restatement cannot be handled by the catch-all acknowledgement: the
+            // owner must either credit the same code or supply the conversion origin. Without the
+            // guard the row would join the applied history with no ledger effect — the defect this
+            // event kind exists to close.
+            if (isQuantityBearingRestatement(parked)) {
+                throw InvalidCorporateActionResolutionException(
+                    id,
+                    "a quantity-bearing restatement needs a credit or a conversion decision",
+                )
             }
             val creation = resolution.mergedWith(parked)
             // A computable kind still needs its missing column; an incomplete decision is rejected
@@ -253,6 +276,40 @@ class CorporateActionService(
         settle(survivorRow)
         outcomeRows.forEach { settle(it) }
         return survivorRow
+    }
+
+    // A grant-bearing restatement applied as a same-ticker quantity credit: the stored grant becomes
+    // a CREDIT event on the row's own code. An owner-supplied per-unit value is the paid subscription
+    // cost the calculator adds to the basis; absent (or zero) it is a free bonificação. The parked row
+    // is updated in place so the applied history still shows where the credit came from.
+    private suspend fun applyCredit(
+        id: Int,
+        parked: CorporateAction,
+        resolution: CorporateActionResolution,
+    ): CorporateAction {
+        if (!isQuantityBearingRestatement(parked)) {
+            throw InvalidCorporateActionResolutionException(
+                id,
+                "the restatement carries no granted quantity to credit",
+            )
+        }
+        val paidCost = resolution.declaredValuePerShare
+        if (paidCost != null && paidCost.signum() < 0) {
+            throw InvalidCorporateActionResolutionException(id, "the per-unit subscription cost cannot be negative")
+        }
+        if (parked.exDate == null && resolution.exDate == null) {
+            throw InvalidCorporateActionResolutionException(id, "the credit has no ex-date")
+        }
+        val credit = resolution.mergedWith(parked).copy(
+            kind = CorporateActionKind.CREDIT,
+            ratio = null,
+            targetTicker = null,
+            declaredValuePerShare = paidCost,
+            grantedQuantity = requireNotNull(parked.grantedQuantity),
+        )
+        val resolved = repository.update(id, credit, CorporateActionStatus.APPLIED)
+            ?: throw CorporateActionNotFoundException(id)
+        return settle(resolved)
     }
 
     // The restatement siblings of the same import that the survivor's decision turns into outcomes:
@@ -528,7 +585,7 @@ class CorporateActionService(
         // Cash is read off the position before the replay: a grupamento's fraction belongs to the
         // pre-event quantity, and a capital return's per-share amount to the unchanged quantity.
         recordCash(action)
-        if (action.kind.isQuantityEvent || action.kind == CorporateActionKind.CAPITAL_RETURN) {
+        if (action.kind.changesQuantity || action.kind == CorporateActionKind.CAPITAL_RETURN) {
             positionService.reproject(action.ticker)
         }
         return action
@@ -633,6 +690,10 @@ private const val COST_SCALE = 6
 // class conversion whose source the export omitted.
 private const val SUSPECTED_CONVERSION = "SUSPECTED_CONVERSION"
 
+// The review-reason code for a restatement that carries a quantity: a same-ticker subscription/
+// bonificação credit, or a class conversion. The owner chooses which; it is never acknowledged away.
+private const val QUANTITY_CREDIT_OR_CONVERSION = "QUANTITY_CREDIT_OR_CONVERSION"
+
 // A restatement (`Atualização`) row: the only signal a class conversion leaves when the B3 export
 // names only the new codes. Accent- and case-insensitive, like the parser's own label normalization.
 private fun isRestatement(rawType: String?): Boolean =
@@ -640,6 +701,13 @@ private fun isRestatement(rawType: String?): Boolean =
         Normalizer.normalize(it.trim().uppercase(Locale.ROOT), Normalizer.Form.NFD)
             .replace(DIACRITICS, "")
     } == "ATUALIZACAO"
+
+// A restatement that carries a positive quantity is a real quantity movement (a subscription or
+// bonificação credit, or the survivor leg of a conversion), not a bare rename signal.
+private fun isQuantityBearingRestatement(action: CorporateAction): Boolean =
+    action.kind == CorporateActionKind.OTHER &&
+        isRestatement(action.rawType) &&
+        (action.grantedQuantity?.signum() ?: 0) > 0
 
 private val DIACRITICS = Regex("\\p{M}+")
 
