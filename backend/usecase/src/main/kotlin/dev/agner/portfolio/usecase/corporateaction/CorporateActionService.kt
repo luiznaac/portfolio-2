@@ -89,6 +89,7 @@ class CorporateActionService(
                 .map { it.normalized() }
                 .distinctBy { it.naturalKey() }
                 .filter { it.naturalKey() !in existing }
+                .filterNot { CrossSourceConversion.hasAppliedBrapiCounterpart(it, existingRows) }
                 .sortedWith(REPLAY_ORDER)
             fresh.map { apply(it) }
         }
@@ -400,6 +401,10 @@ class CorporateActionService(
                     ?: orphanOf(creation, existing.values)
                     ?: findSameB3Event(creation, existing.values)
                 when {
+                    // The same conversion may already be in the log as a B3 incorporation/conversion
+                    // while brapi states it as a rename-with-ratio. B3 is authoritative, so brapi
+                    // must not add a second scaling.
+                    CrossSourceConversion.hasB3Counterpart(creation, existing.values) -> Unit
                     current == null -> fresh += creation
                     current.isApplied -> Unit
                     // A second incoming event within the batch can match a row this run already

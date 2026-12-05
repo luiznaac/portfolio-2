@@ -1234,6 +1234,180 @@ class CorporateActionServiceTest : StringSpec({
         coVerify(exactly = 0) { repository.update(any(), any(), any()) }
     }
 
+    // One applied conversion scales the attribution slices exactly once — the counterpart source's
+    // event never settles, so it never scales them a second time.
+    "an applied incorporation scales the attribution slices once" {
+        coEvery { positionService.positionBefore(any<String>(), any()) } returns
+            Position("PETR4", BigDecimal("100"), BigDecimal("10"))
+        coEvery { repository.save(any(), CorporateActionStatus.APPLIED) } answers {
+            action(creation = firstArg(), status = CorporateActionStatus.APPLIED)
+        }
+        coEvery { attributions.fetchBy("PETR4") } returns listOf(
+            Attribution("PETR4", strategyId = 1, quantity = BigDecimal("60")),
+            Attribution("PETR4", strategyId = 2, quantity = BigDecimal("40")),
+        )
+
+        service.importEvents(
+            listOf(
+                actionCreation(
+                    CorporateActionKind.INCORPORATION,
+                    ticker = "PETR4",
+                    targetTicker = "SULA11",
+                    grantedQuantity = "50",
+                ),
+            ),
+        )
+
+        // Ratio = (survivor 100 + grant 50) / combined 200 = 0.75, applied once to each slice.
+        coVerify { attributions.save(Attribution("PETR4", 1, BigDecimal("45"))) }
+        coVerify { attributions.save(Attribution("PETR4", 2, BigDecimal("30"))) }
+        coVerify(exactly = 2) { attributions.save(any()) }
+    }
+
+    // The go-live order: B3's INCORPORATION lands through the Movimentação import, then the brapi
+    // sync reaches the same conversion as a rename-with-ratio. B3 is authoritative, so brapi scales
+    // nothing — a second application would floor the paper below the true single-conversion count.
+    "a brapi rename-with-ratio matching an applied B3 incorporation is a no-op" {
+        coEvery { repository.fetchAll() } returns listOf(
+            corporateAction(
+                CorporateActionKind.INCORPORATION,
+                id = 7,
+                ticker = "RDOR3",
+                targetTicker = "SULA11",
+                ratio = "0.765",
+                grantedQuantity = "765",
+                exDate = "2022-12-27",
+            ),
+        )
+        val brapi = actionCreation(
+            CorporateActionKind.TICKER_CHANGE,
+            ticker = "SULA11",
+            targetTicker = "RDOR3",
+            ratio = "0.765234",
+            exDate = "2022-12-26",
+            source = CorporateActionSource.BRAPI,
+        )
+
+        val result = service.applyBrapi(listOf(brapi))
+
+        result.applied shouldBe 0
+        result.parked shouldBe 0
+        coVerify(exactly = 0) { repository.save(any(), any()) }
+        coVerify(exactly = 0) { repository.update(any(), any(), any()) }
+        coVerify(exactly = 0) { attributions.fetchBy(any()) }
+    }
+
+    "a brapi rename-with-ratio with no B3 counterpart still scales the conversion" {
+        val saved = slot<CorporateActionCreation>()
+        coEvery { repository.save(capture(saved), CorporateActionStatus.APPLIED) } answers {
+            action(creation = firstArg(), status = CorporateActionStatus.APPLIED)
+        }
+        val brapi = actionCreation(
+            CorporateActionKind.TICKER_CHANGE,
+            ticker = "SULA11",
+            targetTicker = "RDOR3",
+            ratio = "0.765234",
+            exDate = "2022-12-26",
+            source = CorporateActionSource.BRAPI,
+        )
+
+        val result = service.applyBrapi(listOf(brapi))
+
+        result.applied shouldBe 1
+        saved.captured.targetTicker shouldBe "RDOR3"
+        coVerify { attributions.fetchBy("SULA11") }
+    }
+
+    "a brapi rename-with-ratio does not dedup an unrelated B3 incorporation" {
+        coEvery { repository.fetchAll() } returns listOf(
+            corporateAction(
+                CorporateActionKind.INCORPORATION,
+                id = 7,
+                ticker = "OUTRA3",
+                targetTicker = "OUTRA11",
+                ratio = "0.5",
+                grantedQuantity = "500",
+                exDate = "2022-12-27",
+            ),
+        )
+        val saved = slot<CorporateActionCreation>()
+        coEvery { repository.save(capture(saved), CorporateActionStatus.APPLIED) } answers {
+            action(creation = firstArg(), status = CorporateActionStatus.APPLIED)
+        }
+        val brapi = actionCreation(
+            CorporateActionKind.TICKER_CHANGE,
+            ticker = "SULA11",
+            targetTicker = "RDOR3",
+            ratio = "0.765234",
+            exDate = "2022-12-26",
+            source = CorporateActionSource.BRAPI,
+        )
+
+        service.applyBrapi(listOf(brapi))
+
+        saved.captured.ticker shouldBe "SULA11"
+    }
+
+    // The reverse order: brapi scaled the conversion first, then the B3 import reaches the same
+    // event. The duplicate B3 row is not applied — exactly one application may scale the book.
+    "a B3 incorporation is not applied when the brapi rename-with-ratio already scaled the conversion" {
+        coEvery { repository.fetchAll() } returns listOf(
+            corporateAction(
+                CorporateActionKind.TICKER_CHANGE,
+                id = 7,
+                ticker = "SULA11",
+                targetTicker = "RDOR3",
+                ratio = "0.765234",
+                exDate = "2022-12-26",
+                source = CorporateActionSource.BRAPI,
+            ),
+        )
+        val b3 = actionCreation(
+            CorporateActionKind.INCORPORATION,
+            ticker = "RDOR3",
+            targetTicker = "SULA11",
+            grantedQuantity = "765",
+            exDate = "2022-12-27",
+        )
+
+        val applied = service.importEvents(listOf(b3))
+
+        applied shouldBe emptyList()
+        coVerify(exactly = 0) { repository.save(any(), any()) }
+        // The B3 row is deduped, so it neither applies nor scales the attribution slices again.
+        coVerify(exactly = 0) { attributions.fetchBy(any()) }
+    }
+
+    "a B3 incorporation applies when the brapi rename-with-ratio is only parked" {
+        coEvery { repository.fetchAll() } returns listOf(
+            corporateAction(
+                CorporateActionKind.TICKER_CHANGE,
+                id = 7,
+                ticker = "SULA11",
+                targetTicker = "RDOR3",
+                ratio = "0.765234",
+                exDate = "2022-12-26",
+                source = CorporateActionSource.BRAPI,
+                status = CorporateActionStatus.NEEDS_REVIEW,
+            ),
+        )
+        val saved = slot<CorporateActionCreation>()
+        coEvery { repository.save(capture(saved), CorporateActionStatus.APPLIED) } answers {
+            action(creation = firstArg(), status = CorporateActionStatus.APPLIED)
+        }
+        val b3 = actionCreation(
+            CorporateActionKind.INCORPORATION,
+            ticker = "RDOR3",
+            targetTicker = "SULA11",
+            grantedQuantity = "765",
+            exDate = "2022-12-27",
+        )
+
+        service.importEvents(listOf(b3))
+
+        saved.captured.kind shouldBe CorporateActionKind.INCORPORATION
+    }
+
     "a brapi event outside the match window stays a separate event" {
         coEvery { repository.fetchAll() } returns listOf(
             corporateAction(
