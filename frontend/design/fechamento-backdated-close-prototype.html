@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<!--
+  THROWAWAY PROTOTYPE — not production. Issue #528 (luiznaac/portfolio-2).
+
+  Question: How should the Plano / Mês · Fechamentos screen present CLOSING A BACKDATED
+  OPEN MONTH (e.g. Aug/2026 opened for planning while the server is in Dec/2026)?
+
+  Three structurally different variants, switchable via ?variant=A|B|C and the floating
+  bar at the bottom (← / → keys too). Mock data only — no backend, no persistence.
+
+  The fixed right-hand "Estado (mock)" panel surfaces the model each variant is rendering:
+  one OPEN month, monotonic close ordering, a first close (no snapshots yet), valuation
+  as-of month-end, keep-until-closed plan-only window.
+
+  Winner gets folded into frontend/src/pages/Fechamento.tsx + lib/fechamento.ts; this file
+  stays out of main (throwaway branch) as the primary source for the design decision.
+-->
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Protótipo — fechar mês histórico (Fechamentos)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com/">
+<link rel="preconnect" href="https://fonts.gstatic.com/" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Sans+Condensed:wght@600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<style>
+  :root {
+    --ground: #0b0e12;
+    --surface: #11161c;
+    --surface-2: #161d25;
+    --surface-3: #1b232c;
+    --line: #232c37;
+    --line-soft: #19212a;
+    --ink: #e7edf4;
+    --ink-dim: #9ba8b7;
+    --ink-faint: #667581;
+    --principal: #38bdf8;
+    --principal-bg: #38bdf81f;
+    --yield: #34d399;
+    --yield-bg: #34d3991f;
+    --tax: #fb7185;
+    --tax-bg: #fb71851f;
+    --accent: #f59e0b;
+    --accent-bg: #f59e0b1f;
+    --radius: 3px;
+    --mono: "IBM Plex Mono", ui-monospace, monospace;
+    --sans: "IBM Plex Sans", system-ui, sans-serif;
+    --cond: "IBM Plex Sans Condensed", var(--sans);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: var(--ground);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 13px;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+  }
+  .shell { display: grid; grid-template-columns: 198px 1fr; min-height: 100vh; }
+  /* Sidebar */
+  .sidebar {
+    background: var(--surface); border-right: 1px solid var(--line);
+    padding: 14px 10px; display: flex; flex-direction: column; gap: 4px;
+  }
+  .brand { font-family: var(--cond); font-weight: 700; letter-spacing: .04em; font-size: 13px; color: var(--ink); padding: 4px 8px 12px; }
+  .brand span { color: var(--ink-faint); font-weight: 500; }
+  .navgroup { font-size: 10px; text-transform: uppercase; letter-spacing: .08em; color: var(--ink-faint); padding: 10px 8px 4px; }
+  .navitem { padding: 6px 8px; border-radius: var(--radius); color: var(--ink-dim); font-size: 12.5px; }
+  .navitem.active { background: var(--surface-3); color: var(--ink); font-weight: 600; }
+  .navitem .badge { float: right; background: var(--accent-bg); color: var(--accent); border-radius: 999px; font-size: 10px; padding: 0 6px; }
+  /* Main */
+  .main { padding: 16px 22px 90px; max-width: 1180px; width: 100%; margin: 0 auto; }
+  .topbar { display: flex; align-items: center; gap: 12px; color: var(--ink-faint); font-size: 12px; margin-bottom: 14px; }
+  .topbar .crumb { color: var(--ink-dim); }
+  .topbar .sep { color: var(--line); }
+  .topbar .fresh { margin-left: auto; font-family: var(--mono); }
+  .pagehead { display: flex; align-items: flex-end; gap: 12px; margin-bottom: 16px; }
+  .pagehead h1 { font-family: var(--cond); font-size: 22px; margin: 0; letter-spacing: .01em; }
+  .pagehead .sub { color: var(--ink-faint); font-size: 12px; padding-bottom: 3px; }
+  .tabs { display: flex; gap: 2px; margin-bottom: 16px; border-bottom: 1px solid var(--line); }
+  .tab { padding: 7px 12px; color: var(--ink-dim); font-size: 12.5px; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+  .tab.active { color: var(--ink); border-color: var(--principal); font-weight: 600; }
+
+  .grid2 { display: grid; grid-template-columns: minmax(0,1fr) 320px; gap: 14px; align-items: start; }
+  .panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+  .panel-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--line-soft); }
+  .panel-head h2 { font-family: var(--cond); font-size: 13px; margin: 0; letter-spacing: .02em; }
+  .panel-body { padding: 12px; }
+
+  .chip { display: inline-flex; align-items: center; gap: 5px; font-size: 10.5px; font-weight: 600; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+  .chip.blue { background: var(--principal-bg); color: var(--principal); }
+  .chip.green { background: var(--yield-bg); color: var(--yield); }
+  .chip.amber { background: var(--accent-bg); color: var(--accent); }
+  .chip.rose { background: var(--tax-bg); color: var(--tax); }
+  .chip.neutral { background: var(--surface-3); color: var(--ink-dim); }
+
+  .monthmeta { display: flex; align-items: baseline; gap: 8px; margin-bottom: 10px; }
+  .monthmeta .m { font-family: var(--cond); font-weight: 600; font-size: 15px; }
+
+  dl.facts { display: grid; gap: 6px; margin: 0 0 12px; }
+  dl.facts .row { display: flex; justify-content: space-between; gap: 12px; font-size: 12.5px; }
+  dl.facts dt { color: var(--ink-dim); }
+  dl.facts dd { margin: 0; font-family: var(--mono); }
+
+  .btn { font: inherit; font-size: 12.5px; font-weight: 600; border-radius: var(--radius); border: 1px solid var(--line); background: var(--surface-3); color: var(--ink); padding: 9px 14px; cursor: pointer; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #201502; }
+  .btn.primary:disabled, .btn:disabled { opacity: .45; cursor: not-allowed; }
+  .btn.full { width: 100%; display: block; }
+  .btn.ghost { background: transparent; }
+
+  .notice { border-radius: var(--radius); padding: 9px 11px; font-size: 12px; line-height: 1.5; }
+  .notice.amber { background: var(--accent-bg); border: 1px solid #f59e0b44; color: #f7cf8a; }
+  .notice.rose { background: var(--tax-bg); border: 1px solid #fb718544; color: #f7a7b3; }
+  .notice.dim { background: var(--surface-2); border: 1px solid var(--line-soft); color: var(--ink-dim); }
+  .faint { color: var(--ink-faint); font-size: 11.5px; }
+
+  a.link { color: var(--principal); text-decoration: underline; font-size: 11.5px; }
+
+  /* Variant B */
+  .hero { border-radius: var(--radius); border: 1px solid #f59e0b55; background: linear-gradient(180deg, #f59e0b1a, #f59e0b08); padding: 16px; }
+  .hero h2 { font-family: var(--cond); font-size: 18px; margin: 0 0 4px; }
+  .hero .asof { font-family: var(--mono); font-size: 12.5px; color: var(--accent); }
+  .compare { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 14px 0; }
+  .compare .cell { border: 1px solid var(--line); border-radius: var(--radius); padding: 10px; background: var(--surface-2); }
+  .compare .cell .k { font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-faint); }
+  .compare .cell .v { font-family: var(--mono); font-size: 13px; margin-top: 3px; }
+  .compare .cell.struck .v { color: var(--ink-faint); text-decoration: line-through; }
+  .checkline { display: flex; align-items: flex-start; gap: 9px; margin: 12px 0; font-size: 12.5px; color: var(--ink); }
+  .checkline input { margin-top: 2px; accent-color: var(--accent); }
+
+  /* Variant C timeline */
+  .timeline { display: flex; align-items: stretch; gap: 0; margin: 4px 0 16px; }
+  .node { flex: 1; position: relative; border: 1px solid var(--line); background: var(--surface-2); padding: 10px 10px 12px; }
+  .node:first-child { border-radius: var(--radius) 0 0 var(--radius); }
+  .node:last-child { border-radius: 0 var(--radius) var(--radius) 0; }
+  .node + .node { border-left: none; }
+  .node .m { font-family: var(--cond); font-weight: 600; font-size: 13px; }
+  .node .st { font-size: 10.5px; margin-top: 4px; }
+  .node.current { border-color: var(--accent); background: var(--accent-bg); box-shadow: inset 0 -3px 0 var(--accent); }
+  .node.locked .st { color: var(--ink-faint); }
+  .node.done .st { color: var(--yield); }
+  .node .lock { font-family: var(--mono); font-size: 10px; color: var(--ink-faint); margin-top: 6px; }
+
+  /* State panel */
+  .state { position: sticky; top: 12px; }
+  .state .panel-body { font-family: var(--mono); font-size: 11.5px; line-height: 1.7; color: var(--ink-dim); }
+  .state .k { color: var(--ink-faint); }
+  .state .v { color: var(--ink); }
+  .state .hl { color: var(--accent); }
+
+  /* Opener variants */
+  select.period, .field input {
+    background: var(--surface-2); color: var(--ink); border: 1px solid var(--line);
+    border-radius: var(--radius); padding: 6px 8px; font: inherit; font-size: 12.5px;
+  }
+  select.period option:disabled { color: var(--ink-faint); }
+  .fieldrow { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
+  .field { display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; color: var(--ink-dim); }
+  .nextstep { border: 1px solid #34d39966; background: #34d39914; border-radius: var(--radius); padding: 14px; }
+  .nextstep h3 { font-family: var(--cond); font-size: 16px; margin: 0 0 2px; }
+  .nextstep .m { font-family: var(--mono); font-size: 12px; color: var(--yield); }
+  .expand { margin-top: 12px; }
+  .expand summary { cursor: pointer; color: var(--principal); font-size: 11.5px; }
+  .modes { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; padding: 2px; gap: 2px; margin-bottom: 12px; }
+  .modes button { font: inherit; font-size: 12px; border: none; background: transparent; color: var(--ink-dim); border-radius: 999px; padding: 5px 12px; cursor: pointer; }
+  .modes button.on { background: var(--accent); color: #201502; font-weight: 600; }
+
+  /* Floating prototype switcher */
+  .switcher {
+    position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
+    display: flex; align-items: center; gap: 12px;
+    background: #05070a; border: 1px solid #2f3d4a; border-radius: 999px;
+    padding: 7px 10px; box-shadow: 0 8px 30px #000a; z-index: 50;
+  }
+  .switcher button { background: var(--surface-3); color: var(--ink); border: 1px solid var(--line); border-radius: 999px; width: 30px; height: 30px; font-size: 15px; cursor: pointer; }
+  .switcher button:hover { background: var(--line); }
+  .switcher .label { font-family: var(--mono); font-size: 12px; color: var(--ink); min-width: 210px; text-align: center; }
+  .switcher .label b { color: var(--accent); }
+  .switcher .tag { font-size: 9.5px; text-transform: uppercase; letter-spacing: .1em; color: var(--ink-faint); }
+</style>
+</head>
+<body>
+<div class="shell">
+  <aside class="sidebar">
+    <div class="brand">CARTEIRA<span> · console</span></div>
+    <div class="navgroup">Posição</div>
+    <div class="navitem">Carteira</div>
+    <div class="navitem">Estratégias</div>
+    <div class="navitem">Ativos</div>
+    <div class="navgroup">Operações</div>
+    <div class="navitem">Importações</div>
+    <div class="navitem active">Plano / Mês <span class="badge">1</span></div>
+    <div class="navgroup">Resultados</div>
+    <div class="navitem">Análise</div>
+    <div style="flex:1"></div>
+    <div class="faint" style="padding:8px">protótipo · #528</div>
+  </aside>
+
+  <main class="main">
+    <div class="topbar">
+      <span class="crumb">Plano / Mês</span><span class="sep">/</span><span id="crumbLast">Fechamentos</span>
+      <span class="fresh" id="fresh">cotações 04/12 · mês aberto: Ago/26</span>
+    </div>
+    <div class="pagehead">
+      <h1 id="pageTitle">Fechamentos</h1>
+      <span class="sub" id="pageSub">Fechar o mês e guardar o Snapshot imutável.</span>
+    </div>
+    <div class="tabs">
+      <div class="tab" data-screen="open">Mês atual</div>
+      <div class="tab">Plano</div>
+      <div class="tab">Ordens</div>
+      <div class="tab">Transferências</div>
+      <div class="tab active" data-screen="close">Fechamentos</div>
+    </div>
+
+    <div class="grid2">
+      <div id="variants"></div>
+
+      <aside class="state">
+        <div class="panel">
+          <div class="panel-head"><h2>Estado (mock)</h2><span class="chip rose" style="margin-left:auto">só protótipo — não implementar</span></div>
+          <div class="panel-body" id="state"></div>
+        </div>
+      </aside>
+    </div>
+  </main>
+</div>
+
+<div class="switcher">
+  <button id="prev" title="Variante anterior (←)">‹</button>
+  <div class="label"><span class="tag">protótipo</span><br><b id="vkey">A</b> · <span id="vname"></span></div>
+  <button id="next" title="Próxima variante (→)">›</button>
+</div>
+
+<script>
+  // ---- mock models (surfaced in the state panel) ----
+  const state = {
+    // CLOSE screen: a first backdated close — Aug/26 open, nothing closed yet (pre-planning era is computed).
+    today: "2026-12-05", openMonth: "2026-08", openStatus: "OPEN", asOf: "2026-08-31",
+    closed: [], lastClosed: null, nextClosable: "2026-08", pendingTransfers: 1,
+    capital: "R$ 245.000,00", floor: "R$ 20.000,00", aportes: "R$ 5.000,00",
+    valueAsOf: "R$ 198.400,00", valueToday: "R$ 251.900,00"
+  };
+  const opener = {
+    // OPEN screen: after closing Aug/26 — no month open, so the ritual advances to Sep/26.
+    today: "2026-12-05", openMonth: null, asOf: null,
+    closed: ["2026-08"], lastClosed: "2026-08", nextOpenable: "2026-09", minOpenable: "2026-09",
+    currentMax: "2026-12", pendingTransfers: 0,
+    live: "2026-12" // a month is actually open (illustrates the backdated-open refusal)
+  };
+
+  const MONTH_LABELS = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+  const pKey = (y, m) => `${y}-${String(m).padStart(2, "0")}`;
+
+  // Two selects (no native month input); options at/before minOpenable are disabled.
+  function periodControls(selected, minOpenable) {
+    const [selY, selM] = selected.split("-");
+    const yearOpts = [2025, 2026]
+      .map((y) => `<option ${String(y) === selY ? "selected" : ""}>${y}</option>`)
+      .join("");
+    const monthOpts = MONTH_LABELS
+      .map((label, i) => {
+        const m = String(i + 1).padStart(2, "0");
+        const key = `${selY}-${m}`;
+        const disabled = key < minOpenable || key > "2026-12";
+        return `<option value="${m}" ${disabled ? "disabled" : ""} ${m === selM ? "selected" : ""}>${label}</option>`;
+      })
+      .join("");
+    return `
+      <div class="field"><span>Mês</span><select class="period">${monthOpts}</select></div>
+      <div class="field"><span>Ano</span><select class="period">${yearOpts}</select></div>`;
+  }
+
+  const VARIANTS = {
+    A: { screen: "close", name: "Banner inline, mesmo portão", render: variantA },
+    B: { screen: "close", name: "Passo de confirmação com as-of", render: variantB },
+    C: { screen: "close", name: "Linha do tempo do ritual", render: variantC },
+    D: { screen: "open", name: "Abrir mês + aviso histórico", render: openD },
+    E: { screen: "open", name: "Próximo passo do ritual", render: openE },
+    F: { screen: "open", name: "Modo atual × histórico", render: openF }
+  };
+
+  // ---------- CLOSE variants ----------
+
+  // A — keep the existing CloseGate, swap the disabled line for an amber historical notice.
+  function variantA() {
+    return `
+      <div class="panel">
+        <div class="panel-head"><h2>Antes de fechar</h2></div>
+        <div class="panel-body">
+          <div class="monthmeta">
+            <span class="m">Ago/2026</span>
+            <span class="chip blue">Aberto</span>
+            <span class="chip amber">histórico</span>
+          </div>
+          <dl class="facts">
+            <div class="row"><dt>Capital</dt><dd>${state.capital}</dd></div>
+            <div class="row"><dt>Piso</dt><dd>${state.floor}</dd></div>
+            <div class="row"><dt>Aportes</dt><dd>${state.aportes}</dd></div>
+            <div class="row"><dt>Transferências</dt><dd><span class="chip rose">1 pendente</span> <a class="link" href="#">resolver</a></dd></div>
+          </dl>
+          <div class="notice amber" style="margin-bottom:12px">
+            <b>Fechamento histórico.</b> O Snapshot será avaliado com as cotações de <b>31/08/2026</b>
+            e o livro replayed até essa data — não o livro de hoje. Movimentos posteriores não entram.
+          </div>
+          <button class="btn primary full" disabled>Fechar mês histórico</button>
+          <p class="faint" style="margin:8px 0 0">Resolva a transferência pendente para liberar o fechamento. O plano é recalculado antes de decidir.</p>
+        </div>
+      </div>`;
+  }
+
+  // B — a dedicated confirmation hero: make the as-of valuation and irreversibility the focus.
+  function variantB() {
+    return `
+      <div class="hero">
+        <h2>Fechar um mês passado</h2>
+        <div class="asof">Avaliação em 31/08/2026</div>
+        <div class="compare">
+          <div class="cell">
+            <div class="k">Valor do snapshot</div>
+            <div class="v">${state.valueAsOf}</div>
+            <div class="k" style="margin-top:4px">livro até 31/08</div>
+          </div>
+          <div class="cell struck">
+            <div class="k">Livro de hoje</div>
+            <div class="v">${state.valueToday}</div>
+            <div class="k" style="margin-top:4px">não será usado</div>
+          </div>
+        </div>
+        <p class="faint" style="margin:0 0 4px">
+          O mês aberto é Ago/2026, anterior ao mês do servidor (Dez/2026). O Snapshot congela o livro
+          naquele fim de mês; não há como editá-lo depois — correções vão para o próximo Snapshot.
+        </p>
+        <label class="checkline">
+          <input type="checkbox" id="ack">
+          Entendi que este fechamento é avaliado no fim de Ago/2026, não hoje.
+        </label>
+        <button class="btn primary full" id="confirm" disabled>Fechar Agosto como histórico</button>
+        <p class="faint" style="margin:10px 0 0">
+          Há <span style="color:var(--tax);font-weight:600">1 transferência pendente</span> — resolva-a antes;
+          o refresh do fechamento recalcula o plano e finaliza as demais.
+        </p>
+      </div>`;
+  }
+
+  // C — the ritual as a timeline: closing is one step, and the next month stays locked until it is done.
+  function variantC() {
+    return `
+      <div class="panel">
+        <div class="panel-head"><h2>Ritual do mês</h2><span class="chip neutral" style="margin-left:auto">fechar fecha em ordem</span></div>
+        <div class="panel-body">
+          <div class="timeline">
+            <div class="node done"><div class="m">Legado</div><div class="st">computado</div><div class="lock">sem snapshot</div></div>
+            <div class="node current"><div class="m">Ago/26</div><div class="st" style="color:var(--accent)">aberto · fechar</div><div class="lock" style="color:var(--accent)">as-of 31/08</div></div>
+            <div class="node locked"><div class="m">Set/26</div><div class="st">bloqueado</div><div class="lock">cli: feche Ago</div></div>
+            <div class="node locked"><div class="m">Out/26</div><div class="st">bloqueado</div><div class="lock">aguarda Set</div></div>
+            <div class="node locked"><div class="m">Nov/26</div><div class="st">mês vivo</div><div class="lock">fica aberto</div></div>
+          </div>
+          <dl class="facts">
+            <div class="row"><dt>Capital</dt><dd>${state.capital}</dd></div>
+            <div class="row"><dt>Aportes</dt><dd>${state.aportes}</dd></div>
+            <div class="row"><dt>Transferências</dt><dd><span class="chip rose">1 pendente</span> <a class="link" href="#">resolver</a></dd></div>
+          </dl>
+          <div class="notice dim" style="margin-bottom:12px">
+            Fechar Ago/2026 trava o mês e libera Set/2026 para planejar. A avaliação usa 31/08/2026.
+          </div>
+          <button class="btn primary full" disabled>Fechar Ago/2026</button>
+        </div>
+      </div>`;
+  }
+
+  // ---------- OPEN variants ----------
+
+  // D — continuity with A: the generic opener, with the openable floor and a historical note.
+  function openD() {
+    return `
+      <div class="panel">
+        <div class="panel-head"><h2>Abrir mês</h2></div>
+        <div class="panel-body">
+          <div class="fieldrow">
+            ${periodControls(opener.nextOpenable, opener.minOpenable)}
+            <div class="field"><span>Capital (R$)</span><input value="245.000,00" /></div>
+            <div class="field"><span>Reserva / piso (R$)</span><input value="20.000,00" /></div>
+          </div>
+          <p class="faint" style="margin:8px 0 12px">Histórico desde abr/2018 · <b>aberto só a partir de Set/2026</b> (mês após o último fechamento).</p>
+          <div class="notice amber" style="margin-bottom:12px">
+            <b>Mês histórico.</b> Abre para planejar e depois fechar em ordem; o fechamento avalia o
+            livro no fim do mês. Se já houver um mês aberto, abrir um mês passado é recusado.
+          </div>
+          <button class="btn primary full">Abrir Set/2026</button>
+          <p class="faint" style="margin:8px 0 0">Abrir um mês atual substitui o mês aberto atual.</p>
+        </div>
+      </div>`;
+  }
+
+  // E — guided: the next step after the last close is a one-click card; the generic form is tucked away.
+  function openE() {
+    return `
+      <div class="nextstep">
+        <h3>Próximo passo do ritual</h3>
+        <div class="m">Fechado até Ago/2026 · continue em Set/2026</div>
+        <p class="faint" style="margin:8px 0 12px">
+          O mês depois do último fechamento é o próximo da sequência. Abrir Set/2026 mantém o fechamento em ordem.
+        </p>
+        <button class="btn primary full">Abrir Set/2026</button>
+        <details class="expand">
+          <summary>Abrir outro mês (atual ou mais à frente)</summary>
+          <div class="fieldrow" style="margin-top:10px">
+            ${periodControls(opener.nextOpenable, opener.minOpenable)}
+            <div class="field"><span>Capital (R$)</span><input value="245.000,00" /></div>
+            <div class="field"><span>Reserva / piso (R$)</span><input value="20.000,00" /></div>
+          </div>
+          <p class="faint" style="margin:8px 0 0">Meses anteriores a Set/2026 não abrem: já estão no passado fechado.</p>
+        </details>
+      </div>`;
+  }
+
+  // F — a mode toggle: "atual" (today's form) vs "histórico" (scoped, ordered, as-of).
+  function openF() {
+    return `
+      <div class="panel">
+        <div class="panel-head"><h2>Abrir mês</h2></div>
+        <div class="panel-body">
+          <div class="modes">
+            <button type="button">Mês atual</button>
+            <button type="button" class="on">Mês histórico</button>
+          </div>
+          <div class="fieldrow">
+            ${periodControls(opener.nextOpenable, opener.minOpenable)}
+            <div class="field"><span>Capital (R$)</span><input value="245.000,00" /></div>
+            <div class="field"><span>Reserva / piso (R$)</span><input value="20.000,00" /></div>
+          </div>
+          <div class="notice amber" style="margin:12px 0">
+            Abrir em <b>histórico</b> só a partir de <b>Set/2026</b>. Um mês passado não fecha fora de
+            ordem, então abrir antes do último fechamento é bloqueado.
+          </div>
+          <button class="btn primary full">Abrir Set/2026</button>
+          <p class="faint" style="margin:8px 0 0">No modo <b>atual</b>, abrir substitui o mês vivo (sem snapshot).</p>
+        </div>
+      </div>`;
+  }
+
+  function renderState(variant) {
+    const v = VARIANTS[variant];
+    if (v.screen === "close") {
+      const closed = state.closed.length ? state.closed.join(", ") : "—";
+      return `
+        <div><span class="k">screen</span> <span class="v">fechar</span></div>
+        <div><span class="k">today</span> <span class="v">${state.today}</span></div>
+        <div><span class="k">openMonth</span> <span class="v hl">${state.openMonth}</span> <span class="k">(${state.openStatus})</span></div>
+        <div><span class="k">asOf (valuation)</span> <span class="v hl">${state.asOf}</span></div>
+        <div><span class="k">closed[]</span> <span class="v">${closed}</span></div>
+        <div><span class="k">ordering</span> <span class="v">monotonic</span></div>
+        <div><span class="k">nextClosable</span> <span class="v hl">${state.nextClosable}</span></div>
+        <div><span class="k">pendingTransfers</span> <span class="v">${state.pendingTransfers}</span></div>
+        <hr style="border:none;border-top:1px solid var(--line-soft);margin:8px 0">
+        <div><span class="k">valuing</span> <span class="v">listings as-of close + RF dated series</span></div>
+        <div><span class="k">variant</span> <span class="v hl">${variant}</span></div>`;
+    }
+    return `
+      <div><span class="k">screen</span> <span class="v">abrir</span></div>
+      <div><span class="k">today</span> <span class="v">${opener.today}</span></div>
+      <div><span class="k">openMonth</span> <span class="v">${opener.openMonth ?? "—"}</span></div>
+      <div><span class="k">closed[]</span> <span class="v">${opener.closed.join(", ")}</span></div>
+      <div><span class="k">lastClosed</span> <span class="v hl">${opener.lastClosed}</span></div>
+      <div><span class="k">minOpenable</span> <span class="v hl">${opener.minOpenable}</span></div>
+      <div><span class="k">nextOpenable</span> <span class="v hl">${opener.nextOpenable}</span></div>
+      <div><span class="k">window max</span> <span class="v">${opener.currentMax}</span></div>
+      <div><span class="k">live month</span> <span class="v">${opener.live}</span></div>
+      <hr style="border:none;border-top:1px solid var(--line-soft);margin:8px 0">
+      <div><span class="k">default</span> <span class="v">month after last close</span></div>
+      <div><span class="k">open ≤ last close</span> <span class="v">refused</span></div>
+      <div><span class="k">backdated + live open</span> <span class="v">refused</span></div>
+      <div><span class="k">variant</span> <span class="v hl">${variant}</span></div>`;
+  }
+
+  const SCREEN_CHROME = {
+    close: { title: "Fechamentos", sub: "Fechar o mês e guardar o Snapshot imutável.", fresh: "cotações 04/12 · mês aberto: Ago/26" },
+    open: { title: "Mês atual", sub: "Abrir o próximo mês do ritual.", fresh: "cotações 04/12 · nenhum mês aberto" }
+  };
+
+  function apply(variant) {
+    const key = VARIANTS[variant] ? variant : "A";
+    const v = VARIANTS[key];
+    document.getElementById("variants").innerHTML = v.render();
+    document.getElementById("state").innerHTML = renderState(key);
+    document.getElementById("vkey").textContent = key;
+    document.getElementById("vname").textContent = v.name;
+    const chrome = SCREEN_CHROME[v.screen];
+    document.getElementById("pageTitle").textContent = chrome.title;
+    document.getElementById("pageSub").textContent = chrome.sub;
+    document.getElementById("crumbLast").textContent = chrome.title;
+    document.getElementById("fresh").textContent = chrome.fresh;
+    document.querySelectorAll(".tab").forEach((tab) => {
+      tab.classList.toggle("active", tab.dataset.screen === v.screen);
+    });
+    document.title = `Protótipo ${key} — ${v.name}`;
+    const ack = document.getElementById("ack");
+    if (ack) {
+      const btn = document.getElementById("confirm");
+      ack.addEventListener("change", () => { btn.disabled = !ack.checked; });
+    }
+    const params = new URLSearchParams(location.search);
+    params.set("variant", key);
+    history.replaceState(null, "", "?" + params.toString());
+  }
+
+  function cycle(delta) {
+    const keys = Object.keys(VARIANTS);
+    const cur = new URLSearchParams(location.search).get("variant") || "A";
+    const i = keys.indexOf(cur);
+    const next = keys[(i + delta + keys.length) % keys.length];
+    apply(next);
+  }
+
+  document.getElementById("prev").addEventListener("click", () => cycle(-1));
+  document.getElementById("next").addEventListener("click", () => cycle(1));
+  window.addEventListener("keydown", (e) => {
+    const tag = document.activeElement && document.activeElement.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA" || document.activeElement.isContentEditable) return;
+    if (e.key === "ArrowLeft") cycle(-1);
+    if (e.key === "ArrowRight") cycle(1);
+  });
+
+  apply(new URLSearchParams(location.search).get("variant") || "A");
+</script>
+</body>
+</html>
