@@ -129,7 +129,7 @@ object PortfolioStatusCalculator {
             capital = month != null && month.capital.signum() > 0,
             targets = month != null && hasTargets,
             plan = plan,
-            orders = plan && orders?.orders?.all { it.status != SuggestedOrderStatus.SUGGESTED } == true,
+            orders = plan && orders.orders.all { it.status != SuggestedOrderStatus.SUGGESTED } == true,
             transfer = plan && pendingTransfers.isEmpty(),
             closed = month?.status == MonthStatus.CLOSED,
         )

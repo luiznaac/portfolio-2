@@ -193,7 +193,7 @@ class OrderPlanServiceTest : StringSpec({
         slices.getValue("ITUB4").neutro shouldBe true
         slices.getValue("VALE3").attributedQuantity.plain() shouldBe "5"
         plan.funding!!.buyAmount.plain() shouldBe "4872"
-        plan.funding!!.neutroDeficit.plain() shouldBe "5000"
+        plan.funding.neutroDeficit.plain() shouldBe "5000"
     }
 
     "adds funding sells to the plan when the Uninvested Balance cannot cover the buys" {
@@ -215,8 +215,8 @@ class OrderPlanServiceTest : StringSpec({
         sell.quantity.plain() shouldBe "83"
         sell.fundingSource shouldBe FundingSource.SURPLUS
         plan.funding!!.buyAmount.plain() shouldBe "5000"
-        plan.funding!!.sellAmount.plain() shouldBe "996"
-        plan.funding!!.unfundedAmount.plain() shouldBe "4"
+        plan.funding.sellAmount.plain() shouldBe "996"
+        plan.funding.unfundedAmount.plain() shouldBe "4"
     }
 
     "scales the buys and aims the attribution at the full phase" {
@@ -231,9 +231,9 @@ class OrderPlanServiceTest : StringSpec({
         plan.phase shouldBe OrderPlanPhase.FULL
         plan.candidates.single { it.ticker == "ITUB4" }.quantity.plain() shouldBe "249"
         plan.proRata!!.factor.plain() shouldBe "0.9992"
-        plan.proRata!!.buyAmount.plain() shouldBe "4980"
+        plan.proRata.buyAmount.plain() shouldBe "4980"
         plan.funding!!.buyAmount.plain() shouldBe "4980"
-        plan.funding!!.unfundedAmount.plain() shouldBe "20"
+        plan.funding.unfundedAmount.plain() shouldBe "20"
         plan.attribution.map { Triple(it.ticker, it.strategy, it.side) } shouldBe listOf(
             Triple("ITUB4", "Top", AttributionSide.ALLOCATE),
         )
