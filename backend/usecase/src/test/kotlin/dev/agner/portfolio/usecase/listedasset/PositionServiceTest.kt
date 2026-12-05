@@ -2,9 +2,11 @@ package dev.agner.portfolio.usecase.listedasset
 
 import dev.agner.portfolio.usecase.corporateAction
 import dev.agner.portfolio.usecase.corporateaction.model.CorporateActionKind
+import dev.agner.portfolio.usecase.corporateaction.model.CorporateActionSource
 import dev.agner.portfolio.usecase.corporateaction.repository.ICorporateActionRepository
 import dev.agner.portfolio.usecase.listedasset.model.Position
 import dev.agner.portfolio.usecase.listedasset.model.Trade
+import dev.agner.portfolio.usecase.listedasset.model.TradeSide
 import dev.agner.portfolio.usecase.listedasset.model.TradeSource
 import dev.agner.portfolio.usecase.listedasset.repository.IGapRepository
 import dev.agner.portfolio.usecase.listedasset.repository.IPositionRepository
@@ -77,6 +79,52 @@ class PositionServiceTest : StringSpec({
         saved.captured.ticker shouldBe "RBRP12"
     }
 
+    // The documented one-off repair: the runbook neutralises the brapi duplicate's ratio, then this
+    // reproject replays the paper to the single conversion. Idempotent — a second reproject is the
+    // same position.
+    "reprojectAll restores the single application on a book the repair neutralised" {
+        val aliased = PositionService(
+            positions,
+            trades,
+            corporateActions,
+            gaps,
+            tickerAliases(rename("SULA11", "RDOR3")),
+        )
+        coEvery { trades.fetchAll() } returns
+            listOf(buy(id = 1, ticker = "SULA11", date = "2022-12-20", quantity = "1000", unitPrice = "10"))
+        coEvery { corporateActions.fetchApplied() } returns listOf(
+            corporateAction(
+                CorporateActionKind.TICKER_CHANGE,
+                id = 1,
+                ticker = "SULA11",
+                targetTicker = "RDOR3",
+                ratio = null,
+                exDate = "2022-12-26",
+                source = CorporateActionSource.BRAPI,
+            ),
+            corporateAction(
+                CorporateActionKind.INCORPORATION,
+                id = 2,
+                ticker = "RDOR3",
+                targetTicker = "SULA11",
+                ratio = "0.765",
+                grantedQuantity = "765",
+                exDate = "2022-12-27",
+            ),
+        )
+        coEvery { gaps.fetchAll() } returns emptyList()
+        coEvery { positions.save(any()) } returns Unit
+
+        val first = aliased.reprojectAll().single()
+        val second = aliased.reprojectAll().single()
+
+        first.ticker shouldBe "RDOR3"
+        first.quantity.compareTo(BigDecimal("765")) shouldBe 0
+        // The cost basis is the single B3 application's: the trade's R$ 10 divided by the B3 ratio.
+        first.averagePrice.compareTo(BigDecimal("13.071895")) shouldBe 0
+        second shouldBe first
+    }
+
     "reproject folds in the ticker's applied corporate actions" {
         coEvery { trades.fetchAllBy("PETR4") } returns listOf(buy(quantity = "100", unitPrice = "10"))
         coEvery { corporateActions.fetchByTicker("PETR4") } returns listOf(split())
@@ -88,6 +136,58 @@ class PositionServiceTest : StringSpec({
         position.quantity.compareTo(BigDecimal("200")) shouldBe 0
         position.averagePrice.compareTo(BigDecimal("5")) shouldBe 0
         saved.captured shouldBe position
+    }
+
+    "fetchThrough replays the whole ledger through a date, excluding later entries" {
+        coEvery { trades.fetchAll() } returns listOf(
+            buy(id = 1, date = "2026-10-01", quantity = "100", unitPrice = "10"),
+            buy(id = 2, date = "2026-10-20", quantity = "50", unitPrice = "20"),
+        )
+        coEvery { corporateActions.fetchApplied() } returns emptyList()
+        coEvery { gaps.fetchAll() } returns emptyList()
+
+        val positions = service.fetchThrough(LocalDate.parse("2026-10-14"))
+
+        positions.single().let {
+            it.ticker shouldBe "PETR4"
+            it.quantity.compareTo(BigDecimal("100")) shouldBe 0
+        }
+    }
+
+    "fetchThrough folds an open gap dated on the day and excludes a later one" {
+        coEvery { trades.fetchAll() } returns listOf(buy(date = "2026-10-01", quantity = "100", unitPrice = "10"))
+        coEvery { corporateActions.fetchApplied() } returns emptyList()
+        coEvery { gaps.fetchAll() } returns listOf(
+            gap(date = LocalDate.parse("2026-10-14"), side = TradeSide.BUY, quantity = "10", unitPrice = "12"),
+            gap(id = 2, date = LocalDate.parse("2026-10-20"), side = TradeSide.BUY, quantity = "99", unitPrice = "12"),
+        )
+
+        val positions = service.fetchThrough(LocalDate.parse("2026-10-14"))
+
+        positions.single().quantity.compareTo(BigDecimal("110")) shouldBe 0
+    }
+
+    "fetchThrough groups an old code and its successor into one canonical position" {
+        val aliased = PositionService(
+            positions,
+            trades,
+            corporateActions,
+            gaps,
+            tickerAliases(rename("OLD3", "NEW3")),
+        )
+        coEvery { trades.fetchAll() } returns listOf(
+            buy(id = 1, ticker = "OLD3", date = "2026-10-01", quantity = "100", unitPrice = "10"),
+            sell(id = 2, ticker = "NEW3", date = "2026-10-14", quantity = "40", unitPrice = "12"),
+        )
+        coEvery { corporateActions.fetchApplied() } returns emptyList()
+        coEvery { gaps.fetchAll() } returns emptyList()
+
+        val positions = aliased.fetchThrough(LocalDate.parse("2026-10-14"))
+
+        positions.single().let {
+            it.ticker shouldBe "NEW3"
+            it.quantity.compareTo(BigDecimal("60")) shouldBe 0
+        }
     }
 
     "fetchBy looks the ticker up under its normalized key" {
@@ -152,12 +252,13 @@ private fun rightsAllotment() = corporateAction(
 private fun buy(
     id: Int = 1,
     ticker: String = "PETR4",
+    date: String = "2026-10-14",
     quantity: String = "100",
     unitPrice: String = "10",
 ) = Trade.Buy(
     id = id,
     ticker = ticker,
-    date = LocalDate.parse("2026-10-14"),
+    date = LocalDate.parse(date),
     venue = "VISTA",
     quantity = BigDecimal(quantity),
     unitPrice = BigDecimal(unitPrice),

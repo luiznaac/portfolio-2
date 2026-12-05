@@ -107,11 +107,17 @@ class BrapiCorporateActionGateway(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            throw BrapiFetchException("brapi request to $path failed: ${e.message ?: e.javaClass.simpleName}", e)
+            throw BrapiFetchException.transient(
+                "brapi request to $path failed: ${e.message ?: e.javaClass.simpleName}",
+                e,
+            )
         }
         response.requireAuthorized()
         if (!response.status.isSuccess()) {
-            throw BrapiFetchException("brapi returned ${response.status.value} for $path")
+            throw BrapiFetchException.forStatus(
+                status = response.status.value,
+                reason = "brapi returned ${response.status.value} for $path",
+            )
         }
         return response.bodyAsText()
     }
@@ -121,7 +127,7 @@ class BrapiCorporateActionGateway(
     private fun <T> parse(body: String, type: Class<T>, path: String): T = try {
         mapper.readValue(body, type)
     } catch (e: Exception) {
-        throw BrapiFetchException("brapi returned an unreadable $path payload", e)
+        throw BrapiFetchException.transient("brapi returned an unreadable $path payload", e)
     }
 
     private fun HttpResponse.requireAuthorized() {
@@ -219,6 +225,7 @@ private data class StockActionPayload(
     val factor: BigDecimal? = null,
     val exDate: String? = null,
     val approvedOn: String? = null,
+    val lastDatePrior: String? = null,
 ) {
     fun toAction(symbol: String): BrapiStockAction? {
         val type = label ?: return null
@@ -228,6 +235,7 @@ private data class StockActionPayload(
             factor = factor,
             exDate = exDate.toLocalDate(),
             approvedOn = approvedOn.toLocalDate(),
+            lastDatePrior = lastDatePrior.toLocalDate(),
         )
     }
 }

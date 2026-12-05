@@ -8,11 +8,7 @@ import { Panel } from "./Panel.tsx";
 
 // The strip is the one-line resume affordance on the owning object; the inbox renders the full
 // queue instead. A parked import is the assistant session, an applied one is history.
-export function ResumableImportStrip({
-  destination,
-}: {
-  destination?: ImportDestinationObject;
-}) {
+export function ResumableImportStrip({ destination }: { destination?: ImportDestinationObject }) {
   const imports = useImports();
   const sessions = (imports.data ?? []).filter(
     (record) =>

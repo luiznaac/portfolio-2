@@ -115,14 +115,24 @@ _UI:_ "Pro-rata"
 _Avoid_: Partial order (that is a lifecycle state), proportional cut
 
 **Monthly Close**:
-Marking a month as done: locks that month's state and persists a Snapshot.
+Marking a month as done: locks that month's state and persists a Snapshot valued as of the month's last day. A past month inside the supported window closes the same way; months close in order.
 _UI:_ "Fechamento"
 _Avoid_: Consolidation (that is the RF engine), settlement
 
 **Snapshot**:
-The persisted state of a closed month — holdings, values, attribution — that historical evolution is built from.
+The persisted state of a closed month — holdings, values, attribution — that historical evolution is built from. A past month closes into a Snapshot valued as of its last day, never against today's book.
 _UI:_ "Fechamento" record
 _Avoid_: Backup, export
+
+**Historical Close**:
+Closing a past month inside the supported window into a Snapshot valued as of that month's last day: holdings from the dated ledger replay through month-end, listed assets at the last stored close on or before that date, and the RF book from each product's dated position series at its last point on or before that date. Months close in chronological order — never earlier than the latest close — so the Snapshot era stays gapless.
+_UI:_ "Fechamento histórico"
+_Avoid_: Retroactive close (it is not a book rewrite), plan-only close
+
+**Historical Month**:
+A past month opened for planning before it is closed. It is kept, with its targets, orders, transfers and harvest pairs, until the owner closes it; opening another month while it is still open is refused, and so is opening a backdated month while the live calendar month is open.
+_UI:_ "Mês histórico"
+_Avoid_: Plan-only month (it is no longer discarded), discarded month
 
 **Institution**:
 A broker/custodian named in imported records, normalized into a first-class entity; used for provenance and dedup of imported movements.
@@ -147,7 +157,7 @@ _UI:_ —
 _Avoid_: Seed position, initial trade
 
 **GAP**:
-A marked reconciliation record for a custody quantity delta the ledger cannot explain: an upward one is a missing buy priced at the market close (so its average price is approximate), a downward one a missing sale whose proceeds are unknown (so its realized result stays `pending`). A GAP is not a Trade — it never feeds the tax ledger; a new trade of the same ticker, side and quantity, or a new quantity Corporate Action, retires it, and either variant's placeholder price can be corrected directly (a missing sale's proceeds make its realized result stop being pending).
+A marked reconciliation record for a custody quantity delta the ledger cannot explain: an upward one is a missing buy priced at the market close (so its average price is approximate), a downward one a missing sale whose proceeds are unknown (so its realized result stays `pending`). A custody snapshot carries its own date: the delta is measured against the ledger replayed through that date and the GAP is dated with it (a missing buy takes the close on or before that day); without a date the comparison is today's projection and the GAP is dated at the run date. A GAP is not a Trade — it never feeds the tax ledger; a new trade of the same ticker, side and quantity, or a new quantity Corporate Action, retires it, and either variant's placeholder price can be corrected directly (a missing sale's proceeds make its realized result stop being pending).
 _UI:_ "Lacuna"
 _Avoid_: Adjustment (that is an RF movement), opening trade
 
@@ -288,9 +298,9 @@ _UI:_ "Negócio"
 _Avoid_: Order (that is a suggested order), movimentação (the umbrella file word)
 
 **Corporate Action**:
-An event that changes a listed asset's quantity or cost basis without a trade — desdobramento, grupamento, bonificação, a ticker change, a cash return — imported holder-neutral and applied by the engine; a voluntary or unclassified event waits in the review queue, where the owner resolves it by supplying the data the export lacked (the factor, the per-share value, the new code) or, for a kind the engine never computes, acknowledges it as handled without a ledger effect. An event from brapi with no ex-date also waits there rather than the engine guessing a day across a trade.
+An event that changes a listed asset's quantity or cost basis without a trade — desdobramento, grupamento, bonificação, a ticker change, an incorporation, a conversion, a cash return, and a **credit** (a same-ticker quantity grant) — imported holder-neutral and applied by the engine; a voluntary or unclassified event waits in the review queue, where the owner resolves it by supplying the data the export lacked (the factor, the per-share value, the new code or, for an incorporation, the source code) or, for a kind the engine never computes, acknowledges it as handled without a ledger effect. An `Atualização` that carries a quantity is a real grant (a subscription or bonificação credit): the owner applies it as a same-ticker **credit** — the granted units join the position, and a supplied paid cost per cota raises the basis while an absent cost only dilutes the average — or, when it is a class conversion, supplies the origin code to promote it; a quantity-bearing restatement is never acknowledged away with no effect. An incorporation is computed from the source ticker and the granted quantity: the source position moves into the surviving code carrying its cost basis, and the source retires. A conversion the two sources state twice — brapi as a rename carrying a conversion ratio, B3 as an incorporation of the same source→survivor — is one event: only one application scales the book, and the source that applied first is the one that scales. Quantity events floor to whole shares (B3 credits whole shares only), so a fraction's cash-in-lieu is already in Caixa when the position value drops by the fraction — the `Leilão de Fração`/`Fração em Ativos` rows are statements, not a second movement. A listed-asset redemption is a disposal — booked as a SELL so the units leave and the cash lands. An event from brapi with no ex-date also waits there rather than the engine guessing a day across a trade.
 _UI:_ "Evento corporativo"
-_Avoid_: Provento (that is cash income), trade, movimentação (the umbrella file word)
+_Avoid_: Provento (that is cash income), trade (an auction/redemption is the one exception), movimentação (the umbrella file word)
 
 **Income**:
 Money a listed asset pays its holder — dividend, JCP, FII rendimento — fed from exports and the one-off brapi sync, tracked through a lifecycle (announced, payable, received, reconciled) with gross, retained and net amounts. A brapi amount built from the split-adjusted rate rather than the amount actually paid is marked estimated.

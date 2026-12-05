@@ -35,6 +35,9 @@ import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.Clock
 
+private typealias BrapiCall<T> = suspend (List<String>) -> BrapiFetch<T>
+private typealias EventFlatten<T, R> = (T) -> List<R>
+
 // The explicit, one-off brapi sync behind Importações · Ações corporativas. It asks the provider for
 // the renames (free endpoint) and the stock and FII events (Pro) over the ledger's whole window,
 // maps them onto the same corporate-action and income shapes an import produces, and persists the
@@ -136,23 +139,39 @@ class CorporateActionSyncService(
         return TickersByEndpoint(stock = tickers - funds.toSet(), fund = funds)
     }
 
-    // One provider failure is that batch's failure, not the run's: the failed tickers are reported
+    // A provider failure belongs to the batch it hit, not the run: the failed tickers are reported
     // and the batches that answered still land. A credential failure (BrapiSyncException) is not
     // caught here — it aborts the run loudly.
     private suspend fun <T, R> fetchBatches(
         endpoint: String,
         tickers: List<String>,
-        call: suspend (List<String>) -> BrapiFetch<T>,
-        flatten: (T) -> List<R>,
+        call: BrapiCall<T>,
+        flatten: EventFlatten<T, R>,
     ): Batches<R> = tickers.chunked(BRAPI_BATCH_SIZE).fold(Batches()) { batches, batch ->
-        try {
-            val fetch = call(batch)
-            Batches(
-                payloads = batches.payloads + BrapiPayload(endpoint, fetch.payload),
-                items = batches.items + flatten(fetch.items),
-                failed = batches.failed,
-            )
-        } catch (e: BrapiFetchException) {
+        batches.merge(fetchRecovering(endpoint, batch, call, flatten))
+    }
+
+    // brapi rejects the whole request when one symbol is invalid, so a symbol rejection (HTTP 400)
+    // is narrowed by bisecting until only the culprit fails. A transient failure (timeout, 429, 5xx,
+    // unreadable payload) fails the batch it hit — retrying cannot succeed and splitting it would
+    // only burn quota.
+    private suspend fun <T, R> fetchRecovering(
+        endpoint: String,
+        batch: List<String>,
+        call: BrapiCall<T>,
+        flatten: EventFlatten<T, R>,
+    ): Batches<R> = try {
+        val fetch = call(batch)
+        Batches(
+            payloads = listOf(BrapiPayload(endpoint, fetch.payload)),
+            items = flatten(fetch.items),
+        )
+    } catch (e: BrapiFetchException) {
+        if (e.kind is BrapiFailureKind.SymbolRejection && batch.size > 1) {
+            val middle = batch.size / 2
+            fetchRecovering(endpoint, batch.subList(0, middle), call, flatten)
+                .merge(fetchRecovering(endpoint, batch.subList(middle, batch.size), call, flatten))
+        } else {
             log.event(
                 "brapi.batch_failed",
                 TelemetryAttributes.BRAPI_ENDPOINT to endpoint,
@@ -160,9 +179,15 @@ class CorporateActionSyncService(
                 TelemetryAttributes.BRAPI_REASON to e.reason,
                 level = EventLevel.WARN,
             )
-            batches.copy(failed = batches.failed + batch)
+            Batches(failed = batch)
         }
     }
+
+    private fun <T> Batches<T>.merge(other: Batches<T>) = Batches(
+        payloads = payloads + other.payloads,
+        items = items + other.items,
+        failed = failed + other.failed,
+    )
 
     private fun BrapiRename.toCreation() = CorporateActionCreation(
         ticker = oldSymbol,
@@ -177,7 +202,9 @@ class CorporateActionSyncService(
     // brapi states a stock event as new shares per old share. A split is that factor; a reverse
     // split is its reciprocal (the engine divides by the ratio); a bonificação is the extra
     // fraction above one. A bonificação carries no capitalised per-share value, so it reaches the
-    // engine incomplete and parks for review.
+    // engine incomplete and parks for review. brapi usually omits the ex-date and carries only the
+    // last day the paper traded with the right, so that day stands in for the missing ex-date and
+    // the event reaches the engine dated instead of parking as a date-less row.
     private fun BrapiStockAction.toCreation(): CorporateActionCreation? {
         val kind = when (label.labelKey()) {
             "DESDOBRAMENTO" -> CorporateActionKind.SPLIT
@@ -188,7 +215,7 @@ class CorporateActionSyncService(
         return CorporateActionCreation(
             ticker = symbol,
             kind = kind,
-            exDate = exDate,
+            exDate = exDate ?: lastDatePrior,
             approvalDate = approvedOn,
             ratio = kind.ratioOf(factor),
             source = CorporateActionSource.BRAPI,

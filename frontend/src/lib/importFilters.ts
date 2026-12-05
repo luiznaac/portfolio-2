@@ -5,7 +5,7 @@
 
 import type { ImportFilters } from "../api/client.ts";
 import type { Import, ImportSource, ImportStatus } from "../api/types.ts";
-import { type FilterField, type FilterValues, applyFilters, matchesText } from "./filters.ts";
+import { applyFilters, type FilterField, type FilterValues, matchesText } from "./filters.ts";
 import {
   IMPORT_SOURCES,
   IMPORT_STATUSES,

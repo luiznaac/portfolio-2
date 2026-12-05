@@ -10,20 +10,25 @@ import {
 import type { BrapiSyncReport, CorporateAction } from "../api/types.ts";
 import { Button } from "../components/Button.tsx";
 import { Chip } from "../components/Chip.tsx";
-import { Field, Input } from "../components/Field.tsx";
+import { DateField } from "../components/DateField.tsx";
+import { Field, Input, inputClassName } from "../components/Field.tsx";
 import { Panel } from "../components/Panel.tsx";
 import {
-  type CorporateActionRow,
-  RESOLUTION_FIELD_LABELS,
-  type ResolutionDraft,
   appliedHistory,
+  type CorporateActionRow,
   catalogBlocked,
   corporateActionDetail,
   corporateActionKindLabel,
   corporateActionRows,
   corporateActionSourceLabel,
+  defaultResolutionMode,
   initialDraft,
+  isCreditCandidate,
+  isCreditMode,
   isManualReview,
+  type ResolutionDraft,
+  type ResolutionMode,
+  resolutionFieldLabel,
   resolutionFields,
   resolutionPayload,
   resolutionReady,
@@ -192,15 +197,18 @@ function SyncReport({
 
 // One parked event and the decision it needs. A computable kind shows the fields the export did not
 // carry; a manual kind shows the single acknowledgement, because no amount of data lets the engine
-// apply a rights issue or a merger ratio on its own.
+// apply a rights issue or a merger ratio on its own. A quantity-bearing restatement offers the two
+// real decisions: credit the same code (optionally at a paid cost) or convert from an origin code.
 function ReviewRow({ action }: { action: CorporateAction }) {
   const resolve = useResolveCorporateAction();
-  const fields = resolutionFields(action);
+  const creditCandidate = isCreditCandidate(action);
+  const [mode, setMode] = useState<ResolutionMode>(() => defaultResolutionMode(action));
+  const fields = resolutionFields(action, mode);
   const manual = isManualReview(action);
   const [draft, setDraft] = useState<ResolutionDraft>(() => initialDraft(action));
 
   function submit() {
-    resolve.mutate({ id: action.id, resolution: resolutionPayload(action, draft) });
+    resolve.mutate({ id: action.id, resolution: resolutionPayload(action, draft, mode) });
   }
 
   return (
@@ -217,6 +225,22 @@ function ReviewRow({ action }: { action: CorporateAction }) {
         <span className="font-mono text-[12px] text-ink-dim">{corporateActionDetail(action)}</span>
       </div>
       <p className="mt-1 text-[12.5px] text-ink-dim">{reviewReason(action)}</p>
+      {creditCandidate && (
+        <div className="mt-1 flex flex-wrap gap-3 text-[12px] text-ink-dim">
+          <label className="flex items-center gap-1">
+            <input type="radio" checked={mode === "credit"} onChange={() => setMode("credit")} />
+            Crédito no mesmo código
+          </label>
+          <label className="flex items-center gap-1">
+            <input
+              type="radio"
+              checked={mode === "conversion"}
+              onChange={() => setMode("conversion")}
+            />
+            Conversão de classe
+          </label>
+        </div>
+      )}
       {catalogBlocked(action) && (
         <p className="mt-1 text-[12px]">
           <Link to={positionDetail(action.ticker)} className="text-principal underline">
@@ -234,25 +258,35 @@ function ReviewRow({ action }: { action: CorporateAction }) {
       </p>
       <div className="mt-2 flex flex-wrap items-end gap-2">
         {fields.map((field) => (
-          <Field key={field} label={RESOLUTION_FIELD_LABELS[field]}>
-            <Input
-              type={field === "target_ticker" ? "text" : field === "ex_date" ? "date" : "number"}
-              step={field === "target_ticker" || field === "ex_date" ? undefined : "any"}
-              min={field === "target_ticker" || field === "ex_date" ? undefined : 0}
-              value={draft[field] ?? ""}
-              onChange={(event) =>
-                setDraft((previous) => ({ ...previous, [field]: event.target.value }))
-              }
-              className="w-32"
-            />
+          <Field key={field} label={resolutionFieldLabel(action, field)}>
+            {field === "ex_date" ? (
+              <DateField
+                value={draft[field] ?? ""}
+                onChange={(exDate) => setDraft((previous) => ({ ...previous, [field]: exDate }))}
+                className={`${inputClassName} w-32`}
+              />
+            ) : (
+              <Input
+                type={field === "target_ticker" ? "text" : "number"}
+                step={field === "target_ticker" ? undefined : "any"}
+                min={field === "target_ticker" ? undefined : 0}
+                value={draft[field] ?? ""}
+                onChange={(event) =>
+                  setDraft((previous) => ({ ...previous, [field]: event.target.value }))
+                }
+                className="w-32"
+              />
+            )}
           </Field>
         ))}
         <Button
           variant="primary"
           onClick={submit}
-          disabled={resolve.isPending || !resolutionReady(action, draft) || catalogBlocked(action)}
+          disabled={
+            resolve.isPending || !resolutionReady(action, draft, mode) || catalogBlocked(action)
+          }
         >
-          {manual ? "Marcar como tratada" : "Aplicar"}
+          {manual ? "Marcar como tratada" : isCreditMode(action, mode) ? "Creditar" : "Aplicar"}
         </Button>
       </div>
       {resolve.error && <p className="mt-1 text-[12px] text-tax">{resolve.error.message}</p>}

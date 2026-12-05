@@ -2,7 +2,7 @@
 // the pt-BR labels, the table rows and the forecast total are computed and unit-tested here.
 
 import type { Income, IncomeStatus, IncomeType } from "../api/types.ts";
-import { type WindowRange, inWindow, windowMonthKeys } from "./analysisWindow.ts";
+import { inWindow, type WindowRange, windowMonthKeys } from "./analysisWindow.ts";
 import { monthKey } from "./dates.ts";
 
 const TYPE_LABELS: Record<IncomeType, string> = {

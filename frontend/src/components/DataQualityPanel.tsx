@@ -5,7 +5,7 @@ import type { Allocation, HeldTicker } from "../api/types.ts";
 import { dataQualityCounts } from "../lib/dataQuality.ts";
 import { formatNumber } from "../lib/format.ts";
 import { pendingProceedsGaps } from "../lib/gaps.ts";
-import { ROUTES, positionDetail } from "../lib/routes.ts";
+import { positionDetail, ROUTES } from "../lib/routes.ts";
 import { BenchmarkRefresh } from "./BenchmarkRefresh.tsx";
 import { CatalogRefreshButton, CatalogRefreshReport } from "./CatalogRefresh.tsx";
 import { Panel } from "./Panel.tsx";
@@ -28,111 +28,109 @@ export function DataQualityPanel({ allocation }: { allocation: Allocation }) {
   const negative = allocation.negative ?? [];
 
   return (
-    <>
-      <Panel
-        title="Dados da carteira"
-        action={
-          <CatalogRefreshButton
-            refresh={refresh}
-            testId="data-quality-refresh"
-            label="Atualizar catálogo e cotações"
-          />
-        }
-      >
-        <div data-testid="data-quality-panel" className="space-y-4">
-          <CatalogRefreshReport refresh={refresh} />
+    <Panel
+      title="Dados da carteira"
+      action={
+        <CatalogRefreshButton
+          refresh={refresh}
+          testId="data-quality-refresh"
+          label="Atualizar catálogo e cotações"
+        />
+      }
+    >
+      <div data-testid="data-quality-panel" className="space-y-4">
+        <CatalogRefreshReport refresh={refresh} />
 
-          <QualitySection
-            testId="unpriced"
-            label="Sem cotação"
-            count={counts.unpriced}
-            rows={unpriced}
-            renderAction={(row) => (
-              <CatalogRefreshButton
-                refresh={refresh}
-                testId={`refresh-${row.ticker}`}
-                label="Atualizar"
-                variant="ghost"
-              />
-            )}
-          />
+        <QualitySection
+          testId="unpriced"
+          label="Sem cotação"
+          count={counts.unpriced}
+          rows={unpriced}
+          renderAction={(row) => (
+            <CatalogRefreshButton
+              refresh={refresh}
+              testId={`refresh-${row.ticker}`}
+              label="Atualizar"
+              variant="ghost"
+            />
+          )}
+        />
 
-          <QualitySection
-            testId="unclassified"
-            label="Tickers sem classe"
-            count={counts.unclassified}
-            rows={unclassified}
-            headerAction={
-              counts.unclassified > 0 ? (
+        <QualitySection
+          testId="unclassified"
+          label="Tickers sem classe"
+          count={counts.unclassified}
+          rows={unclassified}
+          headerAction={
+            counts.unclassified > 0 ? (
+              <Link
+                to={ROUTES.positions}
+                data-testid="bulk-classify-open"
+                className="font-mono text-[10px] text-principal hover:underline"
+              >
+                Classificar pendentes
+              </Link>
+            ) : undefined
+          }
+          renderAction={(row) => (
+            <Link
+              to={positionDetail(row.ticker)}
+              className="font-mono text-[10px] text-principal hover:underline"
+            >
+              Classificar
+            </Link>
+          )}
+        />
+
+        <QualitySection
+          testId="negative"
+          label="Posições negativas"
+          count={counts.negative}
+          rows={negative}
+          renderAction={() => (
+            <Link
+              to={ROUTES.trades}
+              data-testid="negative-rebuild-link"
+              className="font-mono text-[10px] text-principal hover:underline"
+            >
+              Reconstruir histórico
+            </Link>
+          )}
+        />
+
+        <div data-testid="data-quality-lacunas">
+          <div className="flex items-center justify-between border-b border-line-soft pb-1.5">
+            <span className="font-mono text-[11px] tracking-[.06em] text-ink-faint uppercase">
+              Lacunas
+            </span>
+            <span className="flex items-center gap-3">
+              {counts.lacunas > 0 && (
                 <Link
-                  to={ROUTES.positions}
-                  data-testid="bulk-classify-open"
+                  to={ROUTES.gaps}
                   className="font-mono text-[10px] text-principal hover:underline"
                 >
-                  Classificar pendentes
+                  Revisar
                 </Link>
-              ) : undefined
-            }
-            renderAction={(row) => (
-              <Link
-                to={positionDetail(row.ticker)}
-                className="font-mono text-[10px] text-principal hover:underline"
-              >
-                Classificar
-              </Link>
-            )}
-          />
-
-          <QualitySection
-            testId="negative"
-            label="Posições negativas"
-            count={counts.negative}
-            rows={negative}
-            renderAction={() => (
-              <Link
-                to={ROUTES.trades}
-                data-testid="negative-rebuild-link"
-                className="font-mono text-[10px] text-principal hover:underline"
-              >
-                Reconstruir histórico
-              </Link>
-            )}
-          />
-
-          <div data-testid="data-quality-lacunas">
-            <div className="flex items-center justify-between border-b border-line-soft pb-1.5">
-              <span className="font-mono text-[11px] tracking-[.06em] text-ink-faint uppercase">
-                Lacunas
+              )}
+              <span data-testid="data-quality-lacunas-count" className="font-mono text-[12.5px]">
+                {counts.lacunas}
               </span>
-              <span className="flex items-center gap-3">
-                {counts.lacunas > 0 && (
-                  <Link
-                    to={ROUTES.gaps}
-                    className="font-mono text-[10px] text-principal hover:underline"
-                  >
-                    Revisar
-                  </Link>
-                )}
-                <span data-testid="data-quality-lacunas-count" className="font-mono text-[12.5px]">
-                  {counts.lacunas}
-                </span>
-              </span>
-            </div>
-            {pendingProceeds > 0 && (
-              <p className="py-1.5 text-[12.5px] text-ink-dim">
-                {pendingProceeds} com proventos pendentes
-              </p>
-            )}
+            </span>
           </div>
-
-          <BenchmarkRefresh />
-
-          {counts.total === 0 && (
-            <p className="text-[12.5px] text-yield">Nenhum dado pendente na carteira.</p>
+          {pendingProceeds > 0 && (
+            <p className="py-1.5 text-[12.5px] text-ink-dim">
+              {pendingProceeds} com proventos pendentes
+            </p>
           )}
         </div>
-      </Panel>
-    </>
+
+        <BenchmarkRefresh />
+
+        {counts.total === 0 && (
+          <p className="text-[12.5px] text-yield">Nenhum dado pendente na carteira.</p>
+        )}
+      </div>
+    </Panel>
   );
 }
 

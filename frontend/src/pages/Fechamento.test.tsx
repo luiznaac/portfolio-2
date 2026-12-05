@@ -54,7 +54,7 @@ vi.mock("../api/queries.ts", () => ({
   useMonthPeriodRange: () => ({
     isLoading: false,
     isError: false,
-    data: { min: "2020-03", max: "2026-10", default: "2026-10" },
+    data: { min: "2020-03", max: "2026-10", default: "2026-10", open_min: "2020-03" },
   }),
   useOpenMonth: () => ({ mutate: mock.open, isPending: false, error: null }),
   useOrders: () => ({
@@ -230,15 +230,16 @@ describe("Fechamento", () => {
     expect(close.textContent).toBe("Fechar mês");
   });
 
-  it("disables the close for a backdated plan-only month", () => {
+  it("lets a historical month close, valued at its last day", () => {
     mock.transfers = [];
     mock.period = "2020-12";
     renderPage();
 
     const close = screen.getByTestId("close-month") as HTMLButtonElement;
-    expect(close.disabled).toBe(true);
-    expect(close.textContent).toContain("Só o mês atual pode ser fechado");
-    expect(screen.getByText("histórico — sem fechamento")).toBeDefined();
+    expect(close.disabled).toBe(false);
+    expect(close.textContent).toBe("Fechar mês histórico");
+    expect(screen.getByText("histórico")).toBeDefined();
+    expect(screen.getByTestId("historical-close-notice").textContent).toContain("31/12/2020");
   });
 
   it("lists the non-blocking data quality as frozen, each labelled não trava", () => {

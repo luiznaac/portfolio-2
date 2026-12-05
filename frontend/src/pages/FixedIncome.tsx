@@ -9,18 +9,19 @@ import type { IndexId } from "../api/types.ts";
 import { Badge } from "../components/Badge.tsx";
 import { Button } from "../components/Button.tsx";
 import { Chip, type ChipTone } from "../components/Chip.tsx";
+import { DateField } from "../components/DateField.tsx";
 import { Panel } from "../components/Panel.tsx";
 import { type Column, Table } from "../components/Table.tsx";
 import {
+  emptyFixedIncomeForm,
   type FixedIncomeFormState,
   type FixedIncomeKind,
   type FixedIncomeRow,
   type FixedIncomeTotal,
-  MATURITY_DURATIONS,
-  emptyFixedIncomeForm,
   fixedIncomeProductRefs,
   fixedIncomeRows,
   fixedIncomeTotal,
+  MATURITY_DURATIONS,
   positionsByProductKey,
   toProductInput,
   withKind,
@@ -208,14 +209,15 @@ export function FixedIncome() {
             )}
 
             {form.kind !== "ACCOUNT" ? (
-              <label className="flex flex-col gap-1 text-[12.5px] text-ink-dim">
+              <label
+                htmlFor="fixed-income-maturity"
+                className="flex flex-col gap-1 text-[12.5px] text-ink-dim"
+              >
                 Vencimento
-                <input
-                  type="date"
+                <DateField
+                  id="fixed-income-maturity"
                   value={form.maturityDate}
-                  onChange={(event) =>
-                    setForm((current) => ({ ...current, maturityDate: event.target.value }))
-                  }
+                  onChange={(maturityDate) => setForm((current) => ({ ...current, maturityDate }))}
                   className={FIELD}
                 />
               </label>

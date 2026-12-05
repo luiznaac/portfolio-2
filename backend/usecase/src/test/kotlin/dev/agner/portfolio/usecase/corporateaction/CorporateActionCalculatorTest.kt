@@ -65,6 +65,47 @@ class CorporateActionCalculatorTest : StringSpec({
         position.averagePrice.compareTo(bd("5")) shouldBe 0
     }
 
+    "a bonificacao with a zero declared value only dilutes the average" {
+        val position = CorporateActionCalculator.apply(
+            position(quantity = "100", average = "10"),
+            bonus(ratio = "0.1", declaredValue = "0"),
+        )
+
+        position.quantity.compareTo(bd("110")) shouldBe 0
+        position.averagePrice.compareTo(bd("9.090909")) shouldBe 0
+    }
+
+    "a free quantity credit adds its units and dilutes the average" {
+        val position = CorporateActionCalculator.apply(
+            position(quantity = "100", average = "10"),
+            credit(granted = "50", declaredValue = null),
+        )
+
+        position.quantity.compareTo(bd("150")) shouldBe 0
+        position.averagePrice.compareTo(bd("6.666667")) shouldBe 0
+    }
+
+    "a paid subscription credit adds its cost basis and raises the average" {
+        val position = CorporateActionCalculator.apply(
+            position(quantity = "100", average = "10"),
+            credit(granted = "50", declaredValue = "4"),
+        )
+
+        position.quantity.compareTo(bd("150")) shouldBe 0
+        // prior 100 × 10 = 1000, paid 50 × 4 = 200 → 1200 over 150 units.
+        position.averagePrice.compareTo(bd("8")) shouldBe 0
+    }
+
+    "a quantity credit with no granted units leaves the position untouched" {
+        val position = CorporateActionCalculator.apply(
+            position(quantity = "100", average = "10"),
+            credit(granted = null),
+        )
+
+        position.quantity.compareTo(bd("100")) shouldBe 0
+        position.averagePrice.compareTo(bd("10")) shouldBe 0
+    }
+
     "a restituicao reduces the cost basis by the cash received and keeps the quantity" {
         val action = cashOnly(CorporateActionKind.CAPITAL_RETURN, perShare = "1.5")
 
@@ -141,6 +182,56 @@ class CorporateActionCalculatorTest : StringSpec({
         CorporateActionCalculator.apply(before, allotment(granted = null)) shouldBe before
     }
 
+    "an incorporation scales the surviving book by its conversion ratio, preserving the total cost" {
+        val before = position(quantity = "100", average = "10")
+        val after = CorporateActionCalculator.apply(before, action(CorporateActionKind.INCORPORATION, ratio = "2"))
+
+        after.quantity.compareTo(bd("200")) shouldBe 0
+        after.averagePrice.compareTo(bd("5")) shouldBe 0
+        CorporateActionCalculator.cashAmount(before, action(CorporateActionKind.INCORPORATION, ratio = "2"))
+            .shouldBeNull()
+    }
+
+    "a conversion row sets its granted units at the allocated per-unit cost" {
+        val after = CorporateActionCalculator.apply(
+            position(quantity = "0", average = "0"),
+            action(CorporateActionKind.CONVERSION, grantedQuantity = "100", declaredValue = "5"),
+        )
+
+        after.quantity.compareTo(bd("100")) shouldBe 0
+        after.averagePrice.compareTo(bd("5")) shouldBe 0
+    }
+
+    "a conversion survivor replaces the combined book with its granted units at the allocated cost" {
+        val after = CorporateActionCalculator.apply(
+            position(quantity = "100", average = "10"),
+            action(CorporateActionKind.CONVERSION, grantedQuantity = "100", declaredValue = "5", ratio = "1"),
+        )
+
+        after.quantity.compareTo(bd("100")) shouldBe 0
+        after.averagePrice.compareTo(bd("5")) shouldBe 0
+    }
+
+    "a conversion grant floors to whole shares" {
+        val after = CorporateActionCalculator.apply(
+            position(quantity = "0", average = "0"),
+            action(CorporateActionKind.CONVERSION, grantedQuantity = "100.9", declaredValue = "5"),
+        )
+
+        after.quantity.compareTo(bd("100")) shouldBe 0
+    }
+
+    "a conversion with a ratio scales attribution slices like a split; an outcome without one leaves them" {
+        CorporateActionCalculator.scaleQuantity(
+            bd("30"),
+            action(CorporateActionKind.CONVERSION, ratio = "2", grantedQuantity = "60"),
+        ).compareTo(bd("60")) shouldBe 0
+        CorporateActionCalculator.scaleQuantity(
+            bd("30"),
+            action(CorporateActionKind.CONVERSION, grantedQuantity = "60"),
+        ).compareTo(bd("30")) shouldBe 0
+    }
+
     "attribution slices scale by the event factor, with the grupamento floored" {
         CorporateActionCalculator.scaleQuantity(bd("30"), split("2")).compareTo(bd("60")) shouldBe 0
         CorporateActionCalculator.scaleQuantity(bd("30"), bonus(ratio = "0.1", declaredValue = null))
@@ -148,6 +239,53 @@ class CorporateActionCalculatorTest : StringSpec({
         CorporateActionCalculator.scaleQuantity(bd("35"), group("10")).compareTo(bd("3")) shouldBe 0
         CorporateActionCalculator.scaleQuantity(bd("30"), action(CorporateActionKind.TICKER_CHANGE))
             .compareTo(bd("30")) shouldBe 0
+        CorporateActionCalculator.scaleQuantity(bd("30"), action(CorporateActionKind.INCORPORATION, ratio = "2"))
+            .compareTo(bd("60")) shouldBe 0
+    }
+
+    // B3 only ever credits whole shares: a bonificação/desdobramento is done in integers and the
+    // leftover fraction is auctioned off (leilão de fração) for cash. The position must therefore
+    // never carry a fraction, and the whole cost must spread over the shares actually credited.
+
+    "a desdobramento with a fractional factor floors the quantity to whole shares" {
+        val before = position(quantity = "105", average = "10")
+
+        val after = CorporateActionCalculator.apply(before, split("1.1"))
+
+        after.quantity.compareTo(bd("115")) shouldBe 0
+        after.averagePrice.compareTo(bd("9.090909")) shouldBe 0
+    }
+
+    "a bonificacao with a fractional factor floors the quantity to whole shares" {
+        val after = CorporateActionCalculator.apply(
+            position(quantity = "100", average = "10"),
+            bonus(ratio = "0.27152778", declaredValue = "0"),
+        )
+
+        after.quantity.compareTo(bd("127")) shouldBe 0
+        after.averagePrice.compareTo(bd("7.864555")) shouldBe 0
+    }
+
+    "a conversion ratio floors the quantity to whole shares" {
+        val after = CorporateActionCalculator.apply(
+            position(quantity = "100", average = "10"),
+            action(CorporateActionKind.TICKER_CHANGE, ratio = "0.9384908", targetTicker = "NEW3"),
+        )
+
+        after.quantity.compareTo(bd("93")) shouldBe 0
+    }
+
+    "a quantity event that floors the quantity to zero leaves no shares" {
+        val after = CorporateActionCalculator.apply(position(quantity = "1", average = "10"), split("0.5"))
+
+        after.quantity.compareTo(bd("0")) shouldBe 0
+        after.averagePrice.compareTo(bd("0")) shouldBe 0
+    }
+
+    "attribution slices floor the same way the position does" {
+        CorporateActionCalculator.scaleQuantity(bd("105"), split("1.1")).compareTo(bd("115")) shouldBe 0
+        CorporateActionCalculator.scaleQuantity(bd("105"), bonus(ratio = "0.27152778", declaredValue = null))
+            .compareTo(bd("133")) shouldBe 0
     }
 })
 
@@ -176,5 +314,8 @@ private fun group(ratio: String) = action(CorporateActionKind.REVERSE_SPLIT, rat
 
 private fun bonus(ratio: String, declaredValue: String?) =
     action(CorporateActionKind.BONUS_SHARES, ratio = ratio, declaredValue = declaredValue)
+
+private fun credit(granted: String?, declaredValue: String? = null) =
+    action(CorporateActionKind.CREDIT, declaredValue = declaredValue, grantedQuantity = granted)
 
 private fun cashOnly(kind: CorporateActionKind, perShare: String) = action(kind, declaredValue = perShare)

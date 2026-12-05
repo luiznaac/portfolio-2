@@ -3,6 +3,7 @@ package dev.agner.portfolio.usecase.listedasset
 import dev.agner.portfolio.usecase.buy
 import dev.agner.portfolio.usecase.corporateAction
 import dev.agner.portfolio.usecase.corporateaction.model.CorporateActionKind
+import dev.agner.portfolio.usecase.corporateaction.model.CorporateActionSource
 import dev.agner.portfolio.usecase.listedasset.model.Position
 import dev.agner.portfolio.usecase.sell
 import io.kotest.core.spec.style.StringSpec
@@ -144,6 +145,69 @@ class PositionCalculatorTest : StringSpec({
 
         position.quantity.compareTo(bd("100")) shouldBe 0
         position.averagePrice.compareTo(bd("10")) shouldBe 0
+    }
+
+    // The one-off repair: neutralise the brapi duplicate's scaling ratio in the log, and the replay
+    // of the two rows collapses to the single B3 application. The raw double-applied pair would
+    // still double here — that state is the defect, cleared by the repair runbook, not on every read.
+    "once the brapi duplicate is neutralised, the two rows replay to the single application" {
+        val trade = buy(ticker = "SULA11", date = "2022-12-20", quantity = "1000", unitPrice = "10")
+        val brapiNeutralised = corporateAction(
+            CorporateActionKind.TICKER_CHANGE,
+            id = 1,
+            ticker = "SULA11",
+            targetTicker = "RDOR3",
+            ratio = null,
+            exDate = "2022-12-26",
+            source = CorporateActionSource.BRAPI,
+        )
+        val b3Incorporation = corporateAction(
+            CorporateActionKind.INCORPORATION,
+            id = 2,
+            ticker = "RDOR3",
+            targetTicker = "SULA11",
+            ratio = "0.765",
+            grantedQuantity = "765",
+            exDate = "2022-12-27",
+            source = CorporateActionSource.B3_MOVEMENTS,
+        )
+
+        val single = PositionCalculator.replay("RDOR3", listOf(trade), listOf(b3Incorporation))
+        val repaired = PositionCalculator.replay("RDOR3", listOf(trade), listOf(brapiNeutralised, b3Incorporation))
+
+        repaired.quantity.compareTo(single.quantity) shouldBe 0
+        repaired.averagePrice.compareTo(single.averagePrice) shouldBe 0
+        single.quantity.compareTo(bd("765")) shouldBe 0
+    }
+
+    "whichever source applied the conversion first, the book holds the single-conversion quantity" {
+        val trade = buy(ticker = "SULA11", date = "2022-12-20", quantity = "1000", unitPrice = "10")
+        val brapi = corporateAction(
+            CorporateActionKind.TICKER_CHANGE,
+            id = 1,
+            ticker = "SULA11",
+            targetTicker = "RDOR3",
+            ratio = "0.765234",
+            exDate = "2022-12-26",
+            source = CorporateActionSource.BRAPI,
+        )
+        val b3 = corporateAction(
+            CorporateActionKind.INCORPORATION,
+            id = 2,
+            ticker = "RDOR3",
+            targetTicker = "SULA11",
+            ratio = "0.765",
+            grantedQuantity = "765",
+            exDate = "2022-12-27",
+        )
+
+        // B3-first: the import applied B3 and the later brapi sync was deduped to a no-op.
+        // brapi-first: the sync applied and the later B3 import was deduped.
+        val b3First = PositionCalculator.replay("RDOR3", listOf(trade), listOf(b3))
+        val brapiFirst = PositionCalculator.replay("RDOR3", listOf(trade), listOf(brapi))
+
+        b3First.quantity.compareTo(bd("765")) shouldBe 0
+        brapiFirst.quantity.compareTo(bd("765")) shouldBe 0
     }
 
     "an ex-date corporate action applies before a same-day trade" {

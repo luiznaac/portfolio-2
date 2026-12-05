@@ -1,0 +1,58 @@
+{
+  "manifest_version": 2,
+  "runbook": "docs/runbooks/acceptance-credit.md",
+  "start_url": "http://localhost:8111/imports/corporate",
+  "intents": [
+    {
+      "id": "http-health",
+      "surface": "HTTP",
+      "intent": "the app answers its internal health probe through the API port",
+      "anchor": { "method": "GET", "path": "/health/internal" },
+      "expect": { "status": 200 }
+    },
+    {
+      "id": "review-queue-prompt",
+      "surface": "HTTP",
+      "intent": "the seeded quantity-bearing Atualização rows are parked in the review queue; GET /corporate-actions returns 200 and its body carries the two OTHER rows (MXRF11 granted 30, HGLG11 granted 10), each with review_reason QUANTITY_CREDIT_OR_CONVERSION",
+      "anchor": { "method": "GET", "path": "/corporate-actions" },
+      "expect": { "status": 200 }
+    },
+    {
+      "id": "browser-credit-row",
+      "surface": "Browser",
+      "intent": "the corporate-actions review queue lists the MXRF11 Atualização row with the credit prompt",
+      "anchor": { "by": "testid", "testid": "corporate-review-9102" },
+      "expect": { "visible": true }
+    },
+    {
+      "id": "browser-apply-credit",
+      "surface": "Browser",
+      "intent": "crediting the MXRF11 row on the same code moves it from the review queue to the applied history",
+      "anchor": {
+        "by": "css",
+        "selector": "[data-testid='corporate-review-9102'] button"
+      },
+      "expect": { "enabled": true },
+      "action": { "type": "click" },
+      "after": {
+        "anchor": { "by": "testid", "testid": "corporate-history-9102" },
+        "expect": { "visible": true }
+      }
+    },
+    {
+      "id": "http-paid-credit",
+      "surface": "HTTP",
+      "intent": "POST a JSON body {\"apply_as_credit\":true,\"declared_value_per_share\":4} with header Content-Type: application/json to resolve review row 9101; assert 200 and record the body, which should be the applied CREDIT row (kind CREDIT, granted_quantity 10, declared_value_per_share 4)",
+      "anchor": { "method": "POST", "path": "/corporate-actions/9101/resolve" },
+      "action": { "body": "{\"apply_as_credit\":true,\"declared_value_per_share\":4}" },
+      "expect": { "status": 200 }
+    },
+    {
+      "id": "positions-reflect-credit",
+      "surface": "HTTP",
+      "intent": "GET /positions returns 200 and its body reflects both credits: MXRF11 quantity 130 average_price 7.692308 (free credit) and HGLG11 quantity 110 average_price 91.272727 (paid subscription at R$ 4), and the review queue is empty",
+      "anchor": { "method": "GET", "path": "/positions" },
+      "expect": { "status": 200 }
+    }
+  ]
+}

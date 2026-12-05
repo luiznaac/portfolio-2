@@ -7,6 +7,7 @@ import dev.agner.portfolio.usecase.catalog.model.AssetClass
 import dev.agner.portfolio.usecase.catalog.model.AssetKind
 import dev.agner.portfolio.usecase.catalog.model.CatalogEntry
 import dev.agner.portfolio.usecase.corporateAction
+import dev.agner.portfolio.usecase.corporateaction.model.ConversionOutcomeInput
 import dev.agner.portfolio.usecase.corporateaction.model.CorporateActionCreation
 import dev.agner.portfolio.usecase.corporateaction.model.CorporateActionKind
 import dev.agner.portfolio.usecase.corporateaction.model.CorporateActionResolution
@@ -462,6 +463,51 @@ class CorporateActionServiceTest : StringSpec({
         coVerify(exactly = 1) { positionService.reproject("PETR4") }
     }
 
+    "resolving a zero-cost bonus applies the factor with a zero declared value" {
+        coEvery { repository.fetchById(7) } returns
+            action(
+                creation = actionCreation(CorporateActionKind.BONUS_SHARES, ratio = null),
+                status = CorporateActionStatus.NEEDS_REVIEW,
+            )
+        coEvery { repository.update(7, any(), CorporateActionStatus.APPLIED) } returns
+            action(
+                creation = actionCreation(
+                    CorporateActionKind.BONUS_SHARES,
+                    ratio = "0.02",
+                    declaredValuePerShare = "0",
+                ),
+                status = CorporateActionStatus.APPLIED,
+            )
+        coEvery { attributions.fetchBy("PETR4") } returns listOf(
+            Attribution("PETR4", strategyId = 1, quantity = BigDecimal("100")),
+        )
+        val saved = slot<CorporateActionCreation>()
+
+        service.resolve(
+            7,
+            CorporateActionResolution(ratio = BigDecimal("0.02"), declaredValuePerShare = BigDecimal.ZERO),
+        )
+
+        coVerify { repository.update(7, capture(saved), CorporateActionStatus.APPLIED) }
+        saved.captured.declaredValuePerShare?.compareTo(BigDecimal.ZERO) shouldBe 0
+        coVerify { attributions.save(Attribution("PETR4", 1, BigDecimal("102"))) }
+        coVerify(exactly = 1) { positionService.reproject("PETR4") }
+    }
+
+    "a bonus with a factor but no declared value still needs one" {
+        coEvery { repository.fetchById(7) } returns
+            action(
+                creation = actionCreation(CorporateActionKind.BONUS_SHARES, ratio = null),
+                status = CorporateActionStatus.NEEDS_REVIEW,
+            )
+
+        shouldThrow<InvalidCorporateActionResolutionException> {
+            service.resolve(7, CorporateActionResolution(ratio = BigDecimal("0.02")))
+        }
+
+        coVerify(exactly = 0) { repository.update(any(), any(), any()) }
+    }
+
     "resolving a parked event with no ex-date applies the supplied date" {
         coEvery { repository.fetchById(7) } returns
             action(
@@ -530,6 +576,413 @@ class CorporateActionServiceTest : StringSpec({
         }
 
         coVerify(exactly = 0) { repository.update(any(), any(), any()) }
+    }
+
+    "resolving a parked incorporation converts the source position into the surviving code" {
+        val freshAliases = tickerAliasesRepository()
+        val conversion = renamingService(freshAliases)
+        coEvery { repository.fetchById(7) } returns
+            action(
+                creation = actionCreation(
+                    CorporateActionKind.INCORPORATION,
+                    ticker = "RDOR3",
+                    grantedQuantity = "103.31",
+                ),
+                status = CorporateActionStatus.NEEDS_REVIEW,
+            )
+        coEvery { positionService.positionBefore("SULA11", date) } returns
+            Position("SULA11", BigDecimal("100"), BigDecimal("10"))
+        coEvery { positionService.positionBefore("RDOR3", date) } returns
+            Position("RDOR3", BigDecimal.ZERO, BigDecimal.ZERO)
+        val saved = slot<CorporateActionCreation>()
+        coEvery { repository.update(7, capture(saved), CorporateActionStatus.APPLIED) } answers {
+            saved.captured.toModel(status = CorporateActionStatus.APPLIED)
+        }
+        coEvery { attributions.fetchBy("SULA11") } returns
+            listOf(Attribution("SULA11", strategyId = 1, quantity = BigDecimal("60")))
+        coEvery { attributions.fetchBy("RDOR3") } returns emptyList()
+        val slice = slot<Attribution>()
+
+        conversion.resolve(7, CorporateActionResolution(targetTicker = "SULA11"))
+
+        // The conversion ratio makes the combined book become `existing surviving + granted`: here
+        // the surviving book is empty, so it is granted / source = 103.31 / 100.
+        saved.captured.ratio?.compareTo(BigDecimal("1.0331")) shouldBe 0
+        coVerify { catalog.remapTicker("SULA11", "RDOR3") }
+        freshAliases.fetchAll().single().oldTicker shouldBe "SULA11"
+        freshAliases.fetchAll().single().canonicalTicker shouldBe "RDOR3"
+        coVerify { attributions.save(capture(slice)) }
+        // The merged whole-share rule floors the slice too: 60 × 1.0331 = 61.986 → 61.
+        slice.captured.quantity.compareTo(BigDecimal("61")) shouldBe 0
+        coVerify(exactly = 1) { positionService.reproject("RDOR3") }
+        coVerify(exactly = 0) { repository.saveCashMovement(any()) }
+    }
+
+    "resolving an incorporation with no source position is rejected" {
+        coEvery { repository.fetchById(7) } returns
+            action(
+                creation = actionCreation(
+                    CorporateActionKind.INCORPORATION,
+                    ticker = "RDOR3",
+                    grantedQuantity = "103.31",
+                ),
+                status = CorporateActionStatus.NEEDS_REVIEW,
+            )
+        coEvery { positionService.positionBefore(any<String>(), any()) } returns
+            Position("RDOR3", BigDecimal.ZERO, BigDecimal.ZERO)
+
+        shouldThrow<InvalidCorporateActionResolutionException> {
+            service.resolve(7, CorporateActionResolution(targetTicker = "SULA11"))
+        }
+
+        coVerify(exactly = 0) { repository.update(any(), any(), any()) }
+    }
+
+    "resolving a suspected restatement creates the survivor and its redeemable leg at the allocated cost" {
+        val freshAliases = tickerAliasesRepository()
+        val converting = renamingService(freshAliases)
+        val parked = corporateAction(
+            CorporateActionKind.OTHER,
+            id = 7,
+            ticker = "CPLE3",
+            grantedQuantity = "100",
+            rawType = "Atualização",
+            fileHash = "file-1",
+            status = CorporateActionStatus.NEEDS_REVIEW,
+        )
+        val sibling = corporateAction(
+            CorporateActionKind.OTHER,
+            id = 8,
+            ticker = "CPLE7",
+            grantedQuantity = "100",
+            rawType = "Atualização",
+            fileHash = "file-1",
+            status = CorporateActionStatus.NEEDS_REVIEW,
+        )
+        coEvery { repository.fetchById(7) } returns parked
+        coEvery { repository.fetchAll() } returns listOf(parked, sibling)
+        coEvery { positionService.positionBefore("CPLE5", date) } returns
+            Position("CPLE5", BigDecimal("100"), BigDecimal("10"))
+        coEvery { positionService.positionBefore("CPLE3", date) } returns
+            Position("CPLE3", BigDecimal.ZERO, BigDecimal.ZERO)
+        val survivor = slot<CorporateActionCreation>()
+        coEvery { repository.update(7, capture(survivor), CorporateActionStatus.APPLIED) } answers {
+            survivor.captured.toModel(status = CorporateActionStatus.APPLIED, id = 7)
+        }
+        val outcome = slot<CorporateActionCreation>()
+        coEvery { repository.save(capture(outcome), CorporateActionStatus.APPLIED) } answers {
+            outcome.captured.toModel(status = CorporateActionStatus.APPLIED, id = 8)
+        }
+
+        converting.resolve(7, CorporateActionResolution(targetTicker = "CPLE5"))
+
+        // The source's R$ 1.000 cost is carried across the two granted units, R$ 500 each.
+        survivor.captured.kind shouldBe CorporateActionKind.CONVERSION
+        survivor.captured.ticker shouldBe "CPLE3"
+        survivor.captured.targetTicker shouldBe "CPLE5"
+        survivor.captured.grantedQuantity?.compareTo(BigDecimal("100")) shouldBe 0
+        survivor.captured.ratio?.compareTo(BigDecimal("1")) shouldBe 0
+        survivor.captured.declaredValuePerShare?.compareTo(BigDecimal("5")) shouldBe 0
+        (survivor.captured.conversionGroup != null) shouldBe true
+
+        outcome.captured.ticker shouldBe "CPLE7"
+        outcome.captured.kind shouldBe CorporateActionKind.CONVERSION
+        outcome.captured.ratio shouldBe null
+        outcome.captured.declaredValuePerShare?.compareTo(BigDecimal("5")) shouldBe 0
+        outcome.captured.conversionGroup shouldBe survivor.captured.conversionGroup
+
+        coVerify { catalog.remapTicker("CPLE5", "CPLE3") }
+        freshAliases.fetchAll().single().let {
+            it.oldTicker shouldBe "CPLE5"
+            it.canonicalTicker shouldBe "CPLE3"
+        }
+        coVerify { repository.delete(8) }
+        coVerify(exactly = 1) { positionService.reproject("CPLE3") }
+        coVerify(exactly = 1) { positionService.reproject("CPLE7") }
+    }
+
+    "a conversion preserves units of the survivor already held and keeps its own cost" {
+        val freshAliases = tickerAliasesRepository()
+        val converting = renamingService(freshAliases)
+        val parked = corporateAction(
+            CorporateActionKind.OTHER,
+            id = 7,
+            ticker = "CPLE3",
+            grantedQuantity = "100",
+            rawType = "Atualização",
+            fileHash = "file-1",
+            status = CorporateActionStatus.NEEDS_REVIEW,
+        )
+        coEvery { repository.fetchById(7) } returns parked
+        coEvery { repository.fetchAll() } returns listOf(parked)
+        coEvery { positionService.positionBefore("CPLE5", date) } returns
+            Position("CPLE5", BigDecimal("100"), BigDecimal("10"))
+        // The holder already owns 50 CPLE3 at R$ 8 before the event.
+        coEvery { positionService.positionBefore("CPLE3", date) } returns
+            Position("CPLE3", BigDecimal("50"), BigDecimal("8"))
+        val survivor = slot<CorporateActionCreation>()
+        coEvery { repository.update(7, capture(survivor), CorporateActionStatus.APPLIED) } answers {
+            survivor.captured.toModel(status = CorporateActionStatus.APPLIED, id = 7)
+        }
+        coEvery { repository.save(any(), CorporateActionStatus.APPLIED) } answers {
+            firstArg<CorporateActionCreation>().toModel(status = CorporateActionStatus.APPLIED, id = 8)
+        }
+
+        converting.resolve(
+            7,
+            CorporateActionResolution(
+                targetTicker = "CPLE5",
+                outcomes = listOf(ConversionOutcomeInput("CPLE7", BigDecimal("100"))),
+            ),
+        )
+
+        // Final survivor = 50 held + 100 granted = 150; its cost = own 400 + 100 × (source 1000 / 200
+        // granted units) = 900, so 6,00 per unit. The ratio turns the combined 150-unit book into 150.
+        survivor.captured.ratio?.compareTo(BigDecimal("1")) shouldBe 0
+        survivor.captured.grantedQuantity?.compareTo(BigDecimal("100")) shouldBe 0
+        survivor.captured.declaredValuePerShare?.compareTo(BigDecimal("6")) shouldBe 0
+    }
+
+    "a conversion with an invalid outcome is rejected before any write" {
+        val parked = corporateAction(
+            CorporateActionKind.OTHER,
+            id = 7,
+            ticker = "CPLE3",
+            grantedQuantity = "100",
+            rawType = "Atualização",
+            fileHash = "file-1",
+            status = CorporateActionStatus.NEEDS_REVIEW,
+        )
+        coEvery { repository.fetchById(7) } returns parked
+
+        shouldThrow<InvalidCorporateActionResolutionException> {
+            service.resolve(
+                7,
+                CorporateActionResolution(
+                    targetTicker = "CPLE5",
+                    outcomes = listOf(ConversionOutcomeInput("CPLE7", BigDecimal.ZERO)),
+                ),
+            )
+        }
+        coVerify(exactly = 0) { repository.update(any(), any(), any()) }
+    }
+
+    "retiring the restatement siblings spares a same-code row from another import" {
+        val freshAliases = tickerAliasesRepository()
+        val converting = renamingService(freshAliases)
+        val parked = corporateAction(
+            CorporateActionKind.OTHER,
+            id = 7,
+            ticker = "CPLE3",
+            grantedQuantity = "100",
+            rawType = "Atualização",
+            fileHash = "file-1",
+            status = CorporateActionStatus.NEEDS_REVIEW,
+        )
+        val sibling = corporateAction(
+            CorporateActionKind.OTHER,
+            id = 8,
+            ticker = "CPLE7",
+            grantedQuantity = "100",
+            rawType = "Atualização",
+            fileHash = "file-1",
+            status = CorporateActionStatus.NEEDS_REVIEW,
+        )
+        val unrelated = corporateAction(
+            CorporateActionKind.OTHER,
+            id = 9,
+            ticker = "CPLE7",
+            grantedQuantity = "7",
+            rawType = "Atualização",
+            fileHash = "file-2",
+            status = CorporateActionStatus.NEEDS_REVIEW,
+        )
+        coEvery { repository.fetchById(7) } returns parked
+        coEvery { repository.fetchAll() } returns listOf(parked, sibling, unrelated)
+        coEvery { positionService.positionBefore("CPLE5", date) } returns
+            Position("CPLE5", BigDecimal("100"), BigDecimal("10"))
+        coEvery { positionService.positionBefore("CPLE3", date) } returns
+            Position("CPLE3", BigDecimal.ZERO, BigDecimal.ZERO)
+        coEvery { repository.update(7, any(), CorporateActionStatus.APPLIED) } answers {
+            parked.copy(kind = CorporateActionKind.CONVERSION)
+        }
+        coEvery { repository.save(any(), CorporateActionStatus.APPLIED) } answers {
+            firstArg<CorporateActionCreation>().toModel(status = CorporateActionStatus.APPLIED, id = 8)
+        }
+
+        converting.resolve(7, CorporateActionResolution(targetTicker = "CPLE5"))
+
+        coVerify(exactly = 1) { repository.delete(8) }
+        coVerify(exactly = 0) { repository.delete(9) }
+    }
+
+    "a suspected restatement with no grant is surfaced as a conversion prompt on read" {
+        coEvery { repository.fetchAll() } returns listOf(
+            corporateAction(
+                CorporateActionKind.OTHER,
+                ticker = "CPLE7",
+                rawType = "Atualização",
+                status = CorporateActionStatus.NEEDS_REVIEW,
+            ),
+        )
+
+        service.fetchAll().single().reviewReason shouldBe "SUSPECTED_CONVERSION"
+    }
+
+    "a grant-bearing restatement is surfaced as a credit-or-conversion choice on read" {
+        coEvery { repository.fetchAll() } returns listOf(
+            corporateAction(
+                CorporateActionKind.OTHER,
+                ticker = "MXRF11",
+                rawType = "Atualização",
+                grantedQuantity = "30",
+                status = CorporateActionStatus.NEEDS_REVIEW,
+            ),
+        )
+
+        service.fetchAll().single().reviewReason shouldBe "QUANTITY_CREDIT_OR_CONVERSION"
+    }
+
+    "resolving a quantity-bearing restatement as a credit applies the grant and reprojects" {
+        coEvery { repository.fetchById(7) } returns
+            corporateAction(
+                CorporateActionKind.OTHER,
+                id = 7,
+                ticker = "MXRF11",
+                grantedQuantity = "30",
+                rawType = "Atualização",
+                status = CorporateActionStatus.NEEDS_REVIEW,
+            )
+        val saved = slot<CorporateActionCreation>()
+        coEvery { repository.update(7, capture(saved), CorporateActionStatus.APPLIED) } answers {
+            saved.captured.toModel(status = CorporateActionStatus.APPLIED, id = 7)
+        }
+
+        service.resolve(7, CorporateActionResolution(applyAsCredit = true))
+
+        saved.captured.kind shouldBe CorporateActionKind.CREDIT
+        saved.captured.ticker shouldBe "MXRF11"
+        saved.captured.grantedQuantity?.compareTo(BigDecimal("30")) shouldBe 0
+        saved.captured.declaredValuePerShare shouldBe null
+        coVerify(exactly = 1) { positionService.reproject("MXRF11") }
+        coVerify(exactly = 0) { repository.saveCashMovement(any()) }
+        coVerify(exactly = 0) { attributions.save(any()) }
+    }
+
+    "a paid subscription credit records its per-unit cost on the applied row" {
+        coEvery { repository.fetchById(7) } returns
+            corporateAction(
+                CorporateActionKind.OTHER,
+                id = 7,
+                ticker = "MXRF11",
+                grantedQuantity = "30",
+                rawType = "Atualização",
+                status = CorporateActionStatus.NEEDS_REVIEW,
+            )
+        val saved = slot<CorporateActionCreation>()
+        coEvery { repository.update(7, capture(saved), CorporateActionStatus.APPLIED) } answers {
+            saved.captured.toModel(status = CorporateActionStatus.APPLIED, id = 7)
+        }
+
+        service.resolve(
+            7,
+            CorporateActionResolution(applyAsCredit = true, declaredValuePerShare = BigDecimal("4")),
+        )
+
+        saved.captured.kind shouldBe CorporateActionKind.CREDIT
+        saved.captured.declaredValuePerShare?.compareTo(BigDecimal("4")) shouldBe 0
+    }
+
+    "resolving a grant-bearing restatement with no decision is rejected" {
+        coEvery { repository.fetchById(7) } returns
+            corporateAction(
+                CorporateActionKind.OTHER,
+                id = 7,
+                ticker = "MXRF11",
+                grantedQuantity = "30",
+                rawType = "Atualização",
+                status = CorporateActionStatus.NEEDS_REVIEW,
+            )
+
+        shouldThrow<InvalidCorporateActionResolutionException> {
+            service.resolve(7, CorporateActionResolution())
+        }
+
+        coVerify(exactly = 0) { repository.update(any(), any(), any()) }
+    }
+
+    "resolving both a credit and a conversion origin is rejected" {
+        coEvery { repository.fetchById(7) } returns
+            corporateAction(
+                CorporateActionKind.OTHER,
+                id = 7,
+                ticker = "MXRF11",
+                grantedQuantity = "30",
+                rawType = "Atualização",
+                status = CorporateActionStatus.NEEDS_REVIEW,
+            )
+
+        shouldThrow<InvalidCorporateActionResolutionException> {
+            service.resolve(7, CorporateActionResolution(applyAsCredit = true, targetTicker = "CPLE5"))
+        }
+
+        coVerify(exactly = 0) { repository.update(any(), any(), any()) }
+    }
+
+    "applying a credit to a row that carries no grant is rejected" {
+        coEvery { repository.fetchById(7) } returns
+            corporateAction(
+                CorporateActionKind.OTHER,
+                id = 7,
+                ticker = "MXRF11",
+                rawType = "Atualização",
+                status = CorporateActionStatus.NEEDS_REVIEW,
+            )
+
+        shouldThrow<InvalidCorporateActionResolutionException> {
+            service.resolve(7, CorporateActionResolution(applyAsCredit = true))
+        }
+
+        coVerify(exactly = 0) { repository.update(any(), any(), any()) }
+    }
+
+    "applying a credit with a negative per-unit cost is rejected" {
+        coEvery { repository.fetchById(7) } returns
+            corporateAction(
+                CorporateActionKind.OTHER,
+                id = 7,
+                ticker = "MXRF11",
+                grantedQuantity = "30",
+                rawType = "Atualização",
+                status = CorporateActionStatus.NEEDS_REVIEW,
+            )
+
+        shouldThrow<InvalidCorporateActionResolutionException> {
+            service.resolve(
+                7,
+                CorporateActionResolution(applyAsCredit = true, declaredValuePerShare = BigDecimal("-1")),
+            )
+        }
+
+        coVerify(exactly = 0) { repository.update(any(), any(), any()) }
+    }
+
+    "an informational OTHER row with no grant is still acknowledged as handled" {
+        coEvery { repository.fetchById(7) } returns
+            corporateAction(
+                CorporateActionKind.OTHER,
+                id = 7,
+                ticker = "PETR4",
+                rawType = "CDB",
+                status = CorporateActionStatus.NEEDS_REVIEW,
+            )
+        coEvery { repository.update(7, any(), CorporateActionStatus.APPLIED) } returns
+            corporateAction(CorporateActionKind.OTHER, id = 7, rawType = "CDB", status = CorporateActionStatus.APPLIED)
+
+        service.resolve(7, CorporateActionResolution())
+
+        coVerify { repository.update(7, any(), CorporateActionStatus.APPLIED) }
+        coVerify(exactly = 0) { positionService.reproject(any()) }
     }
 
     "resolving a manual review kind records it as handled without ledger effects" {
@@ -723,6 +1176,324 @@ class CorporateActionServiceTest : StringSpec({
         result.applied shouldBe 0
         result.parked shouldBe 0
         coVerify(exactly = 0) { repository.save(any(), any()) }
+    }
+
+    "a brapi split dated near a parked B3 split enriches the B3 row instead of duplicating it" {
+        coEvery { repository.fetchAll() } returns listOf(
+            corporateAction(
+                CorporateActionKind.SPLIT,
+                id = 7,
+                exDate = "2026-10-20",
+                ratio = null,
+                status = CorporateActionStatus.NEEDS_REVIEW,
+            ),
+        )
+        val enriched = slot<CorporateActionCreation>()
+        coEvery { repository.update(7, capture(enriched), CorporateActionStatus.APPLIED) } answers {
+            action(creation = secondArg(), status = CorporateActionStatus.APPLIED)
+        }
+        val brapi = actionCreation(
+            CorporateActionKind.SPLIT,
+            exDate = "2026-10-17",
+            ratio = "4",
+            source = CorporateActionSource.BRAPI,
+        )
+
+        val result = service.applyBrapi(listOf(brapi))
+
+        result.applied shouldBe 1
+        enriched.captured.exDate shouldBe LocalDate.parse("2026-10-20")
+        enriched.captured.ratio?.compareTo(BigDecimal("4")) shouldBe 0
+        coVerify(exactly = 0) { repository.save(any(), any()) }
+    }
+
+    "a brapi event near an already applied B3 event is a no-op, not a duplicate" {
+        coEvery { repository.fetchAll() } returns listOf(
+            corporateAction(
+                CorporateActionKind.SPLIT,
+                exDate = "2026-10-20",
+                ratio = "3",
+                status = CorporateActionStatus.APPLIED,
+            ),
+        )
+
+        val result = service.applyBrapi(
+            listOf(
+                actionCreation(
+                    CorporateActionKind.SPLIT,
+                    exDate = "2026-10-17",
+                    ratio = "3",
+                    source = CorporateActionSource.BRAPI,
+                ),
+            ),
+        )
+
+        result.applied shouldBe 0
+        result.parked shouldBe 0
+        coVerify(exactly = 0) { repository.save(any(), any()) }
+        coVerify(exactly = 0) { repository.update(any(), any(), any()) }
+    }
+
+    // One applied conversion scales the attribution slices exactly once — the counterpart source's
+    // event never settles, so it never scales them a second time.
+    "an applied incorporation scales the attribution slices once" {
+        coEvery { positionService.positionBefore(any<String>(), any()) } returns
+            Position("PETR4", BigDecimal("100"), BigDecimal("10"))
+        coEvery { repository.save(any(), CorporateActionStatus.APPLIED) } answers {
+            action(creation = firstArg(), status = CorporateActionStatus.APPLIED)
+        }
+        coEvery { attributions.fetchBy("PETR4") } returns listOf(
+            Attribution("PETR4", strategyId = 1, quantity = BigDecimal("60")),
+            Attribution("PETR4", strategyId = 2, quantity = BigDecimal("40")),
+        )
+
+        service.importEvents(
+            listOf(
+                actionCreation(
+                    CorporateActionKind.INCORPORATION,
+                    ticker = "PETR4",
+                    targetTicker = "SULA11",
+                    grantedQuantity = "50",
+                ),
+            ),
+        )
+
+        // Ratio = (survivor 100 + grant 50) / combined 200 = 0.75, applied once to each slice.
+        coVerify { attributions.save(Attribution("PETR4", 1, BigDecimal("45"))) }
+        coVerify { attributions.save(Attribution("PETR4", 2, BigDecimal("30"))) }
+        coVerify(exactly = 2) { attributions.save(any()) }
+    }
+
+    // The go-live order: B3's INCORPORATION lands through the Movimentação import, then the brapi
+    // sync reaches the same conversion as a rename-with-ratio. B3 is authoritative, so brapi scales
+    // nothing — a second application would floor the paper below the true single-conversion count.
+    "a brapi rename-with-ratio matching an applied B3 incorporation is a no-op" {
+        coEvery { repository.fetchAll() } returns listOf(
+            corporateAction(
+                CorporateActionKind.INCORPORATION,
+                id = 7,
+                ticker = "RDOR3",
+                targetTicker = "SULA11",
+                ratio = "0.765",
+                grantedQuantity = "765",
+                exDate = "2022-12-27",
+            ),
+        )
+        val brapi = actionCreation(
+            CorporateActionKind.TICKER_CHANGE,
+            ticker = "SULA11",
+            targetTicker = "RDOR3",
+            ratio = "0.765234",
+            exDate = "2022-12-26",
+            source = CorporateActionSource.BRAPI,
+        )
+
+        val result = service.applyBrapi(listOf(brapi))
+
+        result.applied shouldBe 0
+        result.parked shouldBe 0
+        coVerify(exactly = 0) { repository.save(any(), any()) }
+        coVerify(exactly = 0) { repository.update(any(), any(), any()) }
+        coVerify(exactly = 0) { attributions.fetchBy(any()) }
+    }
+
+    "a brapi rename-with-ratio with no B3 counterpart still scales the conversion" {
+        val saved = slot<CorporateActionCreation>()
+        coEvery { repository.save(capture(saved), CorporateActionStatus.APPLIED) } answers {
+            action(creation = firstArg(), status = CorporateActionStatus.APPLIED)
+        }
+        val brapi = actionCreation(
+            CorporateActionKind.TICKER_CHANGE,
+            ticker = "SULA11",
+            targetTicker = "RDOR3",
+            ratio = "0.765234",
+            exDate = "2022-12-26",
+            source = CorporateActionSource.BRAPI,
+        )
+
+        val result = service.applyBrapi(listOf(brapi))
+
+        result.applied shouldBe 1
+        saved.captured.targetTicker shouldBe "RDOR3"
+        coVerify { attributions.fetchBy("SULA11") }
+    }
+
+    "a brapi rename-with-ratio does not dedup an unrelated B3 incorporation" {
+        coEvery { repository.fetchAll() } returns listOf(
+            corporateAction(
+                CorporateActionKind.INCORPORATION,
+                id = 7,
+                ticker = "OUTRA3",
+                targetTicker = "OUTRA11",
+                ratio = "0.5",
+                grantedQuantity = "500",
+                exDate = "2022-12-27",
+            ),
+        )
+        val saved = slot<CorporateActionCreation>()
+        coEvery { repository.save(capture(saved), CorporateActionStatus.APPLIED) } answers {
+            action(creation = firstArg(), status = CorporateActionStatus.APPLIED)
+        }
+        val brapi = actionCreation(
+            CorporateActionKind.TICKER_CHANGE,
+            ticker = "SULA11",
+            targetTicker = "RDOR3",
+            ratio = "0.765234",
+            exDate = "2022-12-26",
+            source = CorporateActionSource.BRAPI,
+        )
+
+        service.applyBrapi(listOf(brapi))
+
+        saved.captured.ticker shouldBe "SULA11"
+    }
+
+    // The reverse order: brapi scaled the conversion first, then the B3 import reaches the same
+    // event. The duplicate B3 row is not applied — exactly one application may scale the book.
+    "a B3 incorporation is not applied when the brapi rename-with-ratio already scaled the conversion" {
+        coEvery { repository.fetchAll() } returns listOf(
+            corporateAction(
+                CorporateActionKind.TICKER_CHANGE,
+                id = 7,
+                ticker = "SULA11",
+                targetTicker = "RDOR3",
+                ratio = "0.765234",
+                exDate = "2022-12-26",
+                source = CorporateActionSource.BRAPI,
+            ),
+        )
+        val b3 = actionCreation(
+            CorporateActionKind.INCORPORATION,
+            ticker = "RDOR3",
+            targetTicker = "SULA11",
+            grantedQuantity = "765",
+            exDate = "2022-12-27",
+        )
+
+        val applied = service.importEvents(listOf(b3))
+
+        applied shouldBe emptyList()
+        coVerify(exactly = 0) { repository.save(any(), any()) }
+        // The B3 row is deduped, so it neither applies nor scales the attribution slices again.
+        coVerify(exactly = 0) { attributions.fetchBy(any()) }
+    }
+
+    "a B3 incorporation applies when the brapi rename-with-ratio is only parked" {
+        coEvery { repository.fetchAll() } returns listOf(
+            corporateAction(
+                CorporateActionKind.TICKER_CHANGE,
+                id = 7,
+                ticker = "SULA11",
+                targetTicker = "RDOR3",
+                ratio = "0.765234",
+                exDate = "2022-12-26",
+                source = CorporateActionSource.BRAPI,
+                status = CorporateActionStatus.NEEDS_REVIEW,
+            ),
+        )
+        val saved = slot<CorporateActionCreation>()
+        coEvery { repository.save(capture(saved), CorporateActionStatus.APPLIED) } answers {
+            action(creation = firstArg(), status = CorporateActionStatus.APPLIED)
+        }
+        val b3 = actionCreation(
+            CorporateActionKind.INCORPORATION,
+            ticker = "RDOR3",
+            targetTicker = "SULA11",
+            grantedQuantity = "765",
+            exDate = "2022-12-27",
+        )
+
+        service.importEvents(listOf(b3))
+
+        saved.captured.kind shouldBe CorporateActionKind.INCORPORATION
+    }
+
+    "a brapi event outside the match window stays a separate event" {
+        coEvery { repository.fetchAll() } returns listOf(
+            corporateAction(
+                CorporateActionKind.SPLIT,
+                exDate = "2026-10-20",
+                ratio = null,
+                status = CorporateActionStatus.NEEDS_REVIEW,
+            ),
+        )
+        val saved = slot<CorporateActionCreation>()
+        coEvery { repository.save(capture(saved), CorporateActionStatus.APPLIED) } answers {
+            action(creation = firstArg(), status = CorporateActionStatus.APPLIED)
+        }
+        val brapi = actionCreation(
+            CorporateActionKind.SPLIT,
+            exDate = "2026-09-01",
+            ratio = "2",
+            source = CorporateActionSource.BRAPI,
+        )
+
+        val result = service.applyBrapi(listOf(brapi))
+
+        result.applied shouldBe 1
+        saved.captured.exDate shouldBe LocalDate.parse("2026-09-01")
+        coVerify(exactly = 0) { repository.update(any(), any(), any()) }
+    }
+
+    "enrichment keeps a parked bonus's zero declared value and fills only the factor" {
+        coEvery { repository.fetchAll() } returns listOf(
+            corporateAction(
+                CorporateActionKind.BONUS_SHARES,
+                id = 7,
+                exDate = "2026-10-20",
+                ratio = null,
+                declaredValuePerShare = "0",
+                status = CorporateActionStatus.NEEDS_REVIEW,
+            ),
+        )
+        val enriched = slot<CorporateActionCreation>()
+        coEvery { repository.update(7, capture(enriched), any()) } answers {
+            action(creation = secondArg(), status = thirdArg())
+        }
+        val brapi = actionCreation(
+            CorporateActionKind.BONUS_SHARES,
+            exDate = "2026-10-17",
+            ratio = "0.02",
+            source = CorporateActionSource.BRAPI,
+        )
+
+        val result = service.applyBrapi(listOf(brapi))
+
+        enriched.captured.declaredValuePerShare?.compareTo(BigDecimal.ZERO) shouldBe 0
+        enriched.captured.ratio?.compareTo(BigDecimal("0.02")) shouldBe 0
+        result.applied shouldBe 1
+    }
+
+    "two brapi events matching one B3 row in a batch settle it once" {
+        coEvery { repository.fetchAll() } returns listOf(
+            corporateAction(
+                CorporateActionKind.SPLIT,
+                id = 7,
+                exDate = "2026-10-20",
+                ratio = null,
+                status = CorporateActionStatus.NEEDS_REVIEW,
+            ),
+        )
+        coEvery { repository.update(7, any(), CorporateActionStatus.APPLIED) } answers {
+            action(creation = secondArg(), status = CorporateActionStatus.APPLIED)
+        }
+        val first = actionCreation(
+            CorporateActionKind.SPLIT,
+            exDate = "2026-10-17",
+            ratio = "4",
+            source = CorporateActionSource.BRAPI,
+        )
+        val second = actionCreation(
+            CorporateActionKind.SPLIT,
+            exDate = "2026-10-18",
+            ratio = "4",
+            source = CorporateActionSource.BRAPI,
+        )
+
+        val result = service.applyBrapi(listOf(first, second))
+
+        result.applied shouldBe 1
+        coVerify(exactly = 1) { repository.update(7, any(), CorporateActionStatus.APPLIED) }
     }
 })
 

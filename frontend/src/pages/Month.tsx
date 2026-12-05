@@ -1,8 +1,8 @@
 import { type FormEvent, type ReactNode, useState } from "react";
 import { Link } from "react-router-dom";
 import {
-  useCloseMonth,
   useClosedMonths,
+  useCloseMonth,
   useCurrentMonth,
   useMonthPeriodRange,
   useMonthSnapshot,
@@ -24,9 +24,10 @@ import type {
 } from "../api/types.ts";
 import { Button } from "../components/Button.tsx";
 import { Chip } from "../components/Chip.tsx";
-import { CLOSE_NON_BLOCKING_NOTE, CloseGateReason } from "../components/CloseGateReason.tsx";
 import { ClosedMonthStats } from "../components/ClosedMonthStats.tsx";
+import { CLOSE_NON_BLOCKING_NOTE, CloseGateReason } from "../components/CloseGateReason.tsx";
 import { FrozenOrders } from "../components/FrozenOrders.tsx";
+import { HistoricalCloseNotice } from "../components/HistoricalCloseNotice.tsx";
 import { Kpi } from "../components/Kpi.tsx";
 import { MonthOpener } from "../components/MonthOpener.tsx";
 import { FIELD, NumberField } from "../components/NumberField.tsx";
@@ -35,8 +36,9 @@ import { type Column, Table } from "../components/Table.tsx";
 import { cn } from "../lib/cn.ts";
 import { monthKey, todayIso } from "../lib/dates.ts";
 import {
-  closeGateView,
+  closeActionLabel,
   closedMonthSummary,
+  closeGateView,
   decidedTransferNoun,
   decidedTransfers,
   pendingTransferNoun,
@@ -47,12 +49,11 @@ import { subClassLabel } from "../lib/fixedIncome.ts";
 import { formatCurrency, formatNumber, formatPercent } from "../lib/format.ts";
 import {
   ASSET_CLASSES,
-  type MonthFormState,
-  type TargetsFormState,
   addStrategyRow,
   addTickerRow,
   assetClassLabel,
   isBackdatedPeriod,
+  type MonthFormState,
   monthFormFrom,
   monthPeriodLabel,
   monthStatusLabel,
@@ -60,6 +61,7 @@ import {
   remainingLegacyShares,
   removeStrategyRow,
   removeTickerRow,
+  type TargetsFormState,
   targetsFormFrom,
   toMonthUpdate,
   toTargets,
@@ -76,16 +78,16 @@ import {
 } from "../lib/orders.ts";
 import {
   type ChainPreviewRow,
-  PLAN_STEPS_TOTAL,
-  type PlanStep,
-  type PlanStepKey,
   chainPreview,
   doneStepCount,
   firstUnfinishedStep,
   hasPersistedPlan,
+  PLAN_STEPS_TOTAL,
+  type PlanStep,
+  type PlanStepKey,
   planSteps,
 } from "../lib/plan.ts";
-import { ROUTES, portfolioHistoryDetail } from "../lib/routes.ts";
+import { portfolioHistoryDetail, ROUTES } from "../lib/routes.ts";
 
 // Plano / Mês · Mês atual (issue #388): the six-step month, opened on its first unfinished step. The
 // rail is the only step list — the body renders the active step's form, and a concluded step
@@ -183,7 +185,7 @@ function MonthPlan({
   const first = firstUnfinishedStep(steps);
   const [activeKey, setActiveKey] = useState<PlanStepKey>(first.key);
   const active = steps.find((step) => step.key === activeKey) ?? first;
-  const backdated = isBackdatedPeriod(current.month.period, currentPeriod);
+  const historical = isBackdatedPeriod(current.month.period, currentPeriod);
 
   return (
     <div data-testid="month-plan">
@@ -191,7 +193,7 @@ function MonthPlan({
         <Chip tone={current.month.status === "OPEN" ? "green" : "neutral"}>
           {monthStatusLabel(current.month.status)}
         </Chip>
-        {backdated && <Chip tone="amber">histórico — sem fechamento</Chip>}
+        {historical && <Chip tone="amber">histórico</Chip>}
         {stale && <Chip tone="amber">plano desatualizado</Chip>}
         <span className="font-cond text-[15px] font-semibold">
           {monthPeriodLabel(current.month.period)}
@@ -237,7 +239,12 @@ function MonthPlan({
           {active.key === "execution" && <ExecutionStep orders={orders} />}
           {active.key === "transfer" && <TransferStep orders={orders} />}
           {active.key === "close" && (
-            <CloseStep orders={orders} backdated={backdated} onClosed={onClosed} />
+            <CloseStep
+              orders={orders}
+              period={current.month.period}
+              historical={historical}
+              onClosed={onClosed}
+            />
           )}
         </div>
       </div>
@@ -658,18 +665,20 @@ function TransferStep({ orders }: { orders: OrderList | null }) {
 // close the month without leaving Mês atual.
 function CloseStep({
   orders,
-  backdated,
+  period,
+  historical,
   onClosed,
 }: {
   orders: OrderList | null;
-  backdated: boolean;
+  period: string;
+  historical: boolean;
   onClosed: (snapshot: Snapshot) => void;
 }) {
   const close = useCloseMonth();
   const pending = pendingTransfers(orders);
   const gate = closeGateView({
     hasOpenMonth: true,
-    backdated,
+    historical,
     gateReady: true,
     pendingCount: pending.length,
   });
@@ -688,6 +697,8 @@ function CloseStep({
         </Link>
       }
     >
+      {gate.historical && <HistoricalCloseNotice period={period} />}
+
       <CloseGateReason gate={gate} />
 
       {gate.blocked && (
@@ -705,11 +716,7 @@ function CloseStep({
         disabled={!canClose}
         onClick={handleClose}
       >
-        {close.isPending
-          ? "Fechando…"
-          : gate.state === "backdated"
-            ? "Só o mês atual pode ser fechado"
-            : "Fechar mês"}
+        {close.isPending ? "Fechando…" : closeActionLabel(gate.historical)}
       </Button>
 
       {close.error && <p className="mt-2 text-[12.5px] text-tax">{close.error.message}</p>}

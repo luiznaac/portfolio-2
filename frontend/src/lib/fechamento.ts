@@ -42,14 +42,15 @@ export function decidedTransferNoun(count: number): string {
   return count === 1 ? "transferência decidida" : "transferências decididas";
 }
 
-// The close screen's one gate rule: only an undecided transfer refuses the close. The view carries
-// the title and the stated reason the page renders, so the gate cannot drift between Fechamentos and
-// step 6 on Mês atual.
-export type CloseGateState = "no-month" | "backdated" | "checking" | "pending" | "ready";
+// The close screen's one gate rule: only an undecided transfer refuses the close. A historical month
+// is not a refusal — it closes like any other, valued as of its last day — so it renders a notice,
+// never a disabled line. The view carries the title, the stated reason and the historical flag so the
+// gate cannot drift between Fechamentos and step 6 on Mês atual.
+export type CloseGateState = "no-month" | "checking" | "pending" | "historical" | "ready";
 
 export interface CloseGateInput {
   hasOpenMonth: boolean;
-  backdated: boolean;
+  historical: boolean;
   gateReady: boolean;
   pendingCount: number;
 }
@@ -58,6 +59,8 @@ export interface CloseGateView {
   state: CloseGateState;
   title: string;
   detail: string;
+  // A historical month still closes, valued at its last day; the page renders the as-of notice.
+  historical: boolean;
   // The current inbox says a refusal is likely. The close is still attemptable: its refresh is the
   // authority, and it can finalise a stale proposal the pre-close read still shows as pending.
   blocked: boolean;
@@ -70,16 +73,7 @@ export function closeGateView(input: CloseGateInput): CloseGateView {
       state: "no-month",
       title: "Nenhum mês aberto",
       detail: "Abra um mês para fechá-lo.",
-      blocked: true,
-      canClose: false,
-    };
-  }
-  if (input.backdated) {
-    return {
-      state: "backdated",
-      title: "Só o mês atual pode ser fechado",
-      detail:
-        "Um mês histórico é apenas de planejamento: o fechamento congela o mês atual, nunca o passado importado.",
+      historical: false,
       blocked: true,
       canClose: false,
     };
@@ -89,6 +83,7 @@ export function closeGateView(input: CloseGateInput): CloseGateView {
       state: "checking",
       title: "Verificando transferências",
       detail: "A trava do fechamento só é confiável depois de ler a caixa de transferências.",
+      historical: input.historical,
       blocked: true,
       canClose: false,
     };
@@ -99,8 +94,20 @@ export function closeGateView(input: CloseGateInput): CloseGateView {
       title: "Fechamento bloqueado: transferência pendente",
       detail:
         "O fechamento recalcula o plano antes de decidir — é esse refresh que finaliza as transferências (autoaprovando as abaixo de R$ 500). Se sobrar uma pendente, o fechamento é recusado; recusar é uma decisão e libera o fechamento.",
+      historical: input.historical,
       blocked: true,
       // The attempt must run: the refresh is what finalises the transfers before the gate decides.
+      canClose: true,
+    };
+  }
+  if (input.historical) {
+    return {
+      state: "historical",
+      title: "Fechamento histórico",
+      detail:
+        "O Snapshot será avaliado no último dia do mês e o livro replayed até essa data — não o livro de hoje. Depois de fechado, o mês não pode ser editado.",
+      historical: true,
+      blocked: false,
       canClose: true,
     };
   }
@@ -109,9 +116,21 @@ export function closeGateView(input: CloseGateInput): CloseGateView {
     title: "Pronto para fechar",
     detail:
       "O refresh do fechamento finaliza as transferências (autoaprovando as abaixo de R$ 500) e não encontra nenhuma pendente. Fechar recalcula, grava o snapshot e trava o mês.",
+    historical: false,
     blocked: false,
     canClose: true,
   };
+}
+
+// The amber notice the close screens render for a historical month: it names the exact as-of date the
+// snapshot freezes so the choice is explicit before the irreversible write.
+export function historicalCloseNotice(periodEnd: string): string {
+  return `Fechamento histórico. O Snapshot será avaliado com as cotações de ${periodEnd} e o livro reconstruído até essa data — não o livro de hoje. Movimentos posteriores não entram.`;
+}
+
+// The close button's one label rule, shared by Fechamentos and step 6.
+export function closeActionLabel(historical: boolean): string {
+  return historical ? "Fechar mês histórico" : "Fechar mês";
 }
 
 export type CloseNonBlockingKey =

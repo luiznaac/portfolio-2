@@ -387,6 +387,37 @@ class ImportControllerTest : DescribeSpec({
                 ObjectMapper().readTree(response.bodyAsText()).get("status").asText() shouldBe "REVIEWED"
             }
         }
+
+        it("carries the custody snapshot date from the as_of query parameter") {
+            val service = mockk<ImportService>()
+            val asOf = LocalDate.parse("2020-02-28")
+            coEvery { service.review(1, asOf) } returns reviewedImport.copy(snapshotDate = asOf)
+
+            testApplication {
+                application { installRoutes(ImportController(service, ImportParserResolver(emptyList()))) }
+
+                val response = client.post("/imports/1/review?as_of=2020-02-28")
+
+                response.status shouldBe HttpStatusCode.OK
+                ObjectMapper().readTree(response.bodyAsText()).get("snapshot_date").asText() shouldBe "2020-02-28"
+                coVerify(exactly = 1) { service.review(1, asOf) }
+            }
+        }
+
+        it("rejects a malformed snapshot date with the canonical 400") {
+            val service = mockk<ImportService>()
+
+            testApplication {
+                application { installRoutes(ImportController(service, ImportParserResolver(emptyList()))) }
+
+                val response = client.post("/imports/1/review?as_of=no-date")
+
+                response.status shouldBe HttpStatusCode.BadRequest
+                ObjectMapper().readTree(response.bodyAsText()).get("error").asText() shouldBe
+                    "invalid-parameter"
+                coVerify(exactly = 0) { service.review(any(), any()) }
+            }
+        }
     }
 
     describe("applying an import") {

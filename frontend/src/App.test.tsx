@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, within } from "@testing-library/react";
-import { type RouteObject, RouterProvider, createMemoryRouter } from "react-router-dom";
+import { createMemoryRouter, type RouteObject, RouterProvider } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { routes } from "./App.tsx";
 import { monthPeriodLabel } from "./lib/month.ts";
-import { ROUTES, STRATEGY_DETAIL_TABS, resolveCrumb } from "./lib/routes.ts";
+import { ROUTES, resolveCrumb, STRATEGY_DETAIL_TABS } from "./lib/routes.ts";
 
 // The route-table smoke harness: render every registered route against loading queries, so a route
 // with a broken element or a missing page head fails here. The harness derives the paths from

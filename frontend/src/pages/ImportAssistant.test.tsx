@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -27,6 +27,9 @@ const state = vi.hoisted(() => ({
   applied: null as ImportApplyResult | null,
   reviewCalls: 0,
   applyCalls: 0,
+  reviewInput: null as { importId: number; asOf?: string } | null,
+  applyInput: null as number | null,
+  positionsAsOf: undefined as string | undefined,
   strategies: [] as Strategy[],
   editions: [] as Edition[],
   positions: [] as Position[],
@@ -47,7 +50,10 @@ vi.mock("../api/queries.ts", () => ({
   }),
   useImport: () => ({ data: state.record ?? undefined, isLoading: false }),
   useImportRows: () => ({ data: state.rows, isLoading: false }),
-  usePositions: () => ({ data: state.positions, isLoading: false }),
+  usePositions: (_enabled?: boolean, asOf?: string) => {
+    state.positionsAsOf = asOf;
+    return { data: state.positions, isLoading: false };
+  },
   useConfirmImportRowTicker: () => ({
     mutate: (input: { importId: number; rowId: number; ticker: string }) => {
       state.tickerConfirmation = input;
@@ -57,16 +63,25 @@ vi.mock("../api/queries.ts", () => ({
     variables: undefined,
   }),
   useReviewImport: () => ({
-    mutate: (_id: number, options?: { onSuccess?: (value: unknown) => void }) => {
+    mutate: (
+      input: { importId: number; asOf?: string },
+      options?: { onSuccess?: (value: unknown) => void },
+    ) => {
       state.reviewCalls += 1;
-      if (state.reviewed) options?.onSuccess?.(state.reviewed);
+      state.reviewInput = input;
+      if (state.reviewed) {
+        // The real query refetches the record, which now carries the confirmed snapshot date.
+        state.record = state.reviewed;
+        options?.onSuccess?.(state.reviewed);
+      }
     },
     isPending: false,
     error: null,
   }),
   useApplyImport: () => ({
-    mutate: (_id: number, options?: { onSuccess?: (value: unknown) => void }) => {
+    mutate: (id: number, options?: { onSuccess?: (value: unknown) => void }) => {
       state.applyCalls += 1;
+      state.applyInput = id;
       if (state.applied) options?.onSuccess?.(state.applied);
     },
     isPending: false,
@@ -219,6 +234,9 @@ beforeEach(() => {
   state.applied = null;
   state.reviewCalls = 0;
   state.applyCalls = 0;
+  state.reviewInput = null;
+  state.applyInput = null;
+  state.positionsAsOf = undefined;
   state.strategies = [];
   state.editions = [];
   state.positions = [];
@@ -461,6 +479,39 @@ describe("the import assistant", () => {
 
     expect(state.applyCalls).toBe(1);
     expect(screen.getByTestId("location").textContent).toBe("/ativos/positions");
+  });
+
+  it("carries the snapshot date from the review into the dated positions read and the record", async () => {
+    state.record = importRecord("STAGED", "POSITIONS");
+    state.reviewed = { ...importRecord("REVIEWED", "POSITIONS"), snapshot_date: "2020-02-28" };
+    state.applied = {
+      record: { ...importRecord("APPLIED", "POSITIONS"), snapshot_date: "2020-02-28" },
+      applied: 1,
+      rejected: 0,
+      skipped_duplicate: 0,
+    };
+    state.rows = [custodyRow(1, "PETR4", 120)];
+    state.positions = [custodyPosition("PETR4", 100)];
+    const user = userEvent.setup();
+    renderAssistant("/imports/assistant/7");
+
+    expect(state.positionsAsOf).toBeUndefined();
+    fireEvent.change(screen.getByTestId("snapshot-date"), {
+      target: { value: "2020-02-28" },
+    });
+
+    expect(state.positionsAsOf).toBe("2020-02-28");
+    expect(screen.getByText(/usam o livro até esta data/)).toBeDefined();
+
+    await user.click(screen.getByRole("button", { name: "Continuar →" }));
+
+    expect(state.reviewInput).toEqual({ importId: 7, asOf: "2020-02-28" });
+    // The record now carries the date, so the apply step reads it back rather than today.
+    expect(screen.getByText("28/02/2020")).toBeDefined();
+
+    await user.click(screen.getByRole("button", { name: /Aplicar/ }));
+
+    expect(state.applyInput).toBe(7);
   });
 
   it("stages an XP report against its strategy and renders the edition diff", async () => {

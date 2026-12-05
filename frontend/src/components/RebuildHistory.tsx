@@ -24,6 +24,7 @@ import {
 } from "../lib/history.ts";
 import { Button } from "./Button.tsx";
 import { Chip } from "./Chip.tsx";
+import { DateField } from "./DateField.tsx";
 import { Panel } from "./Panel.tsx";
 
 // Ativos · Negócios hosts ledger reconstruction (issue #379): adoption seeds, the backfill replay and
@@ -209,12 +210,11 @@ function AdoptionStep({
                       />
                     </td>
                     <td className="px-3 py-1.5">
-                      <input
+                      <DateField
                         aria-label={`Data ${draft.ticker}`}
                         data-testid={`adoption-date-${draft.ticker}`}
-                        type="date"
                         value={draft.dateInput ?? defaultDate}
-                        onChange={(event) => update(draft.key, { dateInput: event.target.value })}
+                        onChange={(dateInput) => update(draft.key, { dateInput })}
                         className="rounded-sm border border-line bg-surface-2 px-2 py-1 font-mono text-[13px]"
                       />
                     </td>
@@ -278,13 +278,7 @@ function resolveDraft(
 }
 
 // The two reconstruction uploads share one look: a labelled .xlsx picker beside the action it enables.
-function FileField({
-  label,
-  onFile,
-}: {
-  label: string;
-  onFile: (file: File | null) => void;
-}) {
+function FileField({ label, onFile }: { label: string; onFile: (file: File | null) => void }) {
   return (
     <label className="flex flex-col gap-1 text-[11.5px] text-ink-dim">
       {label}

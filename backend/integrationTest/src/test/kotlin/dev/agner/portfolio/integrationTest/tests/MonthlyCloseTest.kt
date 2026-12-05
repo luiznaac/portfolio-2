@@ -87,6 +87,57 @@ class MonthlyCloseTest : StringSpec({
         }
     }
 
+    "closing a past month freezes the book as of its last day, not today's" {
+        val institution = getBean<InstitutionService>().create(InstitutionCreation("XP INVESTIMENTOS"))
+        getBean<TradeService>().createManual(
+            TradeCreation(
+                ticker = "ITUB4",
+                side = TradeSide.BUY,
+                date = LocalDate.parse("2026-09-05"),
+                venue = "VISTA",
+                quantity = BigDecimal("100"),
+                unitPrice = BigDecimal("10"),
+                institutionId = institution.id,
+            ),
+        )
+        getBean<ICatalogRepository>().upsertAll(listOf(catalogEntry("ITUB4")))
+        // A Sep month-end close and a much later Oct close: the snapshot must take the Sep one.
+        getBean<IQuoteRepository>().upsertAll(
+            listOf(
+                quoteOn("ITUB4", "2026-09-30", "12"),
+                quoteOn("ITUB4", "2026-10-20", "99"),
+            ),
+        )
+        val month = getBean<MonthService>().open(
+            MonthCreation(
+                period = YearMonth.parse("2026-09"),
+                capital = BigDecimal("5000"),
+                floor = BigDecimal.ZERO,
+            ),
+        )
+        getBean<MonthService>().replaceCurrentTargets(
+            Targets(
+                classes = listOf(ClassTarget(AssetClass.ACOES, BigDecimal("100"))),
+                strategies = emptyList(),
+                subClasses = emptyList(),
+                tickers = emptyList(),
+            ),
+        )
+
+        val response = getBean<HttpClient>().post("${appBaseUrl()}/month/current/close")
+
+        response.status shouldBe HttpStatusCode.OK
+        val persisted = getBean<ISnapshotRepository>().fetchByMonth(month.month.id)!!
+        persisted.state.period shouldBe YearMonth.parse("2026-09")
+        persisted.state.holdings.single().ticker shouldBe "ITUB4"
+        persisted.state.holdings.single().quantity.compareTo(BigDecimal("100")) shouldBe 0
+        val acoes = persisted.state.classes.first { it.assetClass == AssetClass.ACOES }
+        // 100 units × the 2026-09-30 close (R$ 12), never the later R$ 99 close.
+        acoes.actual.compareTo(BigDecimal("1200.00")) shouldBe 0
+        persisted.state.caixa.compareTo(BigDecimal("3800.00")) shouldBe 0
+        getBean<MonthService>().fetchCurrent() shouldBe null
+    }
+
     "closing the month freezes a slice per strategy, the bucket included" {
         val (monthId, bucketId) = openMonthWithAttributedHolding()
 
@@ -221,10 +272,12 @@ private fun catalogEntry(ticker: String) = CatalogEntry(
     lastSeen = LocalDate.parse("2026-10-05"),
 )
 
-private fun quote(ticker: String) = Quote(
+private fun quote(ticker: String) = quoteOn(ticker, "2026-10-05", "10")
+
+private fun quoteOn(ticker: String, date: String, close: String) = Quote(
     ticker = ticker,
-    date = LocalDate.parse("2026-10-05"),
-    close = BigDecimal("10"),
+    date = LocalDate.parse(date),
+    close = BigDecimal(close),
     source = QuoteSource.COTAHIST,
 )
 

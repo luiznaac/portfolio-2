@@ -50,7 +50,9 @@ class ImportService(
 
     // Re-importing the identical file is a no-op: the hash is the file's identity, so the existing
     // import (whatever its status) is returned untouched rather than staged again, and `created`
-    // tells the caller whether this request made it. The destination is recorded with the file so a
+    // tells the caller whether this request made it. The one exception is a pending import that
+    // staged no rows: that is a file a parser claimed but could not read, not the file's identity, so
+    // the same bytes are read again and replace it. The destination is recorded with the file so a
     // parked session can resume and an apply can land on the object the record names. A destination
     // whose own pipeline has not landed yet is refused before anything is written.
     suspend fun stage(
@@ -61,15 +63,35 @@ class ImportService(
         destination: ImportDestination,
         original: ByteArray? = null,
     ): StagingResult {
-        repository.fetchByHash(fileHash)?.let { return StagingResult(it, created = false) }
+        val existing = repository.fetchByHash(fileHash)
+        if (existing != null && !replacesEmptyStaging(existing, rows)) {
+            return StagingResult(existing, created = false)
+        }
         requireSupported(destination)
-        return StagingResult(
-            repository.save(
-                ImportCreation(source, fileName, fileHash, resolveDescriptions(rows), destination, original),
-            ),
-            created = true,
+        val creation = ImportCreation(
+            source,
+            fileName,
+            fileHash,
+            resolveDescriptions(rows),
+            destination,
+            original,
         )
+        val saved = if (existing == null) {
+            repository.save(creation)
+        } else {
+            // Delete and re-save together so the unique hash index never sees both rows.
+            transaction.execute {
+                repository.deleteStaging(existing.id)
+                repository.save(creation)
+            }
+        }
+        return StagingResult(saved, created = true)
     }
+
+    // A pending import with no rows is a parser's empty read; a pending or applied import that
+    // already carries rows keeps the idempotent no-op.
+    private suspend fun replacesEmptyStaging(existing: Import, rows: List<ImportRowPayload>): Boolean =
+        rows.isNotEmpty() && existing.status.isPending && repository.fetchRows(existing.id).isEmpty()
 
     // A broker note prints an asset description rather than a ticker. The parser keeps the raw
     // description, and this boundary resolves it once through the Broker Asset Alias — against the
@@ -105,7 +127,8 @@ class ImportService(
     suspend fun confirmTicker(importId: Int, rowId: Int, ticker: String): ImportRow? {
         val import = repository.fetchById(importId) ?: return null
         requirePending(import)
-        val row = repository.fetchRows(importId).find { it.id == rowId } ?: return null
+        val rows = repository.fetchRows(importId)
+        val row = rows.find { it.id == rowId } ?: return null
         val rawDescription = row.rawDescription
             ?.takeIf { row.ticker == null }
             ?: throw ImportRowNotConfirmableException(rowId)
@@ -115,20 +138,32 @@ class ImportService(
         }
         val institution = institutionService.create(InstitutionCreation(row.institutionName))
 
-        // The alias and the row move together: a failed row update must not leave an alias the
+        val descriptionKey = rawDescription.normalizedBrokerDescription()
+
+        // Confirming one row answers the description for the whole file: every other unresolved row
+        // that normalizes to the same key gets the same ticker, so repeated lines ask once.
+        val siblings = rows.filter { candidate ->
+            candidate.id != row.id &&
+                candidate.ticker == null &&
+                candidate.rawDescription?.normalizedBrokerDescription() == descriptionKey
+        }
+
+        // The alias and the rows move together: a failed row update must not leave an alias the
         // review never confirmed.
         transaction.execute {
             brokerAssetAliasService.confirm(
                 institutionId = institution.id,
-                normalizedDescription = rawDescription.normalizedBrokerDescription(),
+                normalizedDescription = descriptionKey,
                 ticker = normalizedTicker,
             )
-            repository.updateRowTicker(
-                importId = importId,
-                rowId = rowId,
-                ticker = normalizedTicker,
-                error = if (row.descriptionErrorAnswered()) null else row.error,
-            )
+            (listOf(row) + siblings).forEach { candidate ->
+                repository.updateRowTicker(
+                    importId = importId,
+                    rowId = candidate.id,
+                    ticker = normalizedTicker,
+                    error = if (candidate.descriptionErrorAnswered()) null else candidate.error,
+                )
+            }
         }
         return fetchRows(importId)?.find { it.id == rowId }
     }
@@ -181,34 +216,44 @@ class ImportService(
             }
         }
 
-    suspend fun review(id: Int): Import? {
+    // The review transition. `asOf` is a custody snapshot's own date, confirmed here and persisted on
+    // the record so the apply — and a resumed session — reads it without the owner re-entering it.
+    // A ledger import carries no date.
+    suspend fun review(id: Int, asOf: LocalDate? = null): Import? {
         val import = repository.fetchById(id) ?: return null
         requireStatus(import, ImportStatus.STAGED)
-        return repository.updateStatus(id, ImportStatus.REVIEWED)
+        // Only a custody snapshot has a date; a ledger import that received one in the query stays
+        // dateless, so the record never claims a snapshot it is not.
+        val snapshotDate = asOf?.takeIf { import.destination.objectType == ImportDestinationObject.POSITIONS }
+        return repository.review(id, snapshotDate)
     }
 
     // Apply materializes the reviewed rows into the destination named by the record. A ledger
     // import writes trades; a custody snapshot overwrites positions and opens a GAP per divergence.
+    // A custody record's snapshot date (captured at review) makes the deltas measured against the
+    // ledger through that day and dates the GAPs with it; without one, the comparison keeps the
+    // current today projection.
     suspend fun apply(id: Int): ImportApplyResult? {
         val import = repository.fetchById(id) ?: return null
         requireStatus(import, ImportStatus.REVIEWED)
 
         return when (import.destination.objectType) {
             ImportDestinationObject.TRADES -> applyTrades(import)
-            ImportDestinationObject.POSITIONS -> applyCustody(import)
+            ImportDestinationObject.POSITIONS -> applyCustody(import, import.snapshotDate)
             else -> throw UnsupportedImportDestinationException(import.destination)
         }
     }
 
     // Each error-free row becomes a trade unless reconciliation says the ledger already holds it.
     // Unknown tickers auto-enter the catalog and institutions auto-create on first sight. Rows are
-    // grouped by institution name to create/fetch each institution once, and by natural tuple so
-    // the occurrence walk sees one tuple's rows together. A manual trade the import matches is
-    // skipped and marked confirmed by B3; an occurrence the ledger already holds is skipped (dedup).
-    // Flagged rows are skipped, so a row-level problem never blocks the batch. Every row's outcome
-    // is persisted, so the rejected rows stay visible as the retry batch. The whole batch runs in one
-    // transaction, so a failure part way through cannot leave a half-applied ledger behind a
-    // still-REVIEWED import.
+    // grouped by institution name to create/fetch each institution once, then the whole batch is
+    // reconciled: the service groups it by natural tuple for the occurrence walk, writes every
+    // tuple, and reprojects each affected paper once. A manual trade the import
+    // matches is skipped and marked confirmed by B3; an occurrence the ledger already holds is
+    // skipped (dedup). Flagged rows are skipped, so a row-level problem never blocks the batch.
+    // Every row's outcome is persisted, so the rejected rows stay visible as the retry batch. The
+    // whole batch runs in one transaction, so a failure part way through cannot leave a half-applied
+    // ledger behind a still-REVIEWED import.
     private suspend fun applyTrades(import: Import): ImportApplyResult = transaction.execute {
         val rows = repository.fetchRows(import.id).withSituations()
         val errorFreeRows = rows.filter { it.error == null }
@@ -232,24 +277,23 @@ class ImportService(
                 grouped.map { it.toCreation(institution.id) }
             }
 
-        creations
-            .groupBy { it.naturalKey() }
-            .forEach { (key, grouped) -> tradeService.reconcile(key, grouped) }
+        tradeService.reconcile(creations)
 
         completeApply(import.id, rows.outcomes())
     }
 
     // A custody snapshot is state-like: every error-free line overwrites its ticker's position and
     // a delta the ledger cannot explain opens a GAP. A divergence never blocks the batch — the GAP
-    // is the reconciliation queue (Ativos · Lacunas), not a failure.
-    private suspend fun applyCustody(import: Import): ImportApplyResult = transaction.execute {
+    // is the reconciliation queue (Ativos · Lacunas), not a failure. A dated snapshot is measured
+    // against the book through its own day, so a trade after that day never explains the delta.
+    private suspend fun applyCustody(import: Import, asOf: LocalDate?): ImportApplyResult = transaction.execute {
         val rows = repository.fetchRows(import.id)
         val errorFreeRows = rows.filter { it.error == null }
         errorFreeRows.map { it.requireTicker() }.distinct().forEach { ticker ->
             catalogService.upsertTicker(ticker)
         }
 
-        custodySnapshot.apply(errorFreeRows.map { CustodyPosition(it.requireTicker(), it.quantity) })
+        custodySnapshot.apply(errorFreeRows.map { CustodyPosition(it.requireTicker(), it.quantity) }, asOf)
 
         completeApply(
             import.id,

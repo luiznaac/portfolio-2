@@ -7,10 +7,9 @@ import io.ktor.http.content.forEachPart
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.request.receiveMultipart
 import io.ktor.server.response.respond
-import io.ktor.utils.io.readRemaining
+import io.ktor.utils.io.toByteArray
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
-import kotlinx.io.readByteArray
 
 // Client-driven path parsing: an absent or non-numeric segment must surface as a domain error
 // (mapped to 400) instead of a NumberFormatException/KotlinNullPointerException 500. Unlike the
@@ -79,11 +78,11 @@ internal suspend fun ApplicationCall.receiveUpload(): UploadedFile {
             is PartData.FormItem -> formItems[part.name.orEmpty()] = part.value
             is PartData.FileItem -> {
                 fileName = part.originalFileName.orEmpty()
-                content = part.provider().readRemaining().readByteArray()
+                content = part.provider().toByteArray()
             }
             else -> Unit
         }
-        part.dispose()
+        part.release()
     }
 
     return UploadedFile(fileName, content, formItems)

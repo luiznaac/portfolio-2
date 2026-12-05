@@ -72,6 +72,39 @@ class ImportServiceTest : StringSpec({
         coVerify(exactly = 0) { repository.save(any()) }
     }
 
+    "stage should keep the no-op for a pending import that already has rows" {
+        coEvery { repository.fetchByHash(HASH) } returns stagedImport
+        coEvery { repository.fetchRows(stagedImport.id) } returns listOf(row)
+
+        service.stage(ImportSource.B3_TRADES, "neg.xlsx", HASH, listOf(payload), destination) shouldBe
+            StagingResult(stagedImport, created = false)
+
+        coVerify(exactly = 0) { repository.deleteStaging(any()) }
+        coVerify(exactly = 0) { repository.save(any()) }
+    }
+
+    "stage should replace a pending import that staged no rows so a fixed parser can read the same bytes" {
+        coEvery { repository.fetchByHash(HASH) } returns stagedImport
+        coEvery { repository.fetchRows(stagedImport.id) } returns emptyList()
+        coEvery { repository.save(any()) } returns stagedImport
+
+        service.stage(ImportSource.RICO_NOTES, "nota.pdf", HASH, listOf(payload), destination) shouldBe
+            StagingResult(stagedImport, created = true)
+
+        coVerify(exactly = 1) { repository.deleteStaging(stagedImport.id) }
+        coVerify(exactly = 1) { repository.save(any()) }
+        transaction.count shouldBe 1
+    }
+
+    "stage should leave a failed staging alone rather than replace it" {
+        coEvery { repository.fetchByHash(HASH) } returns failedImport
+
+        service.stage(ImportSource.B3_TRADES, "neg.xlsx", HASH, listOf(payload), destination) shouldBe
+            StagingResult(failedImport, created = false)
+
+        coVerify(exactly = 0) { repository.deleteStaging(any()) }
+    }
+
     "stage should persist a new staged import with its destination, original and rows" {
         coEvery { repository.fetchByHash(HASH) } returns null
         val captured = slot<ImportCreation>()
@@ -219,11 +252,34 @@ class ImportServiceTest : StringSpec({
 
     "review should move a staged import to reviewed" {
         coEvery { repository.fetchById(1) } returns stagedImport
-        coEvery { repository.updateStatus(1, ImportStatus.REVIEWED) } returns reviewedImport
+        coEvery { repository.review(1, null) } returns reviewedImport
 
         service.review(1) shouldBe reviewedImport
 
-        coVerify(exactly = 1) { repository.updateStatus(1, ImportStatus.REVIEWED) }
+        coVerify(exactly = 1) { repository.review(1, null) }
+    }
+
+    "review should carry the custody snapshot date onto the record" {
+        val custodyStaging = stagedImport.copy(destination = ImportDestination(ImportDestinationObject.POSITIONS))
+        val custodyReview = reviewedImport.copy(
+            destination = ImportDestination(ImportDestinationObject.POSITIONS),
+            snapshotDate = AS_OF,
+        )
+        coEvery { repository.fetchById(1) } returns custodyStaging
+        coEvery { repository.review(1, AS_OF) } returns custodyReview
+
+        service.review(1, AS_OF) shouldBe custodyReview
+
+        coVerify(exactly = 1) { repository.review(1, AS_OF) }
+    }
+
+    "review should ignore a snapshot date on a ledger import" {
+        coEvery { repository.fetchById(1) } returns stagedImport
+        coEvery { repository.review(1, null) } returns reviewedImport
+
+        service.review(1, AS_OF) shouldBe reviewedImport
+
+        coVerify(exactly = 1) { repository.review(1, null) }
     }
 
     "review should reject an import that is not staged" {
@@ -231,7 +287,7 @@ class ImportServiceTest : StringSpec({
 
         shouldThrow<InvalidImportStateException> { service.review(1) }
 
-        coVerify(exactly = 0) { repository.updateStatus(any(), any()) }
+        coVerify(exactly = 0) { repository.review(any(), any()) }
     }
 
     "review should return null when the import does not exist" {
@@ -255,7 +311,6 @@ class ImportServiceTest : StringSpec({
 
         coVerify(exactly = 1) {
             tradeService.reconcile(
-                any(),
                 match {
                     it.size == 1 &&
                         it.single().ticker == "PETR4" &&
@@ -305,10 +360,10 @@ class ImportServiceTest : StringSpec({
         service.apply(1)
 
         coVerify(exactly = 1) { institutionService.create(InstitutionCreation("XP INVESTIMENTOS")) }
-        coVerify(exactly = 2) { tradeService.reconcile(any(), any()) }
+        coVerify(exactly = 1) { tradeService.reconcile(match { it.size == 2 }) }
     }
 
-    "apply should group rows that normalize to the same natural tuple into one reconciliation" {
+    "apply should normalize institution names so rows from the same broker share one institution" {
         coEvery { repository.fetchById(1) } returns reviewedImport
         coEvery { repository.fetchRows(1) } returns
             listOf(row, row.copy(id = 12, institutionName = "xp  investimentos"))
@@ -317,8 +372,28 @@ class ImportServiceTest : StringSpec({
 
         service.apply(1)
 
-        coVerify(exactly = 1) { institutionService.create(any()) }
-        coVerify(exactly = 1) { tradeService.reconcile(any(), match { it.size == 2 }) }
+        coVerify(exactly = 1) { institutionService.create(InstitutionCreation("XP INVESTIMENTOS")) }
+        coVerify(exactly = 1) {
+            tradeService.reconcile(
+                match { creations -> creations.size == 2 && creations.all { it.institutionId == 3 } },
+            )
+        }
+    }
+
+    "apply should hand the whole batch to one reconciliation call" {
+        coEvery { repository.fetchById(1) } returns reviewedImport
+        coEvery { repository.fetchRows(1) } returns
+            listOf(
+                row,
+                row.copy(id = 12, date = LocalDate.parse("2026-10-15")),
+                row.copy(id = 13, date = LocalDate.parse("2026-10-16")),
+            )
+        coEvery { institutionService.create(any()) } returns institution
+        coEvery { repository.updateStatus(1, ImportStatus.APPLIED) } returns appliedImport
+
+        service.apply(1)
+
+        coVerify(exactly = 1) { tradeService.reconcile(match { it.size == 3 }) }
     }
 
     "apply should upsert each distinct error-free ticker exactly once" {
@@ -358,7 +433,7 @@ class ImportServiceTest : StringSpec({
 
         shouldThrow<InvalidImportStateException> { service.apply(1) }
 
-        coVerify(exactly = 0) { tradeService.reconcile(any(), any()) }
+        coVerify(exactly = 0) { tradeService.reconcile(any()) }
     }
 
     "apply should refuse a record whose destination has no pipeline" {
@@ -367,7 +442,7 @@ class ImportServiceTest : StringSpec({
 
         shouldThrow<UnsupportedImportDestinationException> { service.apply(1) }
 
-        coVerify(exactly = 0) { tradeService.reconcile(any(), any()) }
+        coVerify(exactly = 0) { tradeService.reconcile(any()) }
         coVerify(exactly = 0) { repository.updateStatus(any(), any()) }
     }
 
@@ -391,7 +466,42 @@ class ImportServiceTest : StringSpec({
 
         snapshot.captured shouldBe listOf(CustodyPosition("PETR4", BigDecimal("100")))
         coVerify(exactly = 1) { catalogService.upsertTicker("PETR4") }
-        coVerify(exactly = 0) { tradeService.reconcile(any(), any()) }
+        coVerify(exactly = 0) { tradeService.reconcile(any()) }
+    }
+
+    "apply should pass the record's snapshot date to the custody snapshot" {
+        val custodyImport = reviewedImport.copy(
+            destination = ImportDestination(ImportDestinationObject.POSITIONS),
+            snapshotDate = AS_OF,
+        )
+        coEvery { repository.fetchById(1) } returns custodyImport
+        coEvery { repository.fetchRows(1) } returns listOf(row)
+        coEvery { repository.updateStatus(1, ImportStatus.APPLIED) } returns custodyImport.copy(
+            status = ImportStatus.APPLIED,
+        )
+
+        service.apply(1)
+
+        coVerify(exactly = 1) {
+            custodySnapshot.apply(listOf(CustodyPosition("PETR4", BigDecimal("100"))), AS_OF)
+        }
+    }
+
+    "apply should keep the today projection when the record carries no snapshot date" {
+        val custodyImport = reviewedImport.copy(
+            destination = ImportDestination(ImportDestinationObject.POSITIONS),
+        )
+        coEvery { repository.fetchById(1) } returns custodyImport
+        coEvery { repository.fetchRows(1) } returns listOf(row)
+        coEvery { repository.updateStatus(1, ImportStatus.APPLIED) } returns custodyImport.copy(
+            status = ImportStatus.APPLIED,
+        )
+
+        service.apply(1)
+
+        coVerify(exactly = 1) {
+            custodySnapshot.apply(listOf(CustodyPosition("PETR4", BigDecimal("100"))), null)
+        }
     }
 
     "apply should run the whole batch inside one transaction" {
@@ -542,6 +652,24 @@ class ImportServiceTest : StringSpec({
                 error = null,
             )
         }
+    }
+
+    "confirm should resolve every row in the same file that shares the description" {
+        val twin = unresolvedRicoRow.copy(id = 11)
+        coEvery { repository.fetchById(1) } returns ricoImport
+        coEvery { repository.fetchRows(1) } returnsMany
+            listOf(
+                listOf(unresolvedRicoRow, twin),
+                listOf(resolvedRicoRow, twin.copy(ticker = "XPTO3", error = null, situation = ImportRowSituation.NEW)),
+            )
+        coEvery { institutionService.create(InstitutionCreation("RICO INVESTIMENTOS")) } returns
+            Institution(7, "RICO INVESTIMENTOS")
+        coEvery { tradeService.countByKey(any()) } returns 0
+
+        service.confirmTicker(importId = 1, rowId = 10, ticker = "xpto3") shouldBe resolvedRicoRow
+
+        coVerify(exactly = 1) { repository.updateRowTicker(1, 10, "XPTO3", null) }
+        coVerify(exactly = 1) { repository.updateRowTicker(1, 11, "XPTO3", null) }
     }
 
     "confirm should keep a parser error the description never caused" {
@@ -702,6 +830,7 @@ class ImportServiceTest : StringSpec({
 })
 
 private const val HASH = "a1b2c3"
+private val AS_OF = LocalDate.parse("2026-02-28")
 private val STAGED_AT = LocalDateTime.parse("2026-10-14T10:00:00")
 private val LATER_AT = LocalDateTime.parse("2026-10-15T10:00:00")
 private val ORIGINAL = "the original workbook".toByteArray()

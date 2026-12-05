@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Import } from "../api/types.ts";
-import { IMPORT_FILTER_FIELDS, filterImports, serverImportFilters } from "./importFilters.ts";
+import { filterImports, IMPORT_FILTER_FIELDS, serverImportFilters } from "./importFilters.ts";
 
 function record(overrides: Partial<Import>): Import {
   return {

@@ -7,6 +7,7 @@ import dev.agner.portfolio.usecase.corporateaction.repository.ICorporateActionRe
 import dev.agner.portfolio.usecase.listedasset.model.CustodyPosition
 import dev.agner.portfolio.usecase.listedasset.model.Gap
 import dev.agner.portfolio.usecase.listedasset.model.GapCreation
+import dev.agner.portfolio.usecase.listedasset.model.Position
 import dev.agner.portfolio.usecase.listedasset.repository.IGapRepository
 import dev.agner.portfolio.usecase.listedasset.repository.ITradeRepository
 import dev.agner.portfolio.usecase.quotes.QuoteService
@@ -34,10 +35,15 @@ class CustodySnapshotService(
     private val log = logger()
 
     // Records the snapshot: each delta becomes a GAP and every ticker the new gaps explain is
-    // replayed, so the position the owner reads afterwards is the custody quantity. A ticker the
-    // snapshot cannot explain is left untouched rather than replayed into a fabricated zero.
-    suspend fun apply(custody: List<CustodyPosition>) {
-        openGaps(custody).map { it.ticker }.distinct().forEach { positions.reproject(it) }
+    // replayed, so the current projection carries the correction. A ticker the snapshot cannot
+    // explain is left untouched rather than replayed into a fabricated zero.
+    //
+    // `asOf` is the snapshot's own date. Given it, the delta is measured against the ledger replayed
+    // *through* that day and the GAP is dated with it, so a trade after the snapshot never changes
+    // the history the snapshot reports. Absent it, the comparison is the current stored projection
+    // and the GAP is dated at the run date — the behaviour before dated snapshots existed.
+    suspend fun apply(custody: List<CustodyPosition>, asOf: LocalDate? = null) {
+        openGaps(custody, asOf).map { it.ticker }.distinct().forEach { positions.reproject(it) }
     }
 
     // The delta detection and its GAP writes: custody and ledger are compared over the union of
@@ -45,15 +51,16 @@ class CustodySnapshotService(
     // is a missing buy priced at the market close (or the ledger average); a downward delta is a
     // missing sale whose proceeds are unknown, so it stays unpriced and its realized result
     // pending. A delta with no honest price stays unexplained — never a fabricated zero.
-    suspend fun openGaps(custody: List<CustodyPosition>): List<Gap> {
+    suspend fun openGaps(custody: List<CustodyPosition>, asOf: LocalDate? = null): List<Gap> {
         if (custody.isEmpty()) return emptyList()
 
-        val ledger = positions.fetchAll().associateBy { it.ticker }
+        val ledger = ledgerAt(asOf).associateBy { it.ticker }
         val tradeWatermark = trades.fetchAll().maxOfOrNull { it.id } ?: 0
         val actionWatermark = corporateActions.fetchAll().maxOfOrNull { it.id } ?: 0
         val custodyByTicker = custody
             .groupBy { it.ticker.normalizedTicker() }
             .mapValues { (_, rows) -> rows.map { it.quantity }.fold(BigDecimal.ZERO, BigDecimal::add) }
+        val gapDate = asOf ?: LocalDate.today(clock)
 
         return (ledger.keys + custodyByTicker.keys).sorted().mapNotNull { ticker ->
             val delta = (custodyByTicker[ticker] ?: BigDecimal.ZERO) -
@@ -63,25 +70,37 @@ class CustodySnapshotService(
                     ticker = ticker,
                     quantity = delta,
                     fallbackPrice = ledger[ticker]?.averagePrice,
+                    gapDate = gapDate,
+                    asOf = asOf,
                     tradeWatermark = tradeWatermark,
                     actionWatermark = actionWatermark,
                 )
-                delta.signum() < 0 -> downwardGap(ticker, delta.negate(), tradeWatermark, actionWatermark)
+                delta.signum() < 0 -> downwardGap(ticker, delta.negate(), gapDate, tradeWatermark, actionWatermark)
                 else -> null
             }
         }
     }
 
+    // The ledger side of the comparison: a dated snapshot sees the book as it stood at the end of its
+    // own day, while an undated one keeps the stored projection the owner reads today.
+    private suspend fun ledgerAt(asOf: LocalDate?): List<Position> =
+        asOf?.let { positions.fetchThrough(it) } ?: positions.fetchAll()
+
     private suspend fun upwardGap(
         ticker: String,
         quantity: BigDecimal,
         fallbackPrice: BigDecimal?,
+        gapDate: LocalDate,
+        asOf: LocalDate?,
         tradeWatermark: Int,
         actionWatermark: Int,
     ): Gap? {
         // The placeholder is a market price (D9: Preço de Fechamento). With no close and no ledger
         // average there is no honest cost: leave the delta unexplained rather than fabricating zero.
-        val price = quotes.latestClose(ticker) ?: fallbackPrice
+        // A dated GAP takes the close on its own day, never a later one — the delta belongs to that
+        // day's history.
+        val marketClose = asOf?.let { quotes.latestCloseOn(ticker, it) } ?: quotes.latestClose(ticker)
+        val price = marketClose ?: fallbackPrice
         if (price == null || price.signum() == 0) {
             log.warn("No market price for {} — leaving the custody delta open instead of pricing it at zero", ticker)
             return null
@@ -90,7 +109,7 @@ class CustodySnapshotService(
         return gaps.save(
             GapCreation.MissingBuy(
                 ticker = ticker,
-                date = LocalDate.today(clock),
+                date = gapDate,
                 quantity = quantity,
                 unitPrice = price,
                 tradeWatermark = tradeWatermark,
@@ -102,12 +121,13 @@ class CustodySnapshotService(
     private suspend fun downwardGap(
         ticker: String,
         quantity: BigDecimal,
+        gapDate: LocalDate,
         tradeWatermark: Int,
         actionWatermark: Int,
     ) = gaps.save(
         GapCreation.MissingSale(
             ticker = ticker,
-            date = LocalDate.today(clock),
+            date = gapDate,
             quantity = quantity,
             tradeWatermark = tradeWatermark,
             actionWatermark = actionWatermark,

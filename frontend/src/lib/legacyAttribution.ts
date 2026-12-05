@@ -9,7 +9,7 @@ import type {
   LegacyAttributionSkipReason,
 } from "../api/types.ts";
 import { formatCurrency } from "./format.ts";
-import { ROUTES, positionDetail } from "./routes.ts";
+import { positionDetail, ROUTES } from "./routes.ts";
 
 // The custody the bulk action targets: the outside rows of every class. The unclassified line is a
 // data-quality state, not outside custody, so it never counts here.

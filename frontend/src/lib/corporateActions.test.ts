@@ -9,7 +9,9 @@ import {
   corporateActionSourceLabel,
   corporateActionStatusLabel,
   initialDraft,
+  isCreditCandidate,
   isManualReview,
+  resolutionFieldLabel,
   resolutionFields,
   resolutionPayload,
   resolutionReady,
@@ -183,6 +185,134 @@ describe("isManualReview", () => {
   });
 });
 
+describe("an incorporation", () => {
+  const incorporation: CorporateAction = {
+    ...split,
+    id: 7,
+    ticker: "RDOR3",
+    kind: "INCORPORATION",
+    ratio: undefined,
+    granted_quantity: 103.31,
+    target_ticker: undefined,
+    status: "NEEDS_REVIEW",
+    is_applied: false,
+  };
+
+  it("is a computable conversion resolved by the source code, not a manual acknowledgement", () => {
+    expect(isManualReview(incorporation)).toBe(false);
+    expect(resolutionFields(incorporation)).toEqual(["target_ticker"]);
+    expect(resolutionFieldLabel(incorporation, "target_ticker")).toBe("Código de origem");
+    expect(resolutionReady(incorporation, {})).toBe(false);
+    expect(resolutionReady(incorporation, { target_ticker: "sula11" })).toBe(true);
+    expect(resolutionPayload(incorporation, { target_ticker: "sula11" })).toEqual({
+      target_ticker: "SULA11",
+    });
+  });
+
+  it("explains the granted credit and falls back to the source before it is supplied", () => {
+    expect(corporateActionDetail(incorporation)).toBe("+103,31 un");
+    expect(corporateActionDetail({ ...incorporation, granted_quantity: undefined })).toBe(
+      "origem ausente",
+    );
+    expect(corporateActionDetail({ ...incorporation, target_ticker: "SULA11" })).toBe(
+      "+103,31 un de SULA11",
+    );
+  });
+
+  it("asks the owner for the source the export never names", () => {
+    expect(reviewReason(incorporation)).toBe(
+      "A exportação nomeia só o código sobrevivente; informe o código de origem (o ticker convertido).",
+    );
+  });
+});
+
+describe("a quantity-bearing restatement", () => {
+  const restatement: CorporateAction = {
+    ...split,
+    id: 8,
+    ticker: "MXRF11",
+    kind: "OTHER",
+    ratio: undefined,
+    granted_quantity: 30,
+    raw_type: "Atualização",
+    status: "NEEDS_REVIEW",
+    is_applied: false,
+  };
+
+  it("credits the same ticker by default, with an optional paid cost", () => {
+    expect(isCreditCandidate(restatement)).toBe(true);
+    expect(isManualReview(restatement)).toBe(false);
+    expect(resolutionFields(restatement)).toEqual(["declared_value_per_share"]);
+    expect(resolutionFieldLabel(restatement, "declared_value_per_share")).toBe(
+      "Custo por cota (opcional)",
+    );
+    expect(resolutionReady(restatement, {})).toBe(true);
+    expect(resolutionPayload(restatement, {})).toEqual({ apply_as_credit: true });
+    expect(resolutionPayload(restatement, { declared_value_per_share: "2,5" })).toEqual({
+      apply_as_credit: true,
+      declared_value_per_share: 2.5,
+    });
+  });
+
+  it("still allows promoting it to a conversion by supplying the origin code", () => {
+    expect(resolutionFields(restatement, "conversion")).toEqual(["target_ticker"]);
+    expect(resolutionFieldLabel(restatement, "target_ticker")).toBe("Código de origem");
+    expect(resolutionPayload(restatement, { target_ticker: "cple5" }, "conversion")).toEqual({
+      target_ticker: "CPLE5",
+    });
+  });
+
+  it("warns that the credit may be applied to the same code or converted", () => {
+    expect(reviewReason(restatement)).toContain("Crédito de cotas");
+  });
+});
+
+describe("a restatement with no grant", () => {
+  const restatement: CorporateAction = {
+    ...split,
+    id: 9,
+    ticker: "CPLE7",
+    kind: "OTHER",
+    ratio: undefined,
+    raw_type: "Atualização",
+    status: "NEEDS_REVIEW",
+    is_applied: false,
+  };
+
+  it("stays a suspected conversion ask for the source code", () => {
+    expect(isCreditCandidate(restatement)).toBe(false);
+    expect(isManualReview(restatement)).toBe(false);
+    expect(resolutionFields(restatement)).toEqual(["target_ticker"]);
+    expect(reviewReason(restatement)).toContain("Possível conversão");
+  });
+});
+
+describe("a quantity credit", () => {
+  it("labels its granted units", () => {
+    expect(corporateActionKindLabel("CREDIT")).toBe("Crédito de cotas");
+    expect(
+      corporateActionDetail({ ...split, kind: "CREDIT", ratio: undefined, granted_quantity: 30 }),
+    ).toBe("+30 un");
+  });
+});
+
+describe("a conversion", () => {
+  const conversion: CorporateAction = {
+    ...split,
+    kind: "CONVERSION",
+    ratio: undefined,
+    granted_quantity: 100,
+    target_ticker: "CPLE5",
+  };
+
+  it("labels its granted units and the source it converted from", () => {
+    expect(corporateActionKindLabel("CONVERSION")).toBe("Conversão de classe");
+    expect(corporateActionDetail(conversion)).toBe("+100 un de CPLE5");
+    expect(isManualReview(conversion)).toBe(false);
+    expect(resolutionFields(conversion)).toEqual(["target_ticker"]);
+  });
+});
+
 describe("resolutionFields", () => {
   it("offers the field each computable kind needs", () => {
     expect(resolutionFields(split)).toEqual(["ratio"]);
@@ -215,7 +345,23 @@ describe("reviewReason", () => {
         ratio: undefined,
         declared_value_per_share: 0,
       }),
-    ).toBe("A exportação não trouxe o fator e o valor por ação.");
+    ).toBe("A exportação não trouxe o fator.");
+    expect(
+      reviewReason({
+        ...split,
+        kind: "BONUS_SHARES",
+        ratio: 0.02,
+        declared_value_per_share: undefined,
+      }),
+    ).toBe("A exportação não trouxe o valor por ação.");
+    expect(
+      reviewReason({
+        ...split,
+        kind: "BONUS_SHARES",
+        ratio: 0.02,
+        declared_value_per_share: -1,
+      }),
+    ).toBe("A exportação não trouxe o valor por ação.");
   });
 
   it("names the catalog as the blocker for a ticker change that has its new code", () => {
@@ -278,6 +424,15 @@ describe("resolutionReady", () => {
         { ratio: "0,5", declared_value_per_share: "1.5" },
       ),
     ).toBe(true);
+    expect(
+      resolutionReady(
+        { ...split, kind: "BONUS_SHARES" },
+        { ratio: "0,5", declared_value_per_share: "0" },
+      ),
+    ).toBe(true);
+    expect(
+      resolutionReady({ ...split, kind: "CAPITAL_RETURN" }, { declared_value_per_share: "0" }),
+    ).toBe(false);
   });
 
   it("requires a target code for a ticker change and nothing for a manual kind", () => {
@@ -300,6 +455,12 @@ describe("resolutionPayload", () => {
       ),
     ).toEqual({ ratio: 0.5, declared_value_per_share: 1.5 });
     expect(
+      resolutionPayload(
+        { ...split, kind: "BONUS_SHARES" },
+        { ratio: "0,5", declared_value_per_share: "0" },
+      ),
+    ).toEqual({ ratio: 0.5, declared_value_per_share: 0 });
+    expect(
       resolutionPayload({ ...split, kind: "TICKER_CHANGE" }, { target_ticker: "vale3" }),
     ).toEqual({ target_ticker: "VALE3" });
   });
@@ -309,7 +470,7 @@ describe("resolutionPayload", () => {
   });
 });
 
-describe("corporateActionSourceLabel", () => {
+describe("corporateActionSourceLabel paid feed", () => {
   it("names the export and the paid feed", () => {
     expect(corporateActionSourceLabel("B3_MOVEMENTS")).toBe("B3 · Movimentações");
     expect(corporateActionSourceLabel("BRAPI")).toBe("BRAPI");

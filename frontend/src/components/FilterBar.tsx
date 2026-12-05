@@ -6,6 +6,7 @@ import {
   filterCountLabel,
   hasActiveFilter,
 } from "../lib/filters.ts";
+import { DateField } from "./DateField.tsx";
 
 const CONTROL =
   "rounded-sm border border-line bg-surface-2 px-2 py-1.5 font-mono text-[12px] text-ink placeholder:text-ink-faint focus:border-accent focus:outline-none";
@@ -39,15 +40,7 @@ function renderControl(
         </select>
       );
     case "date":
-      return (
-        <input
-          id={id}
-          type="date"
-          value={value}
-          onChange={(event) => onChange(event.target.value)}
-          className={CONTROL}
-        />
-      );
+      return <DateField id={id} value={value} onChange={onChange} className={CONTROL} />;
     case "text":
       return (
         <input

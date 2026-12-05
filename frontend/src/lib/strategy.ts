@@ -19,8 +19,8 @@ import type {
 } from "../api/types.ts";
 import { distanceText, formatPoints, formatTarget } from "./allocation.ts";
 import { formatCurrency, formatPercent, formatSignedPercent } from "./format.ts";
-import { ASSET_CLASSES, MONTHS, assetClassLabel } from "./month.ts";
-import { type Tone, deficitTone, driftTone, returnTone } from "./tones.ts";
+import { ASSET_CLASSES, assetClassLabel, MONTHS } from "./month.ts";
+import { deficitTone, driftTone, returnTone, type Tone } from "./tones.ts";
 
 // Pure helpers for the Estratégias screens — no React imports here (see AGENTS.md). The list's
 // row join, labels and edition chips are unit-tested in strategy.test.ts.
@@ -596,6 +596,8 @@ export function ratingLabel(rating?: Rating): string {
       return "Neutro";
     case "SELL":
       return "Venda";
+    case "RESTRICTED":
+      return "Restrito";
     default:
       return "—";
   }

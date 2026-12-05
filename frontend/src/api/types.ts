@@ -118,6 +118,9 @@ export interface Import {
   destination: ImportDestination;
   has_original: boolean;
   created_at: string;
+  // A custody snapshot's own date, confirmed at review and carried into the apply. Absent on a
+  // ledger import, and on a custody import reconciled against today.
+  snapshot_date?: string;
 }
 
 // What apply did with one staged row; persisted, so a rejected row stays visible as the retry
@@ -422,11 +425,14 @@ export interface CurrentMonth {
 
 // The inclusive window a month may be planned in (GET /month/period-range). `min` reaches back to
 // the imported history, `max` never falls before the server's calendar month, and `default` is the
-// latest imported trade month clamped into the window.
+// next month of the ritual (the month after the latest close, else the latest trade). `open_min` is
+// the earliest month that may be opened at all — the month after the latest close — so the opener's
+// picker never offers a period already in the closed past.
 export interface MonthPeriodRange {
   min: string;
   max: string;
   default: string;
+  open_min: string;
 }
 
 export interface MonthCreation {
@@ -894,7 +900,7 @@ export interface OrderPlan {
 }
 
 // A strategy report's analyst recommendation — the English key the backend serialises.
-export type Rating = "BUY" | "NEUTRAL" | "SELL";
+export type Rating = "BUY" | "NEUTRAL" | "SELL" | "RESTRICTED";
 
 // The currency an Edition Entry's target price is quoted in. Null reads as BRL, the reports' default.
 export type TargetCurrency = "BRL" | "USD";
@@ -1036,11 +1042,13 @@ export type CorporateActionKind =
   | "RIGHTS_ASSIGNMENT"
   | "RIGHTS_ALLOTMENT"
   | "INCORPORATION"
+  | "CONVERSION"
   | "MERGER"
   | "SPIN_OFF"
   | "CAPITAL_RETURN"
   | "AMORTIZATION"
   | "CASH_BONUS"
+  | "CREDIT"
   | "OTHER";
 export type CorporateActionStatus = "APPLIED" | "NEEDS_REVIEW";
 // BRAPI is the paid one-off sync; DERIVED is the engine's own zero-cost rights allotment, derived
@@ -1057,8 +1065,15 @@ export interface CorporateAction {
   ratio?: number;
   declared_value_per_share?: number;
   target_ticker?: string;
-  // The holder's computed grant of a RIGHTS_ALLOTMENT; absent on every other kind.
+  // The holder's computed grant of a RIGHTS_ALLOTMENT, the units a CONVERSION row grants, or the
+  // units a same-ticker CREDIT adds; absent on every other kind.
   granted_quantity?: number;
+  // The id linking one multi-outcome CONVERSION's rows (survivor + redeemable outcomes); absent on
+  // every single-row event.
+  conversion_group?: string;
+  // Derived on read for the review queue: `SUSPECTED_CONVERSION` on a restatement (`Atualização`)
+  // with no quantity, or `QUANTITY_CREDIT_OR_CONVERSION` when it carries a grant.
+  review_reason?: string;
   source: CorporateActionSource;
   process_number?: string;
   raw_type?: string;
@@ -1069,15 +1084,31 @@ export interface CorporateAction {
   is_applied: boolean;
 }
 
+// One redeemable leg the owner supplies when promoting a restatement to a conversion: the code it
+// credits and the units it grants.
+export interface ConversionOutcomeInput {
+  ticker: string;
+  granted_quantity: number;
+}
+
 // The POST /corporate-actions/{id}/resolve body: the template data the B3 export did not carry. A
 // field left out keeps the stored value, and an empty body acknowledges a kind the engine cannot
-// compute on its own — either way the event joins the applied history.
+// compute on its own — either way the event joins the applied history. A quantity-bearing
+// `Atualização` instead sets `apply_as_credit` to apply its grant on the same ticker (an optional
+// `declared_value_per_share` is the paid subscription cost), or supplies `target_ticker` to promote
+// it to a conversion — it cannot be acknowledged with no decision.
 export interface CorporateActionResolution {
   // The ex-date a brapi event lacked; a dated event keeps its stored date.
   ex_date?: string;
   ratio?: number;
   declared_value_per_share?: number;
+  // The source ticker a conversion converted from (also the "origin code" of an incorporation).
   target_ticker?: string;
+  // The redeemable legs of a conversion; when omitted the engine uses the same-file restatement
+  // siblings on the same ex-date.
+  outcomes?: ConversionOutcomeInput[];
+  // Apply a quantity-bearing restatement as a same-ticker credit instead of a conversion.
+  apply_as_credit?: boolean;
 }
 
 // The POST /corporate-actions/sync report: what the one-off brapi run fetched, applied, parked and

@@ -125,7 +125,7 @@ class AllocationServiceTest : StringSpec({
         coEvery { bonds.fetchAll() } returns setOf(bond)
         coEvery { bondPositions.getByBondId(1) } returns listOf(bondPosition)
 
-        val allocation = service.fetchCurrent()!!
+        val allocation = service.fetchCurrent()
 
         allocation.classes.single { it.assetClass == AssetClass.ACOES }.actual.plain() shouldBe "1000"
         allocation.classes.single { it.assetClass == AssetClass.RENDA_FIXA }.actual.plain() shouldBe "2000"
@@ -139,7 +139,7 @@ class AllocationServiceTest : StringSpec({
         coEvery { bondPositions.getByBondId(1) } returns listOf(bondPosition)
         coEvery { bondPositions.getByBondId(2) } returns listOf(secondBondPosition)
 
-        val allocation = service.fetchCurrent()!!
+        val allocation = service.fetchCurrent()
 
         allocation.classes.single { it.assetClass == AssetClass.RENDA_FIXA }.actual.plain() shouldBe "5000"
         allocation.actual.plain() shouldBe "5000"
@@ -152,7 +152,7 @@ class AllocationServiceTest : StringSpec({
         coEvery { quotes.latestQuote("VALE3") } returns quote("2026-10-13", "12")
         coEvery { bonds.fetchAll() } returns emptySet()
 
-        val allocation = service.fetchCurrent()!!
+        val allocation = service.fetchCurrent()
 
         allocation.classes.single { it.assetClass == AssetClass.ACOES }.actual.plain() shouldBe "1200"
     }
@@ -175,14 +175,14 @@ class AllocationServiceTest : StringSpec({
             Attribution("ITUB4", manualStrategy.id, BigDecimal("30")),
         )
 
-        val acoes = service.fetchCurrent()!!.classes.single { it.assetClass == AssetClass.ACOES }
+        val acoes = service.fetchCurrent().classes.single { it.assetClass == AssetClass.ACOES }
 
         acoes.actual.plain() shouldBe "1500"
         acoes.strategies.single().actual.plain() shouldBe "600"
         acoes.strategies.single().strategyId shouldBe reportStrategy.id
         acoes.manual!!.strategy shouldBe "Legado Ações"
-        acoes.manual!!.strategyId shouldBe manualStrategy.id
-        acoes.manual!!.actual.plain() shouldBe "500"
+        acoes.manual.strategyId shouldBe manualStrategy.id
+        acoes.manual.actual.plain() shouldBe "500"
         acoes.outside.actual.plain() shouldBe "400"
     }
 
@@ -196,7 +196,7 @@ class AllocationServiceTest : StringSpec({
         coEvery { quotes.latestQuote("VALE3") } returns quote("2026-10-13", "10")
         coEvery { bonds.fetchAll() } returns emptySet()
 
-        val allocation = service.fetchCurrent()!!
+        val allocation = service.fetchCurrent()
 
         allocation.classes.single { it.assetClass == AssetClass.ACOES }.actual.plain() shouldBe "1000"
         allocation.unclassified.actual.plain() shouldBe "0"
@@ -209,7 +209,7 @@ class AllocationServiceTest : StringSpec({
         coEvery { quotes.latestQuote("VALE3") } returns null
         coEvery { bonds.fetchAll() } returns emptySet()
 
-        val allocation = service.fetchCurrent()!!
+        val allocation = service.fetchCurrent()
 
         allocation.classes.single { it.assetClass == AssetClass.ACOES }.actual.plain() shouldBe "0"
         allocation.actual.plain() shouldBe "0"
@@ -236,7 +236,7 @@ class AllocationServiceTest : StringSpec({
         coEvery { strategies.fetchAll() } returns emptyList()
         coEvery { attributions.fetchAll() } returns emptyList()
 
-        val allocation = service.fetchCurrent()!!
+        val allocation = service.fetchCurrent()
 
         allocation.actual.plain() shouldBe "1000"
         allocation.unclassified.tickers shouldBe emptyList()
@@ -246,6 +246,40 @@ class AllocationServiceTest : StringSpec({
             .single()
             .tickers
             .map { it.ticker } shouldBe listOf("VALE3")
+    }
+
+    "values an as-of read at the month-end close and the last dated RF point" {
+        val monthEnd = LocalDate.parse("2026-09-30")
+        coEvery { months.fetchCurrent() } returns currentMonth
+        coEvery { positions.fetchThrough(monthEnd) } returns
+            listOf(Position("VALE3", BigDecimal("100"), BigDecimal("10")))
+        coEvery { catalog.fetchBy("VALE3") } returns catalogEntry
+        coEvery { quotes.latestQuoteOn("VALE3", monthEnd) } returns quote("2026-09-30", "8")
+        coEvery { quotes.latestQuote("VALE3") } returns quote("2026-10-13", "10")
+        coEvery { bonds.fetchAll() } returns setOf(bond)
+        coEvery { bondPositions.getByBondId(1) } returns listOf(
+            BondPosition(
+                date = LocalDate.parse("2026-09-30"),
+                principal = BigDecimal("1000"),
+                yield = BigDecimal("100"),
+                taxes = BigDecimal.ZERO,
+            ),
+            BondPosition(
+                date = LocalDate.parse("2026-10-10"),
+                principal = BigDecimal("2000"),
+                yield = BigDecimal("300"),
+                taxes = BigDecimal.ZERO,
+            ),
+        )
+        coEvery { strategies.fetchAll() } returns emptyList()
+        coEvery { attributions.fetchAll() } returns emptyList()
+
+        val allocation = service.fetchAsOf(currentMonth)
+
+        allocation.classes.single { it.assetClass == AssetClass.ACOES }.actual.plain() shouldBe "800"
+        // The RF book takes the 2026-09-30 point (1000 + 100), never the later 2000 + 300.
+        allocation.classes.single { it.assetClass == AssetClass.RENDA_FIXA }.actual.plain() shouldBe "1100"
+        allocation.actual.plain() shouldBe "1900"
     }
 
     "marks a close older than five days as stale and keeps its date" {
@@ -268,7 +302,7 @@ class AllocationServiceTest : StringSpec({
         coEvery { quotes.latestQuote("VALE3") } returns quote("2026-10-08", "10")
         coEvery { bonds.fetchAll() } returns emptySet()
 
-        val allocation = staleService.fetchCurrent()!!
+        val allocation = staleService.fetchCurrent()
 
         val leaf = allocation.classes
             .single { it.assetClass == AssetClass.ACOES }

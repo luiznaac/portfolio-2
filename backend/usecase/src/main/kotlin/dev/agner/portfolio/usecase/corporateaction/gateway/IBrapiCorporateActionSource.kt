@@ -35,13 +35,16 @@ data class BrapiIncome(
 
 // One stock event (desdobramento, grupamento, bonificação) as brapi reports it. `factor` is stated
 // the way the exchange states it: new shares per old share, so a 2:1 split is 2 and a 100:1 reverse
-// split is 0.01.
+// split is 0.01. brapi omits `exDate` on most stock events and carries only the last day the paper
+// traded with the right (`lastDatePrior`), so the sync falls back to that day rather than parking a
+// date-less row.
 data class BrapiStockAction(
     val symbol: String,
     val label: String,
     val factor: BigDecimal? = null,
     val exDate: LocalDate? = null,
     val approvedOn: LocalDate? = null,
+    val lastDatePrior: LocalDate? = null,
 )
 
 // One stock ticker's two event families, which the same brapi endpoint returns together.

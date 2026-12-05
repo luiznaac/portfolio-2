@@ -31,12 +31,12 @@ import {
 } from "../lib/format.ts";
 import { assetClassLabel, monthPeriodLabel } from "../lib/month.ts";
 import {
-  type StrategyRow,
   benchmarkRows,
   blockingLegs,
   decompositionResult,
   returnFillClass,
   returnTextClass,
+  type StrategyRow,
   strategyRows,
   valueKpi,
   windowCumulativeReturns,

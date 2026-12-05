@@ -41,7 +41,7 @@ import {
   skipReasonLabel,
 } from "../lib/legacyAttribution.ts";
 import { assetClassLabel, monthPeriodLabel } from "../lib/month.ts";
-import { ROUTES, positionDetail, strategyDetail } from "../lib/routes.ts";
+import { positionDetail, ROUTES, strategyDetail } from "../lib/routes.ts";
 import { deficitTone, driftTone, toneClass } from "../lib/tones.ts";
 
 const HEADER =

@@ -2,6 +2,7 @@ package dev.agner.portfolio.gateway.corporateaction
 
 import dev.agner.portfolio.gateway.benchmark.jsonHeaders
 import dev.agner.portfolio.gateway.clientWith
+import dev.agner.portfolio.usecase.corporateaction.BrapiFailureKind
 import dev.agner.portfolio.usecase.corporateaction.BrapiFetchException
 import dev.agner.portfolio.usecase.corporateaction.BrapiSyncException
 import dev.agner.portfolio.usecase.corporateaction.gateway.BrapiWindow
@@ -64,6 +65,7 @@ class BrapiCorporateActionGatewayTest : StringSpec({
         fetch.items.stockDividends.map { it.label } shouldBe
             listOf("DESDOBRAMENTO", "GRUPAMENTO", "BONIFICACAO")
         fetch.items.stockDividends.first().exDate shouldBe null
+        fetch.items.stockDividends.first().lastDatePrior shouldBe LocalDate.parse("2008-04-25")
         fetch.items.stockDividends[1].factor?.compareTo(BigDecimal("0.01")) shouldBe 0
     }
 
@@ -111,11 +113,14 @@ class BrapiCorporateActionGatewayTest : StringSpec({
         stock.items.stockDividends.map { it.exDate } shouldBe
             listOf(LocalDate.parse("2020-01-10"), LocalDate.parse("2020-02-10"))
         stock.items.stockDividends.map { it.factor?.stripTrailingZeros()?.toPlainString() } shouldBe listOf("2", "3")
-        stock.items.cashDividends.single().let { dividend ->
-            dividend.label shouldBe "DIVIDENDO"
-            dividend.paymentDate shouldBe LocalDate.parse("2021-06-10")
-            dividend.rawRate?.compareTo(BigDecimal("0.5")) shouldBe 0
-        }
+        // The 2018 dividend is the event B3's exports cannot reach (pre-2019-11-12); the 2021 one is
+        // the in-window payment. Both arrive on the same stock endpoint, so the sync sees the gap.
+        stock.items.cashDividends.map { it.label } shouldBe listOf("DIVIDENDO", "DIVIDENDO")
+        stock.items.cashDividends.map { it.paymentDate to it.rawRate?.stripTrailingZeros()?.toPlainString() } shouldBe
+            listOf(
+                LocalDate.parse("2018-11-19") to "0.25",
+                LocalDate.parse("2021-06-10") to "0.5",
+            )
 
         val fundsGateway = gateway { _ ->
             respond(fixture("brapi/scenario-2018-2021/fii-dividends.json"), HttpStatusCode.OK, jsonHeaders())
@@ -163,6 +168,30 @@ class BrapiCorporateActionGatewayTest : StringSpec({
         val gateway = gateway { respondError(HttpStatusCode.TooManyRequests) }
 
         shouldThrow<BrapiFetchException> { gateway.fetchFundEvents(listOf("MXRF11"), WINDOW) }
+    }
+
+    "a payload rejection carries the status so the sync can narrow to the bad symbol" {
+        val gateway = gateway { respondError(HttpStatusCode.BadRequest) }
+
+        val error = shouldThrow<BrapiFetchException> { gateway.fetchStockEvents(listOf("PETR4"), WINDOW) }
+
+        error.kind shouldBe BrapiFailureKind.SymbolRejection(400)
+    }
+
+    "a transient provider failure keeps its status but is not a symbol rejection" {
+        val gateway = gateway { respondError(HttpStatusCode.ServiceUnavailable) }
+
+        val error = shouldThrow<BrapiFetchException> { gateway.fetchStockEvents(listOf("PETR4"), WINDOW) }
+
+        error.kind shouldBe BrapiFailureKind.Transient(503)
+    }
+
+    "an unreadable payload is not a symbol rejection" {
+        val gateway = gateway { respond("not json", HttpStatusCode.OK, jsonHeaders()) }
+
+        val error = shouldThrow<BrapiFetchException> { gateway.fetchStockEvents(listOf("PETR4"), WINDOW) }
+
+        error.kind shouldBe BrapiFailureKind.Transient()
     }
 })
 

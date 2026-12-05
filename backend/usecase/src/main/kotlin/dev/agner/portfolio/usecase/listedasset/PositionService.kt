@@ -37,6 +37,20 @@ class PositionService(
 
     suspend fun fetchBy(ticker: String) = positions.fetchBy(aliases.canonical(ticker))
 
+    // The whole book as it stood at the end of a date: every trade, applied action and open GAP dated
+    // on or before the day, one Position per canonical code. A dated custody snapshot is measured
+    // against this instead of the stored projection, so a trade after the snapshot's date never
+    // changes the delta the snapshot explains.
+    suspend fun fetchThrough(asOf: LocalDate): List<Position> {
+        val ledger = trades.fetchAll()
+        val actions = corporateActions.fetchApplied()
+        val openGaps = gaps.fetchAll().filter { it.status == GapStatus.OPEN }
+        val canonicalByTicker = aliases.canonicalAll(
+            (ledger.map { it.ticker } + actions.map { it.ticker } + openGaps.map { it.ticker }).distinct(),
+        )
+        return PositionCalculator.portfolioThroughDate(ledger, actions, openGaps, asOf, canonicalByTicker)
+    }
+
     // The projection for one ticker, replayed from the ledger of every code the paper has traded
     // under plus the corporate actions that changed it, then persisted under the canonical ticker.
     // This is both the update path after a trade insert or a corporate action (the caller wraps it

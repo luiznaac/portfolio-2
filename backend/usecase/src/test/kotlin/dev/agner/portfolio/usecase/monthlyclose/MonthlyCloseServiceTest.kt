@@ -34,7 +34,7 @@ import dev.agner.portfolio.usecase.order.model.TransferStatus
 import dev.agner.portfolio.usecase.order.model.UnplannedTrade
 import dev.agner.portfolio.usecase.plain
 import dev.agner.portfolio.usecase.portfolio.AllocationService
-import dev.agner.portfolio.usecase.portfolio.MonthCloseNotCurrentException
+import dev.agner.portfolio.usecase.portfolio.MonthCloseOutOfOrderException
 import dev.agner.portfolio.usecase.portfolio.MonthService
 import dev.agner.portfolio.usecase.portfolio.model.Allocation
 import dev.agner.portfolio.usecase.portfolio.model.ClassAllocation
@@ -104,13 +104,13 @@ class MonthlyCloseServiceTest : StringSpec({
         coEvery { months.fetchClosed() } returns emptyList()
         coEvery { orders.refresh() } returns orderList()
         coEvery { orders.fetch() } returns orderList()
-        coEvery { allocations.fetchCurrent() } returns allocation
-        coEvery { tax.fetchCurrent() } returns taxReport
-        coEvery { positions.fetchAll() } returns listOf(position("VALE3"), position("ITUB4"))
+        coEvery { allocations.fetchAsOf(any()) } returns allocation
+        coEvery { tax.fetch(any()) } returns taxReport
+        coEvery { positions.fetchThrough(any()) } returns listOf(position("VALE3"), position("ITUB4"))
         coEvery { strategies.fetchAll() } returns listOf(strategy(1, "Top Dividendos"))
         coEvery { attributions.fetchAll() } returns listOf(Attribution("ITUB4", 1, BigDecimal("40")))
-        coEvery { quotes.latestClose("ITUB4") } returns BigDecimal("10")
-        coEvery { quotes.latestClose("VALE3") } returns BigDecimal("12")
+        coEvery { quotes.latestCloseOn("ITUB4", any()) } returns BigDecimal("10")
+        coEvery { quotes.latestCloseOn("VALE3", any()) } returns BigDecimal("12")
         coEvery { corporateActions.fetchApplied() } returns emptyList()
         coEvery { snapshots.fetchAll() } returns emptyList()
         coEvery { income.fetchAll() } returns listOf(octoberIncome, septemberIncome)
@@ -127,15 +127,34 @@ class MonthlyCloseServiceTest : StringSpec({
         coVerify(exactly = 0) { snapshots.save(any(), any()) }
     }
 
-    "refuses a backdated month before the refresh writes" {
+    "refuses an out-of-order month before the refresh writes" {
         coEvery { months.requireClosable(any()) } throws
-            MonthCloseNotCurrentException(YearMonth.parse("2026-09"))
+            MonthCloseOutOfOrderException(YearMonth.parse("2026-09"), YearMonth.parse("2026-09"))
 
-        shouldThrow<MonthCloseNotCurrentException> { service.closeCurrent() }
+        shouldThrow<MonthCloseOutOfOrderException> { service.closeCurrent() }
 
         coVerify(exactly = 0) { orders.refresh() }
         coVerify(exactly = 0) { months.close(any()) }
         coVerify(exactly = 0) { snapshots.save(any(), any()) }
+    }
+
+    "values a backdated close as of the month's end, not today's book" {
+        val asOf = LocalDate.parse("2026-09-30")
+        coEvery { months.fetchCurrent() } returns currentMonth.copy(
+            month = month.copy(period = YearMonth.parse("2026-09")),
+        )
+        coEvery { months.close(month.id) } returns closedMonth
+        coEvery { snapshots.save(month.id, any()) } returns persistedSnapshot
+
+        service.closeCurrent()
+
+        coVerify(exactly = 1) { allocations.fetchAsOf(any()) }
+        coVerify(exactly = 1) { tax.fetch(YearMonth.parse("2026-09")) }
+        coVerify(exactly = 1) { positions.fetchThrough(asOf) }
+        coVerify { quotes.latestCloseOn("ITUB4", asOf) }
+        coVerify(exactly = 0) { allocations.fetchCurrent() }
+        coVerify(exactly = 0) { tax.fetchCurrent() }
+        coVerify(exactly = 0) { positions.fetchAll() }
     }
 
     "blocks the close when the refreshed inbox still has a pending transfer" {
