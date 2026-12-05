@@ -31,7 +31,7 @@ import dev.agner.portfolio.usecase.portfolio.model.CurrentMonth
 import dev.agner.portfolio.usecase.portfolio.model.MonthActionKind
 import dev.agner.portfolio.usecase.portfolio.model.MonthCreation
 import dev.agner.portfolio.usecase.portfolio.model.StatusRefType
-import dev.agner.portfolio.usecase.portfolio.model.Targets
+import dev.agner.portfolio.usecase.portfolio.model.TargetsWrite
 import dev.agner.portfolio.usecase.quotes.model.Quote
 import dev.agner.portfolio.usecase.quotes.model.QuoteSource
 import dev.agner.portfolio.usecase.quotes.repository.IQuoteRepository
@@ -247,7 +247,7 @@ private suspend fun openMonth(): CurrentMonth {
         ),
     )
     months.replaceCurrentTargets(
-        Targets(
+        TargetsWrite(
             classes = listOf(ClassTarget(AssetClass.ACOES, BigDecimal("100"))),
             strategies = emptyList(),
             subClasses = emptyList(),

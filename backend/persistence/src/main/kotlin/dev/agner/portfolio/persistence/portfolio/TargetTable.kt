@@ -1,5 +1,6 @@
 package dev.agner.portfolio.persistence.portfolio
 
+import dev.agner.portfolio.persistence.strategy.StrategyTable
 import dev.agner.portfolio.usecase.catalog.model.AssetClass
 import dev.agner.portfolio.usecase.fixedincome.model.FixedIncomeSubClass
 import dev.agner.portfolio.usecase.portfolio.model.TargetLevel
@@ -16,10 +17,11 @@ object TargetTable : IntIdTable("target") {
     val level = enumerationByName<TargetLevel>("level", 20)
 
     // One row per chain rung, so exactly the key columns its level needs are set and the rest stay
-    // null. The repository is the one place that reads and writes this discriminated shape — the
+    // null. A strategy target references the catalog by id; its name and class are derived, never
+    // stored. The repository is the one place that reads and writes this discriminated shape — the
     // domain sees the grouped Targets instead.
     val assetClass = enumerationByName<AssetClass>("asset_class", 20).nullable()
-    val strategy = varchar("strategy", 100).nullable()
+    val strategyId = reference("strategy_id", StrategyTable.id).nullable()
     val subClass = enumerationByName<FixedIncomeSubClass>("sub_class", 20).nullable()
     val percentage = decimal("percentage", 18, 6)
     val createdAt = datetime("created_at")
@@ -32,7 +34,7 @@ class TargetEntity(id: EntityID<Int>) : IntEntity(id) {
     var month by MonthEntity referencedOn TargetTable.monthId
     var level by TargetTable.level
     var assetClass by TargetTable.assetClass
-    var strategy by TargetTable.strategy
+    var strategyId by TargetTable.strategyId
     var subClass by TargetTable.subClass
     var percentage by TargetTable.percentage
     var createdAt by TargetTable.createdAt

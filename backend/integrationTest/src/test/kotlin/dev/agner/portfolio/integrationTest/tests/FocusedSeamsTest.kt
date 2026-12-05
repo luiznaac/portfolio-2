@@ -32,8 +32,8 @@ import dev.agner.portfolio.usecase.order.model.tickerSlices
 import dev.agner.portfolio.usecase.portfolio.MonthService
 import dev.agner.portfolio.usecase.portfolio.model.ClassTarget
 import dev.agner.portfolio.usecase.portfolio.model.MonthCreation
-import dev.agner.portfolio.usecase.portfolio.model.StrategyTarget
-import dev.agner.portfolio.usecase.portfolio.model.Targets
+import dev.agner.portfolio.usecase.portfolio.model.StrategyTargetWrite
+import dev.agner.portfolio.usecase.portfolio.model.TargetsWrite
 import dev.agner.portfolio.usecase.quotes.model.Quote
 import dev.agner.portfolio.usecase.quotes.model.QuoteSource
 import dev.agner.portfolio.usecase.quotes.repository.IQuoteRepository
@@ -195,7 +195,7 @@ class FocusedSeamsTest : StringSpec({
 
         openMonth(
             capital = "1000",
-            targets = targets("Top Dividendos" to "100"),
+            targets = targets(top.id to "100"),
         )
 
         val lifecycle = getBean<OrderLifecycleService>()
@@ -237,7 +237,7 @@ class FocusedSeamsTest : StringSpec({
 
         openMonth(
             capital = "1000",
-            targets = targets("Doadora" to "60", "Recebedora" to "40"),
+            targets = targets(donor.id to "60", receiver.id to "40"),
         )
 
         val lifecycle = getBean<OrderLifecycleService>()
@@ -268,7 +268,7 @@ class FocusedSeamsTest : StringSpec({
 
         openMonth(
             capital = "1000",
-            targets = targets("Top Dividendos" to "100"),
+            targets = targets(top.id to "100"),
         )
 
         val plan = getBean<OrderPlanService>().computePlan(OrderPlanPhase.FULL)!!
@@ -339,7 +339,7 @@ private suspend fun seedMonthWithHolding(quantity: String, price: String, ticker
     )
 }
 
-private suspend fun openMonth(capital: String, targets: Targets) {
+private suspend fun openMonth(capital: String, targets: TargetsWrite) {
     getBean<MonthService>().open(
         MonthCreation(
             period = YearMonth.parse("2026-10"),
@@ -352,11 +352,9 @@ private suspend fun openMonth(capital: String, targets: Targets) {
 
 private val OCTOBER = YearMonth.parse("2026-10")
 
-private fun targets(vararg strategyShares: Pair<String, String>) = Targets(
+private fun targets(vararg strategyShares: Pair<Int, String>) = TargetsWrite(
     classes = listOf(ClassTarget(AssetClass.ACOES, BigDecimal("100"))),
-    strategies = strategyShares.map { (name, share) ->
-        StrategyTarget(AssetClass.ACOES, name, BigDecimal(share))
-    },
+    strategies = strategyShares.map { (id, share) -> StrategyTargetWrite(id, BigDecimal(share)) },
     subClasses = emptyList(),
 )
 

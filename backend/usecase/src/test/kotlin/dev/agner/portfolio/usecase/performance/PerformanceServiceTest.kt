@@ -29,9 +29,11 @@ import dev.agner.portfolio.usecase.performance.gateway.IBenchmarkGateway
 import dev.agner.portfolio.usecase.performance.model.PerformanceSource
 import dev.agner.portfolio.usecase.portfolio.EffectiveTargetChainService
 import dev.agner.portfolio.usecase.portfolio.TargetChainCalculator
+import dev.agner.portfolio.usecase.portfolio.TargetsCatalog
 import dev.agner.portfolio.usecase.portfolio.model.ClassTarget
-import dev.agner.portfolio.usecase.portfolio.model.StrategyTarget
+import dev.agner.portfolio.usecase.portfolio.model.StrategyTargetWrite
 import dev.agner.portfolio.usecase.portfolio.model.Targets
+import dev.agner.portfolio.usecase.portfolio.model.TargetsWrite
 import dev.agner.portfolio.usecase.portfolio.model.TickerWeight
 import dev.agner.portfolio.usecase.portfolio.repository.ITargetRepository
 import dev.agner.portfolio.usecase.quotes.QuoteService
@@ -377,7 +379,7 @@ class PerformanceServiceTest : StringSpec({
 
 private fun service(
     snapshots: List<Snapshot>,
-    targets: Targets,
+    targets: TargetsWrite,
     quotes: List<Quote>,
     catalogEntries: List<CatalogEntry> = listOf(petr4CatalogEntry),
     strategies: List<Strategy> = strategyCatalog,
@@ -427,6 +429,7 @@ private fun service(
         quotes = QuoteService(quoteRepository, aliases),
         targets = targetRepository,
         strategies = strategyRepository,
+        targetsCatalog = TargetsCatalog(strategyRepository),
         benchmarks = gateway,
         trades = tradeRepository,
         incomes = incomeRepository,
@@ -447,7 +450,7 @@ private fun observationsFor(index: BenchmarkIndex) = when (index) {
     BenchmarkIndex.CDI, BenchmarkIndex.IPCA -> emptyList()
 }
 
-private fun targets() = Targets(
+private fun targets() = TargetsWrite(
     classes = listOf(ClassTarget(AssetClass.ACOES, BigDecimal("100"))),
     strategies = emptyList(),
     subClasses = emptyList(),
@@ -457,9 +460,9 @@ private fun targets() = Targets(
 // attributed. A second holding (VALE3) is attributed to nobody and stays in the outside row.
 private val sharedTickerWeights = mapOf("Top Dividendos" to listOf(TickerWeight("PETR4", BigDecimal("100"))))
 
-private fun sharedTargets() = Targets(
+private fun sharedTargets() = TargetsWrite(
     classes = listOf(ClassTarget(AssetClass.ACOES, BigDecimal("100"))),
-    strategies = listOf(StrategyTarget(AssetClass.ACOES, "Top Dividendos", BigDecimal("40"))),
+    strategies = listOf(StrategyTargetWrite(1, BigDecimal("40"))),
     subClasses = emptyList(),
 )
 

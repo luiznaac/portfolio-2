@@ -11,9 +11,14 @@ import dev.agner.portfolio.usecase.portfolio.model.MonthPeriodRange
 import dev.agner.portfolio.usecase.portfolio.model.MonthStatus
 import dev.agner.portfolio.usecase.portfolio.model.MonthUpdate
 import dev.agner.portfolio.usecase.portfolio.model.StrategyTarget
+import dev.agner.portfolio.usecase.portfolio.model.StrategyTargetWrite
 import dev.agner.portfolio.usecase.portfolio.model.Targets
+import dev.agner.portfolio.usecase.portfolio.model.TargetsWrite
 import dev.agner.portfolio.usecase.portfolio.repository.IMonthRepository
 import dev.agner.portfolio.usecase.portfolio.repository.ITargetRepository
+import dev.agner.portfolio.usecase.strategy.model.Strategy
+import dev.agner.portfolio.usecase.strategy.model.StrategyKind
+import dev.agner.portfolio.usecase.strategy.repository.IStrategyRepository
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
@@ -33,13 +38,23 @@ class MonthServiceTest : StringSpec({
     val monthRepository = mockk<IMonthRepository>(relaxed = true)
     val targetRepository = mockk<ITargetRepository>(relaxed = true)
     val trades = mockk<ITradeRepository>(relaxed = true)
-    val service = MonthService(monthRepository, targetRepository, trades, fixedClock)
+    val strategies = mockk<IStrategyRepository>(relaxed = true)
+    val service =
+        MonthService(
+            monthRepository,
+            targetRepository,
+            trades,
+            strategies,
+            TargetsCatalog(strategies),
+            fixedClock,
+        )
 
     beforeTest {
         clearAllMocks()
         coEvery { monthRepository.fetchAll() } returns emptyList()
         coEvery { monthRepository.fetchOpen() } returns null
         coEvery { trades.fetchExecutionDateRange() } returns null
+        coEvery { strategies.fetchAll() } returns strategyCatalog
     }
 
     "fetchCurrent returns null when no month is open" {
@@ -54,7 +69,7 @@ class MonthServiceTest : StringSpec({
         coEvery { monthRepository.fetchOpen() } returns openMonth
         coEvery { targetRepository.fetchByMonth(7) } returns targets
 
-        service.fetchCurrent() shouldBe CurrentMonth(openMonth, targets)
+        service.fetchCurrent() shouldBe CurrentMonth(openMonth, targetsView)
     }
 
     "open delegates to the repository and returns the new month's view" {
@@ -63,7 +78,7 @@ class MonthServiceTest : StringSpec({
         coEvery { monthRepository.open(creation) } returns openMonth
         coEvery { targetRepository.fetchByMonth(7) } returns emptyTargets
 
-        service.open(creation) shouldBe CurrentMonth(openMonth, emptyTargets)
+        service.open(creation) shouldBe CurrentMonth(openMonth, emptyTargetsView)
 
         coVerify(exactly = 1) { monthRepository.open(creation) }
     }
@@ -218,7 +233,7 @@ class MonthServiceTest : StringSpec({
         coEvery { monthRepository.updateCurrent(update) } returns openMonth
         coEvery { targetRepository.fetchByMonth(7) } returns targets
 
-        service.updateCurrent(update) shouldBe CurrentMonth(openMonth, targets)
+        service.updateCurrent(update) shouldBe CurrentMonth(openMonth, targetsView)
     }
 
     "fetchCurrentTargets returns null when no month is open" {
@@ -231,7 +246,7 @@ class MonthServiceTest : StringSpec({
         coEvery { monthRepository.fetchOpen() } returns openMonth
         coEvery { targetRepository.fetchByMonth(7) } returns targets
 
-        service.fetchCurrentTargets() shouldBe targets
+        service.fetchCurrentTargets() shouldBe targetsView
     }
 
     "close delegates the lock and returns the closed month" {
@@ -267,7 +282,7 @@ class MonthServiceTest : StringSpec({
         coEvery { monthRepository.fetchOpen() } returns openMonth
         coEvery { targetRepository.fetchByMonth(7) } returns targets
 
-        service.replaceCurrentTargets(targets) shouldBe CurrentMonth(openMonth, targets)
+        service.replaceCurrentTargets(targets) shouldBe CurrentMonth(openMonth, targetsView)
 
         coVerify(exactly = 1) { targetRepository.replaceAll(7, targets) }
     }
@@ -276,8 +291,8 @@ class MonthServiceTest : StringSpec({
         coEvery { monthRepository.fetchOpen() } returns openMonth
         val overplanned = targets.copy(
             strategies = listOf(
-                StrategyTarget(AssetClass.ACOES, "Top Dividendos", BigDecimal("60.00")),
-                StrategyTarget(AssetClass.ACOES, "Small Caps", BigDecimal("50.00")),
+                StrategyTargetWrite(1, BigDecimal("60.00")),
+                StrategyTargetWrite(2, BigDecimal("50.00")),
             ),
         )
 
@@ -292,14 +307,42 @@ class MonthServiceTest : StringSpec({
         coEvery { targetRepository.fetchByMonth(7) } returns targets
         val full = targets.copy(
             strategies = listOf(
-                StrategyTarget(AssetClass.ACOES, "Top Dividendos", BigDecimal("60.00")),
-                StrategyTarget(AssetClass.ACOES, "Small Caps", BigDecimal("40.00")),
+                StrategyTargetWrite(1, BigDecimal("60.00")),
+                StrategyTargetWrite(2, BigDecimal("40.00")),
             ),
         )
 
-        service.replaceCurrentTargets(full) shouldBe CurrentMonth(openMonth, targets)
+        service.replaceCurrentTargets(full) shouldBe CurrentMonth(openMonth, targetsView)
 
         coVerify(exactly = 1) { targetRepository.replaceAll(7, full) }
+    }
+
+    "replaceCurrentTargets rejects a strategy id the catalog does not carry" {
+        coEvery { monthRepository.fetchOpen() } returns openMonth
+        val dangling = TargetsWrite(emptyList(), listOf(StrategyTargetWrite(99, BigDecimal("10"))), emptyList())
+
+        shouldThrow<InvalidStrategyTargetException> { service.replaceCurrentTargets(dangling) }
+
+        coVerify(exactly = 0) { targetRepository.replaceAll(any(), any()) }
+    }
+
+    "replaceCurrentTargets rejects a Manual Strategy as a target" {
+        coEvery { monthRepository.fetchOpen() } returns openMonth
+        val manual = TargetsWrite(emptyList(), listOf(StrategyTargetWrite(3, BigDecimal("10"))), emptyList())
+
+        shouldThrow<InvalidStrategyTargetException> { service.replaceCurrentTargets(manual) }
+
+        coVerify(exactly = 0) { targetRepository.replaceAll(any(), any()) }
+    }
+
+    "replaceCurrentTargets rejects a Renda Fixa strategy as a target" {
+        coEvery { monthRepository.fetchOpen() } returns openMonth
+        coEvery { strategies.fetchAll() } returns strategyCatalog + rfStrategy
+        val rf = TargetsWrite(emptyList(), listOf(StrategyTargetWrite(4, BigDecimal("10"))), emptyList())
+
+        shouldThrow<InvalidStrategyTargetException> { service.replaceCurrentTargets(rf) }
+
+        coVerify(exactly = 0) { targetRepository.replaceAll(any(), any()) }
     }
 })
 
@@ -319,14 +362,39 @@ private val openMonth = Month(
     status = MonthStatus.OPEN,
 )
 
-private val targets = Targets(
+private val targets = TargetsWrite(
     classes = listOf(ClassTarget(AssetClass.ACOES, BigDecimal("50.00"))),
-    strategies = emptyList(),
+    strategies = listOf(StrategyTargetWrite(1, BigDecimal("34"))),
     subClasses = emptyList(),
 )
 
-private val emptyTargets =
-    Targets(classes = emptyList(), strategies = emptyList(), subClasses = emptyList())
+private val targetsView = Targets(
+    classes = targets.classes,
+    strategies = listOf(
+        StrategyTarget(AssetClass.ACOES, "Small Caps", null, 2),
+        StrategyTarget(AssetClass.ACOES, "Top Dividendos", BigDecimal("34"), 1),
+    ),
+    subClasses = emptyList(),
+)
+
+private val emptyTargets = TargetsWrite.EMPTY
+
+private val emptyTargetsView = Targets(
+    emptyList(),
+    listOf(
+        StrategyTarget(AssetClass.ACOES, "Small Caps", null, 2),
+        StrategyTarget(AssetClass.ACOES, "Top Dividendos", null, 1),
+    ),
+    emptyList(),
+)
+
+private val strategyCatalog = listOf(
+    Strategy(1, "Top Dividendos", AssetClass.ACOES, StrategyKind.REPORT_DRIVEN),
+    Strategy(2, "Small Caps", AssetClass.ACOES, StrategyKind.REPORT_DRIVEN),
+    Strategy(3, "Legado", AssetClass.ACOES, StrategyKind.MANUAL),
+)
+
+private val rfStrategy = Strategy(4, "RF", AssetClass.RENDA_FIXA, StrategyKind.REPORT_DRIVEN)
 
 private val fixedClock = Clock.fixed(Instant.parse("2026-10-31T12:00:00Z"), ZoneOffset.UTC)
 

@@ -6,6 +6,7 @@ import dev.agner.portfolio.usecase.fixedincome.model.FixedIncomeSubClass
 import dev.agner.portfolio.usecase.plain
 import dev.agner.portfolio.usecase.portfolio.model.EquitiesChain
 import dev.agner.portfolio.usecase.portfolio.model.FixedIncomeChain
+import dev.agner.portfolio.usecase.portfolio.model.StrategyTarget
 import dev.agner.portfolio.usecase.portfolio.model.Targets
 import dev.agner.portfolio.usecase.strategyTarget
 import dev.agner.portfolio.usecase.subClassTarget
@@ -67,6 +68,26 @@ class TargetChainCalculatorTest : StringSpec({
         )
 
         chain.targetedTickers() shouldBe setOf("VALE3")
+    }
+
+    "keeps a registered strategy with no stored share as a zero-ideal rung" {
+        val chain = TargetChainCalculator.compute(
+            capital = BigDecimal("100000"),
+            targets = Targets(
+                classes = listOf(classTarget(AssetClass.ACOES, "50")),
+                strategies = listOf(StrategyTarget(AssetClass.ACOES, "Top", null, 1)),
+                subClasses = emptyList(),
+            ),
+            tickerWeights = mapOf("Top" to listOf(tickerWeight("VALE3", "25"))),
+        )
+
+        val strategy = chain.classes.filterIsInstance<EquitiesChain>()
+            .single { it.assetClass == AssetClass.ACOES }
+            .strategies.single()
+
+        strategy.target shouldBe null
+        strategy.ideal.plain() shouldBe "0"
+        strategy.tickers.single().ideal.plain() shouldBe "0"
     }
 
     "always carries the three asset classes and the three RF sub-classes" {

@@ -41,16 +41,21 @@ export interface PlanStepInput {
   planStale?: boolean;
 }
 
+// The read carries every registered report strategy; only one with a stored share was targeted.
+function targetedStrategies(targets: Targets): number {
+  return targets.strategies.filter((strategy) => strategy.percentage !== undefined).length;
+}
+
 function hasTargets(targets: Targets): boolean {
   return (
-    targets.classes.length > 0 || targets.strategies.length > 0 || targets.sub_classes.length > 0
+    targets.classes.length > 0 || targetedStrategies(targets) > 0 || targets.sub_classes.length > 0
   );
 }
 
 function targetsMeta(targets: Targets): string {
   return [
     plural(targets.classes.length, "classe", "classes"),
-    plural(targets.strategies.length, "estratégia", "estratégias"),
+    plural(targetedStrategies(targets), "estratégia", "estratégias"),
     plural(targets.sub_classes.length, "subclasse", "subclasses"),
   ].join(" · ");
 }

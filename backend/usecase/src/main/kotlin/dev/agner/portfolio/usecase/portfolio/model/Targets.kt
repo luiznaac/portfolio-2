@@ -13,13 +13,15 @@ data class ClassTarget(
     val percentage: BigDecimal,
 )
 
-// A strategy's share of its class — the second rung of the ACOES/FIIS branch. The strategy is
-// referenced by its name until the Strategy entity lands (CONTEXT.md -> Strategy); once strategies
-// are first-class this reference becomes an id without changing the chain's shape.
+// A strategy's share of its class — the second rung of the ACOES/FIIS branch. The read shape carries
+// the derived strategy id, name and class so the entry form lists every registered report strategy
+// and never needs a free-text name. `percentage` is absent when no share is stored: the strategy is
+// still present with a zero Ideal, exactly like an untargeted RF sub-class.
 data class StrategyTarget(
     val assetClass: AssetClass,
-    val strategy: String,
-    val percentage: BigDecimal,
+    val name: String,
+    val percentage: BigDecimal?,
+    val strategyId: Int = 0,
 )
 
 // The RF sub-class share, the second rung of the RENDA_FIXA branch.
@@ -28,15 +30,29 @@ data class SubClassTarget(
     val percentage: BigDecimal,
 )
 
-// The month's owner-authored target chain, grouped by rung: class, Report Strategy share and RF
-// sub-class share. Ticker weights are not part of the month — they are derived from the month's
-// Edition (see EffectiveTargetChainService). Grouping (rather than a flat list of rows carrying a
-// level discriminator) keeps the edge contract symmetric — the shape an entry form posts is the
-// shape the read returns — and gives each rung its own key fields instead of a set of nullable ones.
-// The single stored `target` table still carries the TargetLevel discriminator; the repository owns
-// that translation.
+// The open month's read shape: the owner-authored class and RF sub-class rungs plus one strategy row
+// per registered REPORT_DRIVEN strategy, merged with any stored share. A strategy registered after
+// the month opened appears without a stored percentage.
 data class Targets(
     val classes: List<ClassTarget>,
     val strategies: List<StrategyTarget>,
     val subClasses: List<SubClassTarget>,
 )
+
+// The write shape: a strategy target references its strategy by id and carries only the share. The
+// name and class are derived from the catalog, never stored on the target. The service rejects an id
+// that does not resolve to a registered REPORT_DRIVEN strategy.
+data class StrategyTargetWrite(
+    val strategyId: Int,
+    val percentage: BigDecimal,
+)
+
+data class TargetsWrite(
+    val classes: List<ClassTarget>,
+    val strategies: List<StrategyTargetWrite>,
+    val subClasses: List<SubClassTarget>,
+) {
+    companion object {
+        val EMPTY = TargetsWrite(emptyList(), emptyList(), emptyList())
+    }
+}

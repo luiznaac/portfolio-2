@@ -160,7 +160,8 @@ class MonthControllerTest : DescribeSpec({
                 response.status shouldBe HttpStatusCode.OK
                 val body = ObjectMapper().readTree(response.bodyAsText())
                 body.get("classes").get(0).get("asset_class").asText() shouldBe "ACOES"
-                body.get("strategies").get(0).get("strategy").asText() shouldBe "Top Dividendos"
+                body.get("strategies").get(0).get("strategy_id").asInt() shouldBe 1
+                body.get("strategies").get(0).get("name").asText() shouldBe "Top Dividendos"
             }
         }
 
@@ -221,8 +222,8 @@ class MonthControllerTest : DescribeSpec({
                         {
                           "classes": [{"asset_class": "ACOES", "percentage": 100.00}],
                           "strategies": [
-                            {"asset_class": "ACOES", "strategy": "Top Dividendos", "percentage": 60.00},
-                            {"asset_class": "ACOES", "strategy": "Small Caps", "percentage": 50.00}
+                            {"strategy_id": 1, "percentage": 60.00},
+                            {"strategy_id": 2, "percentage": 50.00}
                           ],
                           "sub_classes": []
                         }
@@ -240,7 +241,7 @@ class MonthControllerTest : DescribeSpec({
 
 private val targets = Targets(
     classes = listOf(ClassTarget(AssetClass.ACOES, BigDecimal("50.00"))),
-    strategies = listOf(StrategyTarget(AssetClass.ACOES, "Top Dividendos", BigDecimal("34.00"))),
+    strategies = listOf(StrategyTarget(AssetClass.ACOES, "Top Dividendos", BigDecimal("34.00"), 1)),
     subClasses = listOf(SubClassTarget(FixedIncomeSubClass.FLOATING_RATE, BigDecimal("55.00"))),
 )
 

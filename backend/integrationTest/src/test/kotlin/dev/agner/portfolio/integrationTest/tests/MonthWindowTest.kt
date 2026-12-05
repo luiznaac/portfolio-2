@@ -19,7 +19,7 @@ import dev.agner.portfolio.usecase.order.repository.ISuggestedOrderRepository
 import dev.agner.portfolio.usecase.portfolio.MonthService
 import dev.agner.portfolio.usecase.portfolio.model.ClassTarget
 import dev.agner.portfolio.usecase.portfolio.model.MonthCreation
-import dev.agner.portfolio.usecase.portfolio.model.Targets
+import dev.agner.portfolio.usecase.portfolio.model.TargetsWrite
 import dev.agner.portfolio.usecase.portfolio.repository.IMonthRepository
 import dev.agner.portfolio.usecase.portfolio.repository.ITargetRepository
 import dev.agner.portfolio.usecase.tax.model.HarvestPairCreation
@@ -81,7 +81,7 @@ class MonthWindowTest : StringSpec({
             ),
         )
         months.replaceCurrentTargets(
-            Targets(
+            TargetsWrite(
                 classes = listOf(ClassTarget(AssetClass.ACOES, BigDecimal("100"))),
                 strategies = emptyList(),
                 subClasses = emptyList(),

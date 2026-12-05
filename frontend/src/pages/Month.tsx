@@ -1,4 +1,4 @@
-import { type FormEvent, type ReactNode, useState } from "react";
+import { type FormEvent, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   useClosedMonths,
@@ -15,6 +15,7 @@ import {
 import type {
   AssetClass,
   CurrentMonth,
+  FixedIncomeSubClass,
   Month as MonthModel,
   MonthPeriodRange,
   OrderList,
@@ -24,6 +25,7 @@ import type {
 } from "../api/types.ts";
 import { Button } from "../components/Button.tsx";
 import { Chip } from "../components/Chip.tsx";
+import { ClassBadge } from "../components/ClassBadge.tsx";
 import { ClosedMonthStats } from "../components/ClosedMonthStats.tsx";
 import { CLOSE_NON_BLOCKING_NOTE, CloseGateReason } from "../components/CloseGateReason.tsx";
 import { FrozenOrders } from "../components/FrozenOrders.tsx";
@@ -49,7 +51,6 @@ import { subClassLabel } from "../lib/fixedIncome.ts";
 import { formatCurrency, formatNumber, formatPercent } from "../lib/format.ts";
 import {
   ASSET_CLASSES,
-  addStrategyRow,
   assetClassLabel,
   isBackdatedPeriod,
   type MonthFormState,
@@ -57,8 +58,9 @@ import {
   monthPeriodLabel,
   monthStatusLabel,
   overplannedStrategyClasses,
+  type RemainingLegacyShare,
   remainingLegacyShares,
-  removeStrategyRow,
+  strategyTargetSums,
   type TargetsFormState,
   targetsFormFrom,
   toMonthUpdate,
@@ -811,9 +813,11 @@ function MonthClosed({ month, snapshot }: { month: MonthModel; snapshot: Snapsho
   );
 }
 
-// Step 2 — Cadeia de alvos: the fixed class and RF sub-class rungs plus the strategy rows, all
-// replaced through PUT /month/current/targets. Submitting replaces the whole chain. Ticker weights
-// are promoted with the month's Edition, so this form never enters them.
+// Step 2 — Cadeia de alvos: a class-first panel. The top row is each class's share of Capital; below,
+// one card per class lists the registered report strategies (name read-only, share editable) with the
+// class's "usado" total and derived restante, and the Renda Fixa card lists its sub-class shares.
+// Submitting replaces the whole chain through PUT /month/current/targets — ticker weights are promoted
+// with the month's Edition, so this form never enters them.
 function TargetsStep({ targets, onSaved }: { targets: Targets; onSaved: () => void }) {
   const [form, setForm] = useState<TargetsFormState>(() => targetsFormFrom(targets));
   const replace = useReplaceTargets();
@@ -825,124 +829,94 @@ function TargetsStep({ targets, onSaved }: { targets: Targets; onSaved: () => vo
       .map((strategy) => strategy.asset_class),
   );
   const remainders = remainingLegacyShares(form, manualClasses);
+  const sums = strategyTargetSums(form);
   const overplanned = overplannedStrategyClasses(form);
+
+  function setClassShare(assetClass: AssetClass, value: string) {
+    setForm((current) => ({
+      ...current,
+      classes: current.classes.map((row) =>
+        row.assetClass === assetClass ? { ...row, percentage: value } : row,
+      ),
+    }));
+  }
+
+  function setSubClassShare(subClass: FixedIncomeSubClass, value: string) {
+    setForm((current) => ({
+      ...current,
+      subClasses: current.subClasses.map((row) =>
+        row.subClass === subClass ? { ...row, percentage: value } : row,
+      ),
+    }));
+  }
+
+  function setStrategyShare(strategyId: number, value: string) {
+    setForm((current) => ({
+      ...current,
+      strategies: current.strategies.map((row) =>
+        row.strategyId === strategyId ? { ...row, percentage: value } : row,
+      ),
+    }));
+  }
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
     replace.mutate(toTargets(form), { onSuccess: onSaved });
   }
 
+  const equityClasses = ASSET_CLASSES.filter((assetClass) => assetClass !== "RENDA_FIXA");
+
   return (
     <Panel title="Cadeia de alvos">
-      <form onSubmit={handleSubmit} className="space-y-6">
-        <Rung title="Por classe">
-          {form.classes.map((row, index) => (
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <div className="flex flex-wrap gap-3">
+          {form.classes.map((row) => (
             <NumberField
               key={row.assetClass}
-              label={assetClassLabel(row.assetClass)}
+              label={`${assetClassLabel(row.assetClass)} · % do Capital`}
               value={row.percentage}
-              onChange={(value) =>
-                setForm((current) => ({
-                  ...current,
-                  classes: patchRow(current.classes, index, { percentage: value }),
-                }))
-              }
+              onChange={(value) => setClassShare(row.assetClass, value)}
             />
           ))}
-        </Rung>
+        </div>
 
-        <Rung title="Sub-classes de renda fixa">
-          {form.subClasses.map((row, index) => (
-            <NumberField
-              key={row.subClass}
-              label={subClassLabel(row.subClass)}
-              value={row.percentage}
-              onChange={(value) =>
-                setForm((current) => ({
-                  ...current,
-                  subClasses: patchRow(current.subClasses, index, { percentage: value }),
-                }))
-              }
+        <div className="grid gap-3 md:grid-cols-3">
+          {equityClasses.map((assetClass) => (
+            <StrategyClassCard
+              key={assetClass}
+              assetClass={assetClass}
+              form={form}
+              used={sums[assetClass] ?? 0}
+              remaining={remainders.find((row) => row.assetClass === assetClass)}
+              onShare={setStrategyShare}
             />
           ))}
-        </Rung>
 
-        <Rung title="Estratégias">
-          {form.strategies.map((row, index) => (
-            <div key={row.id} className="flex flex-wrap items-end gap-2">
-              <label className="flex flex-col gap-1 text-[12.5px] text-ink-dim">
-                Classe
-                <select
-                  value={row.assetClass}
-                  onChange={(event) =>
-                    setForm((current) => ({
-                      ...current,
-                      strategies: patchRow(current.strategies, index, {
-                        assetClass: event.target.value as AssetClass,
-                      }),
-                    }))
-                  }
-                  className={FIELD}
-                >
-                  {ASSET_CLASSES.filter((assetClass) => assetClass !== "RENDA_FIXA").map(
-                    (assetClass) => (
-                      <option key={assetClass} value={assetClass}>
-                        {assetClassLabel(assetClass)}
-                      </option>
-                    ),
-                  )}
-                </select>
-              </label>
-              <label className="flex flex-col gap-1 text-[12.5px] text-ink-dim">
-                Estratégia
-                <input
-                  type="text"
-                  placeholder="Top Dividendos"
-                  value={row.strategy}
-                  onChange={(event) =>
-                    setForm((current) => ({
-                      ...current,
-                      strategies: patchRow(current.strategies, index, {
-                        strategy: event.target.value,
-                      }),
-                    }))
-                  }
-                  className={FIELD}
-                />
-              </label>
-              <NumberField
-                label="Alvo (%)"
-                value={row.percentage}
-                onChange={(value) =>
-                  setForm((current) => ({
-                    ...current,
-                    strategies: patchRow(current.strategies, index, { percentage: value }),
-                  }))
-                }
-              />
-              <Button
-                variant="ghost"
-                onClick={() => setForm((current) => removeStrategyRow(current, index))}
-              >
-                Remover
-              </Button>
+          <div
+            data-testid="strategy-class-RENDA_FIXA"
+            className="rounded-panel border border-line bg-panel-2 p-2.5"
+          >
+            <div className="mb-2 flex items-center gap-2">
+              <ClassBadge assetClass="RENDA_FIXA" />
             </div>
-          ))}
-          <Button variant="default" onClick={() => setForm((current) => addStrategyRow(current))}>
-            Adicionar estratégia
-          </Button>
-          {remainders.map(({ assetClass, percentage }) => (
-            <p key={assetClass} className="w-full text-[12.5px] text-ink-dim">
-              {assetClassLabel(assetClass)} · restante: {formatNumber(percentage)}% — posições
-              legadas, sem alvo
-            </p>
-          ))}
-          {overplanned.map((assetClass) => (
-            <p key={assetClass} className="w-full text-[12.5px] text-tax">
-              A soma dos alvos das estratégias de {assetClassLabel(assetClass)} passa de 100%.
-            </p>
-          ))}
-        </Rung>
+            <div className="space-y-2">
+              {form.subClasses.map((row) => (
+                <NumberField
+                  key={row.subClass}
+                  label={subClassLabel(row.subClass)}
+                  value={row.percentage}
+                  onChange={(value) => setSubClassShare(row.subClass, value)}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {overplanned.map((assetClass) => (
+          <p key={assetClass} className="text-[12.5px] text-tax">
+            A soma dos alvos das estratégias de {assetClassLabel(assetClass)} passa de 100%.
+          </p>
+        ))}
 
         {replace.error && <p className="text-[12.5px] text-tax">{replace.error.message}</p>}
         {replace.isSuccess && <p className="text-[12.5px] text-yield">Alvos salvos.</p>}
@@ -964,6 +938,64 @@ function TargetsStep({ targets, onSaved }: { targets: Targets; onSaved: () => vo
   );
 }
 
+// One equities class card: every registered report strategy of that class with only its share
+// editable, the class's used total and the derived restante footer for the legacy bucket.
+function StrategyClassCard({
+  assetClass,
+  form,
+  used,
+  remaining,
+  onShare,
+}: {
+  assetClass: AssetClass;
+  form: TargetsFormState;
+  used: number;
+  remaining: RemainingLegacyShare | undefined;
+  onShare: (strategyId: number, value: string) => void;
+}) {
+  const rows = form.strategies.filter((row) => row.assetClass === assetClass);
+  return (
+    <div
+      data-testid={`strategy-class-${assetClass}`}
+      className="rounded-panel border border-line bg-panel-2 p-2.5"
+    >
+      <div className="mb-2 flex items-center gap-2">
+        <ClassBadge assetClass={assetClass} />
+        <span className="flex-1" />
+        <Chip tone={used > 100 ? "rose" : "neutral"}>{formatNumber(used)}% de 100</Chip>
+      </div>
+      <div className="mb-2 h-1.5 overflow-hidden rounded-xs bg-line">
+        <div className="h-full rounded-xs bg-action" style={{ width: `${Math.min(100, used)}%` }} />
+      </div>
+      <div className="space-y-2">
+        {rows.length === 0 ? (
+          <p className="text-[12.5px] text-ink-faint">Nenhuma estratégia nesta classe.</p>
+        ) : (
+          rows.map((row) => (
+            <label key={row.strategyId} className="block text-[12.5px] text-ink-dim">
+              <span className="text-ink">{row.name}</span>
+              <input
+                type="number"
+                step="0.01"
+                placeholder="—"
+                aria-label={`${row.name} · alvo (%)`}
+                value={row.percentage}
+                onChange={(event) => onShare(row.strategyId, event.target.value)}
+                className={cn(FIELD, "mt-0.5 w-full text-right font-mono")}
+              />
+            </label>
+          ))
+        )}
+        {remaining && (
+          <p className="border-t border-line-soft pt-1.5 text-[12px] text-ink-dim">
+            restante: {formatNumber(remaining.percentage)}% — posições legadas, sem alvo
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
 // A labelled read in a step's mini summary.
 function MiniRow({ label, value }: { label: string; value: string }) {
   return (
@@ -973,20 +1005,4 @@ function MiniRow({ label, value }: { label: string; value: string }) {
       <span className="font-mono text-[12px] text-ink">{value}</span>
     </div>
   );
-}
-
-// A titled group of entry fields in the chain form.
-function Rung({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <div className="space-y-2">
-      <h3 className="font-cond text-[12.5px] font-bold tracking-[.04em] text-ink-dim uppercase">
-        {title}
-      </h3>
-      <div className="flex flex-wrap gap-3">{children}</div>
-    </div>
-  );
-}
-
-function patchRow<T>(rows: T[], index: number, patch: Partial<T>): T[] {
-  return rows.map((row, position) => (position === index ? { ...row, ...patch } : row));
 }

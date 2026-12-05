@@ -90,7 +90,7 @@ vi.mock("../api/queries.ts", () => {
 function defaultTargets(): Targets {
   return {
     classes: [{ asset_class: "ACOES", percentage: 40 }],
-    strategies: [{ asset_class: "ACOES", strategy: "Top Dividendos", percentage: 34 }],
+    strategies: [{ strategy_id: 1, name: "Top Dividendos", asset_class: "ACOES", percentage: 34 }],
     sub_classes: [],
   };
 }
@@ -180,16 +180,43 @@ describe("Capital step", () => {
   });
 });
 
-describe("Month target rows keep focus while typing", () => {
-  it("keeps focus on the strategy rung's Estratégia field", async () => {
+describe("Month strategy rows are picked from the catalog", () => {
+  it("lists every registered report strategy grouped by its class, name read-only", async () => {
+    const user = userEvent.setup();
+    mock.targets = {
+      ...defaultTargets(),
+      strategies: [
+        { strategy_id: 1, name: "Top Dividendos", asset_class: "ACOES", percentage: 34 },
+        { strategy_id: 2, name: "Small Caps", asset_class: "ACOES" },
+        { strategy_id: 4, name: "Top FIIs", asset_class: "FIIS", percentage: 20 },
+      ],
+    };
+    render(<Month />);
+    await user.click(screen.getByTestId("plan-step-rail-targets"));
+
+    const acoes = screen.getByTestId("strategy-class-ACOES");
+    const fiis = screen.getByTestId("strategy-class-FIIS");
+    expect(within(acoes).getByText("Top Dividendos")).toBeDefined();
+    expect(within(acoes).getByText("Small Caps")).toBeDefined();
+    expect(within(fiis).getByText("Top FIIs")).toBeDefined();
+
+    // The name is never an editable text field; only the share is an input.
+    expect(screen.queryByDisplayValue("Top Dividendos")).toBeNull();
+    expect(within(acoes).getAllByRole("spinbutton")).toHaveLength(2);
+    expect(within(fiis).getAllByRole("spinbutton")).toHaveLength(1);
+  });
+
+  it("keeps focus on a strategy's share input while typing", async () => {
     const user = userEvent.setup();
     render(<Month />);
     await user.click(screen.getByTestId("plan-step-rail-targets"));
 
-    const [strategyInput] = screen.getAllByDisplayValue("Top Dividendos");
-    await user.type(strategyInput, "X");
+    const share = screen.getByLabelText("Top Dividendos · alvo (%)");
+    await user.clear(share);
+    await user.type(share, "42");
 
-    expect(document.activeElement).toBe(strategyInput);
+    expect(document.activeElement).toBe(share);
+    expect((share as HTMLInputElement).value).toBe("42");
   });
 });
 
@@ -222,9 +249,31 @@ describe("Month strategy targets", () => {
     expect(mock.replace).toHaveBeenCalledWith(
       {
         classes: [{ asset_class: "ACOES", percentage: 40 }],
-        strategies: [{ asset_class: "ACOES", strategy: "Top Dividendos", percentage: 34 }],
+        strategies: [{ strategy_id: 1, percentage: 34 }],
         sub_classes: [{ sub_class: "FIXED_RATE", percentage: 20 }],
       },
+      expect.anything(),
+    );
+  });
+
+  it("persists nothing for a blank strategy share", async () => {
+    const user = userEvent.setup();
+    mock.targets = {
+      ...defaultTargets(),
+      strategies: [
+        { strategy_id: 1, name: "Top Dividendos", asset_class: "ACOES", percentage: 34 },
+        { strategy_id: 2, name: "Small Caps", asset_class: "ACOES" },
+      ],
+    };
+    render(<Month />);
+    await user.click(screen.getByTestId("plan-step-rail-targets"));
+
+    await user.click(screen.getByRole("button", { name: "Salvar alvos" }));
+
+    expect(mock.replace).toHaveBeenCalledWith(
+      expect.objectContaining({
+        strategies: [{ strategy_id: 1, percentage: 34 }],
+      }),
       expect.anything(),
     );
   });
@@ -234,7 +283,9 @@ describe("Month strategy targets", () => {
     mock.strategies = [{ id: 9, name: "Legado Ações", asset_class: "ACOES", kind: "MANUAL" }];
     mock.targets = {
       ...defaultTargets(),
-      strategies: [{ asset_class: "ACOES", strategy: "Top Dividendos", percentage: 80 }],
+      strategies: [
+        { strategy_id: 1, name: "Top Dividendos", asset_class: "ACOES", percentage: 80 },
+      ],
     };
 
     render(<Month />);
@@ -249,8 +300,8 @@ describe("Month strategy targets", () => {
     mock.targets = {
       ...defaultTargets(),
       strategies: [
-        { asset_class: "ACOES", strategy: "Top Dividendos", percentage: 60 },
-        { asset_class: "ACOES", strategy: "Small Caps", percentage: 50 },
+        { strategy_id: 1, name: "Top Dividendos", asset_class: "ACOES", percentage: 60 },
+        { strategy_id: 2, name: "Small Caps", asset_class: "ACOES", percentage: 50 },
       ],
     };
 
@@ -266,7 +317,9 @@ describe("Month strategy targets", () => {
     const user = userEvent.setup();
     mock.targets = {
       ...defaultTargets(),
-      strategies: [{ asset_class: "ACOES", strategy: "Top Dividendos", percentage: 100 }],
+      strategies: [
+        { strategy_id: 1, name: "Top Dividendos", asset_class: "ACOES", percentage: 100 },
+      ],
     };
 
     render(<Month />);

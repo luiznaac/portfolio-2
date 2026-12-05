@@ -35,7 +35,7 @@ _UI:_ "Aporte"
 _Avoid_: Deposit (that is an RF movement), contribution
 
 **Target**:
-A percentage a level of the chain is managed against: class, Report Strategy share or RF sub-class share. Targets belong to a month, never standing config; a ticker's weight is not a month Target — it comes from the month's Edition.
+A percentage a level of the chain is managed against: class, Report Strategy share or RF sub-class share. Targets belong to a month, never standing config; a ticker's weight is not a month Target — it comes from the month's Edition. A strategy Target references its Strategy by id and carries only the share; the open month lists every registered Report Strategy, with an absent share when none is stored.
 _UI:_ "Alvo"
 _Avoid_: Goal, weight (that is the edition's per-ticker number)
 
@@ -189,7 +189,7 @@ _UI:_ "Estratégia"
 _Avoid_: Report (that is the Edition's source), carteira
 
 **Report Strategy**:
-A Strategy fed by an Edition and planned through Targets; its share within its Asset Class lives in the month's Targets, never on the Strategy.
+A Strategy fed by an Edition and planned through Targets; its share within its Asset Class lives in the month's Targets, keyed by the Strategy id, never on the Strategy. Every registered Report Strategy is present in the open month's Target chain, so a typo in a strategy name can no longer plan a strategy that matches nothing.
 _UI:_ "Com relatório"
 _Avoid_: XP strategy, report (that is the Edition's source)
 

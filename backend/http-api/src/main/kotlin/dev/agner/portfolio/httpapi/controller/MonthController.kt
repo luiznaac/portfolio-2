@@ -3,7 +3,7 @@ package dev.agner.portfolio.httpapi.controller
 import dev.agner.portfolio.usecase.portfolio.MonthService
 import dev.agner.portfolio.usecase.portfolio.model.MonthCreation
 import dev.agner.portfolio.usecase.portfolio.model.MonthUpdate
-import dev.agner.portfolio.usecase.portfolio.model.Targets
+import dev.agner.portfolio.usecase.portfolio.model.TargetsWrite
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.request.receive
 import io.ktor.server.response.respond
@@ -61,7 +61,7 @@ class MonthController(
             }
 
             put("/current/targets") {
-                val payload = call.receive<Targets>()
+                val payload = call.receive<TargetsWrite>()
                 val current = service.replaceCurrentTargets(payload)
                 if (current == null) {
                     call.respond(HttpStatusCode.NotFound)

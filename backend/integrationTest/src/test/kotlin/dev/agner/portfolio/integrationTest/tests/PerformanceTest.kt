@@ -34,7 +34,7 @@ import dev.agner.portfolio.usecase.performance.repository.IBenchmarkCloseReposit
 import dev.agner.portfolio.usecase.portfolio.MonthService
 import dev.agner.portfolio.usecase.portfolio.model.ClassTarget
 import dev.agner.portfolio.usecase.portfolio.model.MonthCreation
-import dev.agner.portfolio.usecase.portfolio.model.Targets
+import dev.agner.portfolio.usecase.portfolio.model.TargetsWrite
 import dev.agner.portfolio.usecase.portfolio.repository.IMonthRepository
 import dev.agner.portfolio.usecase.quotes.model.Quote
 import dev.agner.portfolio.usecase.quotes.model.QuoteSource
@@ -326,7 +326,7 @@ private suspend fun seedTwoClosedMonths(): dev.agner.portfolio.usecase.portfolio
         MonthCreation(YearMonth.parse("2026-02"), BigDecimal("103500"), BigDecimal.ZERO, BigDecimal("2000")),
     )
     months.replaceCurrentTargets(
-        Targets(
+        TargetsWrite(
             classes = listOf(ClassTarget(AssetClass.ACOES, BigDecimal("100"))),
             strategies = emptyList(),
             subClasses = emptyList(),
