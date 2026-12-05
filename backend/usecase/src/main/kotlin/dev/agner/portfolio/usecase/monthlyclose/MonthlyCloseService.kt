@@ -2,6 +2,7 @@ package dev.agner.portfolio.usecase.monthlyclose
 
 import dev.agner.portfolio.usecase.catalog.model.AssetClass
 import dev.agner.portfolio.usecase.commons.defaultScale
+import dev.agner.portfolio.usecase.commons.endDate
 import dev.agner.portfolio.usecase.configuration.ITransactionTemplate
 import dev.agner.portfolio.usecase.corporateaction.CorporateActionCalculator
 import dev.agner.portfolio.usecase.corporateaction.model.CorporateAction
@@ -36,11 +37,7 @@ import dev.agner.portfolio.usecase.strategy.model.StrategyKind
 import dev.agner.portfolio.usecase.strategy.repository.IStrategyRepository
 import dev.agner.portfolio.usecase.tax.StockTaxService
 import dev.agner.portfolio.usecase.tax.model.StockTaxReport
-import kotlinx.datetime.DateTimeUnit
-import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
-import kotlinx.datetime.minus
-import kotlinx.datetime.plus
 import org.springframework.stereotype.Service
 import java.math.BigDecimal
 
@@ -67,7 +64,7 @@ class MonthlyCloseService(
     // Null when no month is open — the edge maps that to the 404 the current-month reads promise.
     suspend fun closeCurrent(): Snapshot? {
         val current = months.fetchCurrent() ?: return null
-        // A backdated month is plan-only: refuse before the refresh, which writes.
+        // Refuse an out-of-order, future or out-of-window month before the refresh, which writes.
         months.requireClosable(current.month)
 
         // The refresh commits on its own: when the inbox still has a pending transfer, the 409 must
@@ -92,8 +89,8 @@ class MonthlyCloseService(
         val pending = persisted.transfers.filter { it.status == TransferStatus.PENDING }
         if (pending.isNotEmpty()) throw PendingTransfersException(pending)
 
-        val allocation = allocations.fetchCurrent()
-        val report = tax.fetchCurrent() ?: return null
+        val allocation = allocations.fetchAsOf(open)
+        val report = tax.fetch(open.month.period)
         val state = closeState(month = open.month, allocation = allocation, report = report, orderList = persisted)
         val closed = months.close(open.month.id) ?: return null
 
@@ -131,7 +128,7 @@ class MonthlyCloseService(
             floor = month.floor.defaultScale(),
             aportes = month.aportes.defaultScale(),
             caixa = (month.capital - allocation.actual).defaultScale(),
-            holdings = holdingSnapshots(),
+            holdings = holdingSnapshots(month.period),
             attributions = attributionSnapshots(strategyCatalog, attributionLedger),
             classes = allocation.classes.map {
                 it.toSnapshot(attributedByClass[it.assetClass] ?: BigDecimal.ZERO)
@@ -172,9 +169,11 @@ class MonthlyCloseService(
     ): List<StrategySliceSnapshot> {
         val priorRows = previous?.attributions.orEmpty()
         val quantityEvents = quantityEventsBetween(from = previous?.period, to = period)
+        // Every slice is valued at the month's last stored close, not the current book's latest —
+        // the same as-of rule the allocation and the holdings use.
         val closeByTicker = (attributionLedger.map { it.ticker } + priorRows.map { it.ticker })
             .distinct()
-            .associateWith { quotes.latestClose(it) ?: BigDecimal.ZERO }
+            .associateWith { quotes.latestCloseOn(it, period.endDate()) ?: BigDecimal.ZERO }
         val rowsByStrategy = attributionLedger.groupBy { it.strategyId }
         val priorByStrategy = priorRows.groupBy { it.strategyId }
         val reportTickers = allocation.classes
@@ -252,9 +251,12 @@ class MonthlyCloseService(
             .defaultScale()
     }
 
-    private suspend fun holdingSnapshots(): List<HoldingSnapshot> = positions.fetchAll()
-        .sortedBy { it.ticker }
-        .map { HoldingSnapshot(ticker = it.ticker, quantity = it.quantity, averagePrice = it.averagePrice) }
+    // The custody the close freezes is the ledger replayed through the month's end, not the stored
+    // projection, so a backdated close never files today's book under a past period.
+    private suspend fun holdingSnapshots(period: YearMonth): List<HoldingSnapshot> =
+        positions.fetchThrough(period.endDate())
+            .sortedBy { it.ticker }
+            .map { HoldingSnapshot(ticker = it.ticker, quantity = it.quantity, averagePrice = it.averagePrice) }
 
     private fun attributionSnapshots(
         strategyCatalog: StrategyCatalog,
@@ -313,6 +315,3 @@ private typealias StrategyCatalog = Map<Int, Strategy>
 private fun StrategyCatalog.nameOf(strategyId: Int) = this[strategyId]?.name ?: strategyId.toString()
 
 private fun StrategyCatalog.assetClassOf(strategyId: Int) = this[strategyId]?.assetClass
-
-private fun YearMonth.endDate(): LocalDate =
-    LocalDate(year, month, 1).plus(1, DateTimeUnit.MONTH).minus(1, DateTimeUnit.DAY)

@@ -1,16 +1,19 @@
 package dev.agner.portfolio.usecase.portfolio
 
+import dev.agner.portfolio.usecase.commons.nextMonth
 import dev.agner.portfolio.usecase.commons.today
 import dev.agner.portfolio.usecase.listedasset.repository.ITradeRepository
 import dev.agner.portfolio.usecase.portfolio.model.CurrentMonth
 import dev.agner.portfolio.usecase.portfolio.model.Month
 import dev.agner.portfolio.usecase.portfolio.model.MonthCreation
 import dev.agner.portfolio.usecase.portfolio.model.MonthPeriodRange
+import dev.agner.portfolio.usecase.portfolio.model.MonthStatus
 import dev.agner.portfolio.usecase.portfolio.model.MonthUpdate
 import dev.agner.portfolio.usecase.portfolio.model.Targets
 import dev.agner.portfolio.usecase.portfolio.repository.IMonthRepository
 import dev.agner.portfolio.usecase.portfolio.repository.ITargetRepository
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.YearMonth
 import kotlinx.datetime.yearMonth
 import org.springframework.stereotype.Service
 import java.math.BigDecimal
@@ -29,25 +32,37 @@ class MonthService(
 
     // The window a month may be planned in, derived from the ledger, the existing months and the
     // server clock in one read. The opener, the opener's validation and the tax period picker all
-    // read this same rule.
-    suspend fun fetchPeriodRange(): MonthPeriodRange {
+    // read this same rule. `openMin` is the month after the latest close — the ritual advances one
+    // month per close — so the opener and `open` share one lower bound.
+    suspend fun fetchPeriodRange(): MonthPeriodRange = periodWindow().range
+
+    // The window plus its closed frontier, from one read: `fetchPeriodRange` exposes the range, the
+    // close ordering reads the same frontier, so the open and close bounds can never drift.
+    private suspend fun periodWindow(): PeriodWindow {
         val current = LocalDate.today(clock).yearMonth
-        val months = monthRepository.fetchAll().map { it.period }
+        val months = monthRepository.fetchAll()
+        val periods = months.map { it.period }
         val executionRange = trades.fetchExecutionDateRange()
         val earliestTrade = executionRange?.first?.yearMonth
         val latestTrade = executionRange?.last?.yearMonth
-        val max = maxOf(current, months.maxOrNull() ?: current)
-        val min = minOf(earliestTrade ?: max, months.minOrNull() ?: max, max)
-        return MonthPeriodRange(
-            min = min,
-            max = max,
-            default = (latestTrade ?: max).coerceIn(min, max),
-        )
+        val max = maxOf(current, periods.maxOrNull() ?: current)
+        val min = minOf(earliestTrade ?: max, periods.minOrNull() ?: max, max)
+        val lastClosed = months.filter { it.status == MonthStatus.CLOSED }.maxOfOrNull { it.period }
+        val nextRitual = lastClosed?.nextMonth()
+        val openMin = nextRitual ?: min
+        val default = if (nextRitual != null) {
+            nextRitual.coerceAtMost(max)
+        } else {
+            (latestTrade ?: max).coerceIn(min, max)
+        }
+        val range = MonthPeriodRange(min = min, max = max, default = default, openMin = openMin)
+        return PeriodWindow(range = range, lastClosed = lastClosed)
     }
 
-    // Opening closes (or discards, when backdated) any month still open — the repository owns that
-    // invariant — and returns the new month with its — still empty — target chain. A period that
-    // already has a month is refused, and so is one outside the window.
+    // Opening returns the new month with its — still empty — target chain. A period that already has
+    // a month is refused, and so is one outside the window or before the month after the last close.
+    // A past OPEN month is never discarded: the owner must close it first. Once the live calendar
+    // month is open the ritual is one-way, so a backdated month is refused too.
     suspend fun open(creation: MonthCreation): CurrentMonth {
         if (monthRepository.fetchByPeriod(creation.period) != null) {
             throw MonthPeriodTakenException(creation.period)
@@ -56,13 +71,35 @@ class MonthService(
         if (!range.contains(creation.period)) {
             throw MonthPeriodOutsideWindowException(period = creation.period, range = range)
         }
+        if (creation.period < range.openMin) {
+            throw MonthOpenBeforeLastCloseException(period = creation.period, openMin = range.openMin)
+        }
+
+        val open = monthRepository.fetchOpen()
+        val current = LocalDate.today(clock).yearMonth
+        if (open != null) {
+            if (open.period < current) throw MonthStillOpenException(open.period)
+            if (creation.period < current) {
+                throw MonthBackdatedWhileLiveException(period = creation.period, livePeriod = open.period)
+            }
+        }
         return view(monthRepository.open(creation))
     }
 
-    // A close freezes an immutable Snapshot valued at the latest close, so only the calendar month
-    // the server is in may be closed; a backdated plan-only month is refused before any write.
-    fun requireClosable(month: Month) {
-        if (month.period < LocalDate.today(clock).yearMonth) throw MonthCloseNotCurrentException(month.period)
+    // A close freezes an immutable Snapshot valued as of the month's end. A past month inside the
+    // window may close; a future month, one outside the window, or one at/before the latest closed
+    // month is refused before any write. Months close in order so the Snapshot era stays gapless.
+    suspend fun requireClosable(month: Month) {
+        val current = LocalDate.today(clock).yearMonth
+        if (month.period > current) throw MonthCloseFutureException(month.period)
+        val window = periodWindow()
+        if (!window.range.contains(month.period)) {
+            throw MonthPeriodOutsideWindowException(period = month.period, range = window.range)
+        }
+        val lastClosed = window.lastClosed
+        if (lastClosed != null && month.period <= lastClosed) {
+            throw MonthCloseOutOfOrderException(period = month.period, lastClosed = lastClosed)
+        }
     }
 
     suspend fun updateCurrent(update: MonthUpdate): CurrentMonth? =
@@ -87,6 +124,12 @@ class MonthService(
 
     private suspend fun view(month: Month) = CurrentMonth(month, targetRepository.fetchByMonth(month.id))
 }
+
+// The period window and the latest closed month it was derived from — one value, one read.
+private data class PeriodWindow(
+    val range: MonthPeriodRange,
+    val lastClosed: YearMonth?,
+)
 
 private val STRATEGY_SHARE_LIMIT = BigDecimal("100")
 

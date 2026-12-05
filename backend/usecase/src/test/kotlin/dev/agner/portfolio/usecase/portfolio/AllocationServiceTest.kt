@@ -248,6 +248,40 @@ class AllocationServiceTest : StringSpec({
             .map { it.ticker } shouldBe listOf("VALE3")
     }
 
+    "values an as-of read at the month-end close and the last dated RF point" {
+        val monthEnd = LocalDate.parse("2026-09-30")
+        coEvery { months.fetchCurrent() } returns currentMonth
+        coEvery { positions.fetchThrough(monthEnd) } returns
+            listOf(Position("VALE3", BigDecimal("100"), BigDecimal("10")))
+        coEvery { catalog.fetchBy("VALE3") } returns catalogEntry
+        coEvery { quotes.latestQuoteOn("VALE3", monthEnd) } returns quote("2026-09-30", "8")
+        coEvery { quotes.latestQuote("VALE3") } returns quote("2026-10-13", "10")
+        coEvery { bonds.fetchAll() } returns setOf(bond)
+        coEvery { bondPositions.getByBondId(1) } returns listOf(
+            BondPosition(
+                date = LocalDate.parse("2026-09-30"),
+                principal = BigDecimal("1000"),
+                yield = BigDecimal("100"),
+                taxes = BigDecimal.ZERO,
+            ),
+            BondPosition(
+                date = LocalDate.parse("2026-10-10"),
+                principal = BigDecimal("2000"),
+                yield = BigDecimal("300"),
+                taxes = BigDecimal.ZERO,
+            ),
+        )
+        coEvery { strategies.fetchAll() } returns emptyList()
+        coEvery { attributions.fetchAll() } returns emptyList()
+
+        val allocation = service.fetchAsOf(currentMonth)
+
+        allocation.classes.single { it.assetClass == AssetClass.ACOES }.actual.plain() shouldBe "800"
+        // The RF book takes the 2026-09-30 point (1000 + 100), never the later 2000 + 300.
+        allocation.classes.single { it.assetClass == AssetClass.RENDA_FIXA }.actual.plain() shouldBe "1100"
+        allocation.actual.plain() shouldBe "1900"
+    }
+
     "marks a close older than five days as stale and keeps its date" {
         val fixedClock = Clock.fixed(Instant.parse("2026-10-14T10:00:00Z"), ZoneOffset.UTC)
         val staleService = AllocationService(

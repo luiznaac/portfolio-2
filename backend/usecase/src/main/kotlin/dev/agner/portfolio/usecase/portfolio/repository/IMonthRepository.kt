@@ -17,10 +17,11 @@ interface IMonthRepository {
     // latest existing periods.
     suspend fun fetchAll(): List<Month>
 
-    // Opens a month and replaces any month still OPEN, so the one-open-month invariant holds without
-    // a caller having to remember it. A current open month is auto-closed without a Snapshot; a
-    // backdated plan-only month is discarded with its targets. Both writes share one transaction.
-    // Only the explicit monthly close ever freezes a Snapshot.
+    // Opens a month and closes any month still OPEN, so the one-open-month invariant holds without a
+    // caller having to remember it. The previous month is never discarded — a past OPEN month is kept
+    // with its targets, orders, transfers and harvest pairs until the monthly close freezes it; the
+    // service refuses to open over it. Both writes share one transaction. Only the explicit monthly
+    // close ever freezes a Snapshot.
     suspend fun open(creation: MonthCreation): Month
 
     // Updates the open month's Capital and Floor; null when no month is open.

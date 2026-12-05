@@ -129,10 +129,27 @@ export function inPeriodWindow(period: string, range: MonthPeriodRange): boolean
   return period.length > 0 && period >= range.min && period <= range.max;
 }
 
-// A period before the server's calendar month is plan-only: it opens and edits, but it cannot be
-// closed into a Snapshot.
+// A period before the server's calendar month is a historical month: it opens and edits like any
+// other, and it closes into a Snapshot valued as of its last day — the snapshot's as-of rule lives
+// on the backend. This predicate only names the month as historical for the labels and the notice.
 export function isBackdatedPeriod(period: string, currentPeriod: string): boolean {
   return period.length > 0 && period < currentPeriod;
+}
+
+// The opener's historical window: the same server range scoped to the first openable period, so a
+// month already in the closed past is never offered.
+export function openableRange(range: MonthPeriodRange): MonthPeriodRange {
+  return { ...range, min: range.open_min };
+}
+
+// The month's last calendar day as pt-BR dd/mm/yyyy — the as-of date a historical close freezes.
+export function periodEndLabel(period: string): string {
+  const match = /^(\d{4})-(\d{2})$/.exec(period);
+  if (!match) return period;
+
+  const [, year, month] = match;
+  const lastDay = new Date(Date.UTC(Number(year), Number(month), 0)).getUTCDate();
+  return `${String(lastDay).padStart(2, "0")}/${month}/${year}`;
 }
 
 // A year change can land on an out-of-window month in a boundary year; clamp it to the nearest

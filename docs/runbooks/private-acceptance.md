@@ -265,15 +265,19 @@ the plan, so do them between the targets and the plan refresh.
 8. **Check continuity** — after each close, Análise · Performance joins the computed era to the
    snapshot with no gap.
 
-**Timing and the current-month close.** The close only accepts the calendar month the server is in;
-a backdated month is plan-only ([`MonthCloseNotCurrentException`](../../backend/usecase/src/main/kotlin/dev/agner/portfolio/usecase/portfolio/MonthCloseNotCurrentException.kt)).
-So run the ritual **in** its month — Aug during Aug, Sep during Sep, Oct during Oct — and keep the
-current calendar month as the open one. If you finish the setup after a report month has already
-passed, that past month cannot be closed through the UI: the supported path is to plan forward from
-the current calendar month. The synthetic run establishes its Aug–Oct Snapshots with a seed that
-hardcodes its own book, so it is **not** a path for your real data — a retroactive close would need a
-real-data load the product does not ship, and that missing capability is a follow-up, not something to
-hand-build. Prefer to run the ritual live, in each month.
+**Timing and the historical close.** The close accepts the calendar month or any past month still
+inside the period window. A past month closes into an immutable Snapshot valued **as of its last
+day** — holdings from the dated ledger replay through month-end, listed assets at the last stored
+close on or before that date, and the RF book at its last dated point up to it — never against today's
+book. Months close in chronological order (a close at or before the latest closed month is refused
+with `409 month-close-out-of-order`), and opening is the same ritual in order: the opener offers the
+month after the last close first, so after a close the next month is one click away.
+
+If the setup finishes after a report month has passed, open and close the report months in order —
+Aug, then Sep, then Oct — and leave Nov/26 open as the live month. Each historical close values the
+month at its own end, so the Snapshots reproduce what the book held then. The synthetic run still
+establishes its Aug–Oct Snapshots with a seed that hardcodes its own book; that remains a synthetic
+path, not a substitute for closing your real book through the ritual.
 
 ## 7. Report a failure (PII-safe)
 
@@ -302,7 +306,7 @@ What each line is allowed to carry:
   cell contents.
 - **Rows / Errors** — the counts, and the importer's error codes with their per-code counts. Never
   the offending row's values.
-- **Domain error** — the app's own error code and HTTP status (e.g. `month-close-not-current`,
+- **Domain error** — the app's own error code and HTTP status (e.g. `month-close-out-of-order`,
   `pending-transfers`), never the request or response body.
 - **Expected** — a relational statement ("every snapshot row matches", "no pending transfer"), not
   the values you compared.
@@ -323,8 +327,12 @@ synthetic bytes): report its shape and treat it as a follow-up, do not hand-edit
   until the book is clean.
 - **The close refuses with a pending transfer** — approve or reject every proposal on Transferências,
   then close again.
-- **The close refuses with `month-close-not-current`** — expected for a past month; see the timing
-  note in §6.
+- **The close refuses with `month-close-out-of-order` (409)** — the month is not later than the
+  latest closed one. Close the months in order; a past month inside the window closes as of its last
+  day (see §6).
+- **An open is refused with `month-still-open` / `month-backdated-while-live` / `month-open-before-last-close`**
+  — close the still-open month first (a past open month is kept, never discarded), or open the month
+  after the last close (the opener offers it by default).
 
 ## 9. Scope
 

@@ -9,6 +9,7 @@ import kotlinx.datetime.DayOfWeek.SUNDAY
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateRange
 import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.YearMonth
 import kotlinx.datetime.minus
 import kotlinx.datetime.plus
 import kotlinx.datetime.toKotlinTimeZone
@@ -23,6 +24,13 @@ import kotlin.time.ExperimentalTime
 import kotlin.time.toKotlinInstant
 
 inline fun <reified T> T.logger(): Logger = LoggerFactory.getLogger(T::class.java)
+
+// The month's last calendar day — the as-of date a historical close and the performance replay use.
+fun YearMonth.endDate(): LocalDate =
+    LocalDate(year, month, 1).plus(1, DateTimeUnit.MONTH).minus(1, DateTimeUnit.DAY)
+
+// The next period of the ritual — the month after a close, and the computed era's step.
+fun YearMonth.nextMonth(): YearMonth = plus(1, DateTimeUnit.MONTH)
 
 inline fun <T, R> Iterable<T>.mapToSet(transformer: (T) -> R) = map(transformer).toSet()
 

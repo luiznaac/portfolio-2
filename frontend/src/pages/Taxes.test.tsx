@@ -28,7 +28,12 @@ const recorded = vi.hoisted(() => ({
 
 const mock = vi.hoisted(() => ({
   current: null as CurrentMonth | null,
-  range: { min: "2025-11", max: "2026-11", default: "2026-10" } as MonthPeriodRange,
+  range: {
+    min: "2025-11",
+    max: "2026-11",
+    default: "2026-10",
+    open_min: "2025-11",
+  } as MonthPeriodRange,
   closed: [] as Month[],
   reports: {} as Record<string, StockTaxReport>,
   harvest: undefined as HarvestReport | undefined,
@@ -139,7 +144,7 @@ function apuracaoRows() {
 }
 
 beforeEach(() => {
-  mock.range = { min: "2025-11", max: "2026-11", default: "2026-10" };
+  mock.range = { min: "2025-11", max: "2026-11", default: "2026-10", open_min: "2025-11" };
   mock.current = null;
   mock.closed = [month("2026-10", "CLOSED"), month("2026-09", "CLOSED")];
   mock.reports = {};
@@ -171,7 +176,7 @@ describe("Análise · Impostos", () => {
   });
 
   it("opens on the ledger's latest trade month while no month is closed", () => {
-    mock.range = { min: "2019-05", max: "2026-11", default: "2019-05" };
+    mock.range = { min: "2019-05", max: "2026-11", default: "2019-05", open_min: "2019-05" };
     mock.closed = [];
     mock.current = null;
 
@@ -183,7 +188,7 @@ describe("Análise · Impostos", () => {
   });
 
   it("keeps the last closed month as the anchor when one is closed", () => {
-    mock.range = { min: "2019-05", max: "2026-11", default: "2019-05" };
+    mock.range = { min: "2019-05", max: "2026-11", default: "2019-05", open_min: "2019-05" };
     mock.closed = [month("2026-10", "CLOSED")];
     mock.current = null;
 

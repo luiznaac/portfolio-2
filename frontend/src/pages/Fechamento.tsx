@@ -18,6 +18,7 @@ import { CLOSE_NON_BLOCKING_NOTE, CloseGateReason } from "../components/CloseGat
 import { ClosedMonthSelect } from "../components/ClosedMonthSelect.tsx";
 import { ClosedMonthStats } from "../components/ClosedMonthStats.tsx";
 import { FrozenOrders } from "../components/FrozenOrders.tsx";
+import { HistoricalCloseNotice } from "../components/HistoricalCloseNotice.tsx";
 import { MonthOpener } from "../components/MonthOpener.tsx";
 import { Panel } from "../components/Panel.tsx";
 import { type Column, Table } from "../components/Table.tsx";
@@ -27,6 +28,7 @@ import {
   type CloseGateView,
   type CloseNonBlockingItem,
   type ClosedMonthSummary,
+  closeActionLabel,
   closeGateView,
   closeNonBlockingItems,
   closedMonthSummary,
@@ -60,13 +62,13 @@ export function Fechamento() {
   // click from racing the pending-transfer check.
   const gateReady = !orders.isLoading && !orders.isError;
   const hasOpenMonth = current.data !== null && current.data !== undefined;
-  const backdated =
+  const historical =
     current.data !== null &&
     current.data !== undefined &&
     isBackdatedPeriod(current.data.month.period, monthKey(todayIso()));
   const gate = closeGateView({
     hasOpenMonth,
-    backdated,
+    historical,
     gateReady,
     pendingCount: pending.length,
   });
@@ -164,7 +166,7 @@ function CloseGate({
           {monthPeriodLabel(month.period)}
         </span>
         <Chip tone="blue">Aberto</Chip>
-        {gate.state === "backdated" && <Chip tone="amber">histórico — sem fechamento</Chip>}
+        {gate.historical && <Chip tone="amber">histórico</Chip>}
       </div>
 
       <dl className="mb-3 space-y-1.5 text-[12.5px]">
@@ -192,6 +194,8 @@ function CloseGate({
         </div>
       </dl>
 
+      {gate.historical && <HistoricalCloseNotice period={month.period} />}
+
       <CloseGateReason gate={gate} />
 
       <Button
@@ -201,11 +205,7 @@ function CloseGate({
         disabled={!canClose}
         onClick={onClose}
       >
-        {isClosing
-          ? "Fechando…"
-          : gate.state === "backdated"
-            ? "Só o mês atual pode ser fechado"
-            : "Fechar mês"}
+        {isClosing ? "Fechando…" : closeActionLabel(gate.historical)}
       </Button>
 
       <p className="mt-2 text-[11.5px] text-ink-faint">{CLOSE_NON_BLOCKING_NOTE}</p>

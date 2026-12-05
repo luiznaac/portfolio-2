@@ -200,7 +200,7 @@ function stale(ticker: string): StaleQuote {
 }
 
 describe("closeGateView", () => {
-  const open = { hasOpenMonth: true, backdated: false, gateReady: true, pendingCount: 0 };
+  const open = { hasOpenMonth: true, historical: false, gateReady: true, pendingCount: 0 };
 
   it("states a pending transfer while letting the refresh-first attempt run", () => {
     const view = closeGateView({ ...open, pendingCount: 2 });
@@ -225,13 +225,23 @@ describe("closeGateView", () => {
     expect(view.title).toBe("Pronto para fechar");
   });
 
-  it("refuses a backdated month before the close writes", () => {
-    const view = closeGateView({ ...open, backdated: true });
+  it("lets a historical month close, valued as of its last day", () => {
+    const view = closeGateView({ ...open, historical: true });
 
-    expect(view.state).toBe("backdated");
-    expect(view.blocked).toBe(true);
-    expect(view.canClose).toBe(false);
-    expect(view.title).toBe("Só o mês atual pode ser fechado");
+    expect(view.state).toBe("historical");
+    expect(view.historical).toBe(true);
+    expect(view.blocked).toBe(false);
+    expect(view.canClose).toBe(true);
+    expect(view.title).toBe("Fechamento histórico");
+    expect(view.detail).toContain("último dia do mês");
+  });
+
+  it("still gates a historical month on a pending transfer", () => {
+    const view = closeGateView({ ...open, historical: true, pendingCount: 1 });
+
+    expect(view.state).toBe("pending");
+    expect(view.historical).toBe(true);
+    expect(view.canClose).toBe(true);
   });
 
   it("waits for the transfer inbox read before enabling the close", () => {
