@@ -88,12 +88,26 @@ import {
   planSteps,
 } from "../lib/plan.ts";
 import { portfolioHistoryDetail, ROUTES } from "../lib/routes.ts";
+import { MonthTargetsPrototype } from "./MonthTargetsPrototype.tsx";
+
+// PROTOTYPE gate (dev only) — `?variant=A|B|C` on /plan swaps the page for the throwaway targets
+// prototype. Reads window.location directly so the real page does not depend on a router harness.
+// Production and no-param requests fall through to the real month.
+export function Month() {
+  const variant = import.meta.env.DEV
+    ? new URLSearchParams(window.location.search).get("variant")
+    : null;
+  if (variant) {
+    return <MonthTargetsPrototype />;
+  }
+  return <MonthLive />;
+}
 
 // Plano / Mês · Mês atual (issue #388): the six-step month, opened on its first unfinished step. The
 // rail is the only step list — the body renders the active step's form, and a concluded step
 // collapses to its one-line summary with its meta. Step 4 (execution) and step 5 (transfers) carry
 // their own bodies; step 6 lands with its slice.
-export function Month() {
+export function MonthLive() {
   const current = useCurrentMonth();
   const orders = useOrders();
   const periodRange = useMonthPeriodRange();
