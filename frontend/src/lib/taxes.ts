@@ -11,7 +11,7 @@ import type {
   StockTaxReport,
   TaxUnclassifiedStatus,
 } from "../api/types.ts";
-import { type WindowRange, inWindow } from "./analysisWindow.ts";
+import { inWindow, type WindowRange } from "./analysisWindow.ts";
 import { formatCurrency, formatIsoDate, isWeekend } from "./format.ts";
 import { isBackdatedPeriod, monthPeriodLabel } from "./month.ts";
 

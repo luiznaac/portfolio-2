@@ -1,6 +1,6 @@
 import { useImports } from "../api/queries.ts";
 import type { Import } from "../api/types.ts";
-import { IMPORT_FILTER_FIELDS, filterImports, serverImportFilters } from "../lib/importFilters.ts";
+import { filterImports, IMPORT_FILTER_FIELDS, serverImportFilters } from "../lib/importFilters.ts";
 import { newestFirst, parkedImports } from "../lib/imports.ts";
 import { usePageFilters } from "./usePageFilters.ts";
 

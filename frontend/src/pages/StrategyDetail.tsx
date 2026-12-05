@@ -37,27 +37,27 @@ import { editionAssistantPath } from "../lib/importDestinations.ts";
 import { assetClassLabel } from "../lib/month.ts";
 import { ROUTES, strategyDetail, strategyDetailTab } from "../lib/routes.ts";
 import {
+  activeEdition,
   type EditionDecision,
   type EditionEntryChange,
   type EditionReviewRow,
   type EditionTimelineRow,
-  type StrategyCompositionRow,
-  type StrategyFatiaView,
-  type StrategyPositionRow,
-  activeEdition,
   editionDiffSummary,
   editionReviewRows,
   editionTimeline,
   isReportDriven,
   ratingLabel,
   referenceMonthLabel,
+  type StrategyCompositionRow,
+  type StrategyFatiaView,
+  type StrategyPositionRow,
   stagedEdition,
   strategyComposition,
   strategyFatiaView,
   strategyKpis,
   strategyPositionRows,
 } from "../lib/strategy.ts";
-import { type Tone, driftTone, toneClass } from "../lib/tones.ts";
+import { driftTone, type Tone, toneClass } from "../lib/tones.ts";
 
 // Estratégias · detail (issues #374, #375, #376, #377): the shell the row opens into — a KPI row and
 // its own tab strip over Carteira, Edições, Atribuição and Fatia for a report strategy; the Manual

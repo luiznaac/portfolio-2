@@ -3,9 +3,9 @@ import { useOpenMonth } from "../api/queries.ts";
 import type { MonthPeriodRange } from "../api/types.ts";
 import { cn } from "../lib/cn.ts";
 import {
-  type MonthFormState,
   boundPeriod,
   emptyMonthForm,
+  type MonthFormState,
   monthPeriodLabel,
   openableRange,
   toMonthCreation,

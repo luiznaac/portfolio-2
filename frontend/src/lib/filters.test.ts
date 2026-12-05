@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
-  type FilterBarField,
-  type FilterField,
   applyFilters,
   clearFilterValues,
   emptyFilterValues,
+  type FilterBarField,
+  type FilterField,
   filterCountLabel,
   hasActiveFilter,
   matchesText,

@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 import {
-  useCloseMonth,
   useClosedMonths,
+  useCloseMonth,
   useCorporateActions,
   useCurrentMonth,
   useGaps,
@@ -14,9 +14,9 @@ import {
 import type { Month, OrdersSnapshot, Snapshot, TransferProposal } from "../api/types.ts";
 import { Button } from "../components/Button.tsx";
 import { Chip } from "../components/Chip.tsx";
-import { CLOSE_NON_BLOCKING_NOTE, CloseGateReason } from "../components/CloseGateReason.tsx";
 import { ClosedMonthSelect } from "../components/ClosedMonthSelect.tsx";
 import { ClosedMonthStats } from "../components/ClosedMonthStats.tsx";
+import { CLOSE_NON_BLOCKING_NOTE, CloseGateReason } from "../components/CloseGateReason.tsx";
 import { FrozenOrders } from "../components/FrozenOrders.tsx";
 import { HistoricalCloseNotice } from "../components/HistoricalCloseNotice.tsx";
 import { MonthOpener } from "../components/MonthOpener.tsx";
@@ -25,18 +25,18 @@ import { type Column, Table } from "../components/Table.tsx";
 import { useClosedMonthSelection } from "../hooks/useClosedMonthSelection.ts";
 import { monthKey, todayIso } from "../lib/dates.ts";
 import {
+  type ClosedMonthSummary,
   type CloseGateView,
   type CloseNonBlockingItem,
-  type ClosedMonthSummary,
   closeActionLabel,
+  closedMonthSummary,
   closeGateView,
   closeNonBlockingItems,
-  closedMonthSummary,
   pendingTransfers,
 } from "../lib/fechamento.ts";
 import { formatCurrency } from "../lib/format.ts";
 import { isBackdatedPeriod, monthPeriodLabel } from "../lib/month.ts";
-import { ROUTES, portfolioHistoryDetail } from "../lib/routes.ts";
+import { portfolioHistoryDetail, ROUTES } from "../lib/routes.ts";
 
 // Plano / Mês · Fechamentos (issue #391): the close screen. The gate refreshes the plan before it
 // decides, so only an undecided Attribution Transfer can refuse the close; every data-quality state

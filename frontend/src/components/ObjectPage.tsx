@@ -1,5 +1,5 @@
 import { Outlet, useLocation } from "react-router-dom";
-import { OBJECTS, type ObjectKey, activeSub } from "../lib/routes.ts";
+import { activeSub, OBJECTS, type ObjectKey } from "../lib/routes.ts";
 import { ObjectTabs } from "./ObjectTabs.tsx";
 import { PageHead } from "./PageHead.tsx";
 

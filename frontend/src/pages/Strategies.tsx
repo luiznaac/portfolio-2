@@ -13,9 +13,9 @@ import { formatCurrency } from "../lib/format.ts";
 import { ASSET_CLASSES, assetClassLabel } from "../lib/month.ts";
 import { strategyDetail } from "../lib/routes.ts";
 import {
-  type StrategyListRow,
   editionSummaryChip,
   isReportDriven,
+  type StrategyListRow,
   strategyKindLabel,
   strategyRows,
 } from "../lib/strategy.ts";

@@ -14,10 +14,10 @@ import { type Column, Table } from "../components/Table.tsx";
 import { formatCurrency, formatNumber, formatSignedValue } from "../lib/format.ts";
 import { monthPeriodLabel } from "../lib/month.ts";
 import {
-  type OrderContext,
   fundingSourceLabel,
   fundingSourceTone,
   groupOrders,
+  type OrderContext,
   orderClipboardText,
   orderContextKey,
   orderContexts,
@@ -25,8 +25,8 @@ import {
   orderSideLabel,
   orderStateLabel,
   orderStateTone,
-  orderTotals,
   ordersCsv,
+  orderTotals,
   planCoversOrder,
   toTradeId,
 } from "../lib/orders.ts";

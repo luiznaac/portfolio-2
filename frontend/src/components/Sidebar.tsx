@@ -83,6 +83,7 @@ export function Sidebar({ collapsed }: { collapsed: boolean }) {
                       {!collapsed && <span>{object.label}</span>}
                       {badge !== undefined && badge.count > 0 && (
                         <span
+                          role="img"
                           data-testid={`nav-badge-${object.key}`}
                           data-severity={badge.action ? "ACTION" : "WATCH"}
                           aria-label={`${badge.count} atenção em ${object.label}${

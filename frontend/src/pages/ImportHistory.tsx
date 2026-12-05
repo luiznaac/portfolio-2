@@ -1,7 +1,7 @@
 import { FilterBar } from "../components/FilterBar.tsx";
+import { IMPORT_LOG_COLUMNS } from "../components/importLogColumns.tsx";
 import { Panel } from "../components/Panel.tsx";
 import { Table } from "../components/Table.tsx";
-import { IMPORT_LOG_COLUMNS } from "../components/importLogColumns.tsx";
 import { useImportLog } from "../hooks/useImportLog.ts";
 import { IMPORT_FILTER_FIELDS } from "../lib/importFilters.ts";
 

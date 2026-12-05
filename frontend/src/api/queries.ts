@@ -1,6 +1,6 @@
 import {
-  type QueryClient,
   keepPreviousData,
+  type QueryClient,
   useInfiniteQuery,
   useMutation,
   useQueries,

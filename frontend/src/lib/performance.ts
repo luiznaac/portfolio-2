@@ -12,7 +12,7 @@ import type {
   PeriodPerformance,
   StrategyKind,
 } from "../api/types.ts";
-import { type WindowRange, addMonths, windowMonths } from "./analysisWindow.ts";
+import { addMonths, type WindowRange, windowMonths } from "./analysisWindow.ts";
 import { ASSET_CLASSES } from "./month.ts";
 
 // The shared sign vocabulary for a return figure: a gain reads in the yield colour, a loss in the

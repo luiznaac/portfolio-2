@@ -3,9 +3,8 @@ import { cn } from "../lib/cn.ts";
 import { formatCurrency, formatNumber, formatSignedPercent } from "../lib/format.ts";
 import { assetClassLabel, monthPeriodLabel } from "../lib/month.ts";
 import {
-  BENCHMARK_INDEXES,
-  type WindowCumulative,
   aportesPerformanceRows,
+  BENCHMARK_INDEXES,
   benchmarkIndexCoverage,
   classValueSeries,
   contiguousSegments,
@@ -17,6 +16,7 @@ import {
   returnTextClass,
   strategyValueSeries,
   valueExtent,
+  type WindowCumulative,
 } from "../lib/performance.ts";
 
 // The series style carries a Tailwind stroke class for the line and a background class for the

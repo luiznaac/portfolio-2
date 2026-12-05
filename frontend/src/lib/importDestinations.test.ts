@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  DESTINATIONS,
   assistantPath,
+  DESTINATIONS,
   destinationRoute,
   editionAssistantPath,
   importVariants,

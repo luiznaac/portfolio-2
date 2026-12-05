@@ -1,4 +1,4 @@
-import { type FilterField, type FilterValues, applyFilters, matchesText } from "./filters.ts";
+import { applyFilters, type FilterField, type FilterValues, matchesText } from "./filters.ts";
 import type { PositionRow } from "./position.ts";
 
 // The class option that is not an AssetClass: every held ticker the catalog has not classified.

@@ -10,9 +10,9 @@ import type {
   TransferProposal,
 } from "../api/types.ts";
 import {
+  closedMonthSummary,
   closeGateView,
   closeNonBlockingItems,
-  closedMonthSummary,
   decidedTransfers,
   pendingTransfers,
   snapshotOrderList,

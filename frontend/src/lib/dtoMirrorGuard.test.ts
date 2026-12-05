@@ -1,11 +1,11 @@
-import { readFileSync, readdirSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
   type BackendTypeMap,
-  type KotlinClass,
   backendDtoIndex,
+  type KotlinClass,
   mirrorDrift,
   parseKotlinClasses,
   parseMirrorInterfaces,
