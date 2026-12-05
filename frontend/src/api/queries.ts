@@ -48,7 +48,7 @@ import type {
   Strategy,
   StrategyCreation,
   SuggestedOrder,
-  Targets,
+  TargetsWrite,
   TransferProposal,
 } from "./types.ts";
 
@@ -449,7 +449,7 @@ export function useUpdateCurrentMonth() {
 export function useReplaceTargets() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (targets: Targets) => api.replaceCurrentTargets(targets),
+    mutationFn: (targets: TargetsWrite) => api.replaceCurrentTargets(targets),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["month"] });
       invalidatePortfolioStatus(queryClient);

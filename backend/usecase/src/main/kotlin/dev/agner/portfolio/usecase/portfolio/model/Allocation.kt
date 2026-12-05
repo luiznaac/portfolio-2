@@ -77,7 +77,7 @@ data class StrategyAllocation(
     // The catalog id, so the tree links to the strategy detail without matching on name. Absent when
     // the chain names a Strategy the catalog no longer carries.
     val strategyId: Int? = null,
-    val target: BigDecimal,
+    val target: BigDecimal?,
     val ideal: BigDecimal,
     val actual: BigDecimal,
     val deficit: BigDecimal,

@@ -63,7 +63,7 @@ import type {
   StrategyCreation,
   StrategyHoldings,
   SuggestedOrder,
-  Targets,
+  TargetsWrite,
   TickerBatchClassification,
   TickerClassification,
   TickerRefreshResult,
@@ -371,7 +371,7 @@ export const api = {
     return request("/month/current", { method: "POST", body: JSON.stringify(update) });
   },
 
-  replaceCurrentTargets(targets: Targets): Promise<CurrentMonth> {
+  replaceCurrentTargets(targets: TargetsWrite): Promise<CurrentMonth> {
     return request("/month/current/targets", { method: "PUT", body: JSON.stringify(targets) });
   },
 

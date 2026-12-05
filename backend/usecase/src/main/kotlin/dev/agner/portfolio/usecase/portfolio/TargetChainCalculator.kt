@@ -55,7 +55,7 @@ object TargetChainCalculator {
     ): EquitiesChain {
         val strategies = targets.strategies.filter { it.assetClass == assetClass }.map { strategy ->
             val strategyIdeal = proportion(amount = classIdeal, percentage = strategy.percentage).defaultScale()
-            val tickers = tickerWeights[strategy.strategy].orEmpty().map { ticker ->
+            val tickers = tickerWeights[strategy.name].orEmpty().map { ticker ->
                 TickerChain(
                     ticker = ticker.ticker,
                     target = ticker.percentage,
@@ -63,7 +63,7 @@ object TargetChainCalculator {
                 )
             }
             StrategyChain(
-                strategy = strategy.strategy,
+                strategy = strategy.name,
                 target = strategy.percentage,
                 ideal = strategyIdeal,
                 tickers = tickers,

@@ -11,8 +11,8 @@ import dev.agner.portfolio.usecase.listedasset.repository.IPositionRepository
 import dev.agner.portfolio.usecase.portfolio.MonthService
 import dev.agner.portfolio.usecase.portfolio.model.ClassTarget
 import dev.agner.portfolio.usecase.portfolio.model.MonthCreation
-import dev.agner.portfolio.usecase.portfolio.model.StrategyTarget
-import dev.agner.portfolio.usecase.portfolio.model.Targets
+import dev.agner.portfolio.usecase.portfolio.model.StrategyTargetWrite
+import dev.agner.portfolio.usecase.portfolio.model.TargetsWrite
 import dev.agner.portfolio.usecase.quotes.model.Quote
 import dev.agner.portfolio.usecase.quotes.model.QuoteSource
 import dev.agner.portfolio.usecase.quotes.repository.IQuoteRepository
@@ -71,9 +71,9 @@ class OrderPlanGateTest : StringSpec({
             .create(StrategyCreation("Top", AssetClass.ACOES, StrategyKind.REPORT_DRIVEN))
         activateEdition(top.id, YearMonth.parse("2026-10"), listOf(EditionEntry("NOPOS3", BigDecimal("100"))))
         getBean<MonthService>().replaceCurrentTargets(
-            Targets(
+            TargetsWrite(
                 classes = listOf(ClassTarget(AssetClass.ACOES, BigDecimal("100"))),
-                strategies = listOf(StrategyTarget(AssetClass.ACOES, "Top", BigDecimal("100"))),
+                strategies = listOf(StrategyTargetWrite(top.id, BigDecimal("100"))),
                 subClasses = emptyList(),
             ),
         )

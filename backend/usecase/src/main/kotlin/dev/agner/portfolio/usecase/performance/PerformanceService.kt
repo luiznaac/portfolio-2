@@ -43,6 +43,7 @@ import dev.agner.portfolio.usecase.performance.model.PeriodStrategy
 import dev.agner.portfolio.usecase.performance.model.StrategyPerformance
 import dev.agner.portfolio.usecase.performance.model.TickerPerformance
 import dev.agner.portfolio.usecase.portfolio.EffectiveTargetChainService
+import dev.agner.portfolio.usecase.portfolio.TargetsCatalog
 import dev.agner.portfolio.usecase.portfolio.model.EquitiesChain
 import dev.agner.portfolio.usecase.portfolio.model.TargetChain
 import dev.agner.portfolio.usecase.portfolio.model.Targets
@@ -75,6 +76,7 @@ class PerformanceService(
     private val quotes: QuoteService,
     private val targets: ITargetRepository,
     private val strategies: IStrategyRepository,
+    private val targetsCatalog: TargetsCatalog,
     private val benchmarks: IBenchmarkGateway,
     private val trades: ITradeRepository,
     private val incomes: IIncomeRepository,
@@ -99,7 +101,7 @@ class PerformanceService(
         val previousEnd = previous?.state?.period?.endDate()
         val monthEnd = period.endDate()
         val incomeByTicker = canonicalIncomeByTicker(current.state.incomeByTicker)
-        val chain = targets.fetchByMonth(monthId)
+        val chain = targetsCatalog.enrich(targets.fetchByMonth(monthId))
         // The report Strategy owns the tickers its exact-month Edition names, the same chain the
         // close froze; the Capital only scales ideals, so a zero Capital still yields the leaves.
         val reportTickers = effectiveChain
@@ -177,7 +179,7 @@ class PerformanceService(
         all.mapIndexed { index, snapshot ->
             val period = snapshot.state.period
             val previous = all.getOrNull(index - 1)
-            val chain = targets.fetchByMonth(snapshot.monthId)
+            val chain = targetsCatalog.enrich(targets.fetchByMonth(snapshot.monthId))
             val returns = returnsFor(observations, period)
             PeriodPerformance(
                 period = period,

@@ -39,6 +39,7 @@ import dev.agner.portfolio.usecase.portfolio.model.MonthActionKind
 import dev.agner.portfolio.usecase.portfolio.model.MonthStatus
 import dev.agner.portfolio.usecase.portfolio.model.PortfolioStatusInput
 import dev.agner.portfolio.usecase.portfolio.model.StatusRefType
+import dev.agner.portfolio.usecase.portfolio.model.StrategyTarget
 import dev.agner.portfolio.usecase.portfolio.model.Targets
 import dev.agner.portfolio.usecase.portfolio.model.UnclassifiedAllocation
 import dev.agner.portfolio.usecase.quotes.model.Quote
@@ -111,6 +112,24 @@ class PortfolioStatusCalculatorTest : StringSpec({
 
         status.month.stepsDone shouldBe 2
         status.month.nextAction?.kind shouldBe MonthActionKind.REFRESH_PLAN
+    }
+
+    "does not count the synthesized strategy catalog as targets without a stored share" {
+        val current = month(capital = "10000")
+        val status = statusFor(
+            current = current.copy(
+                targets = Targets(
+                    classes = emptyList(),
+                    strategies = listOf(StrategyTarget(AssetClass.ACOES, "Top", null, 1)),
+                    subClasses = emptyList(),
+                ),
+            ),
+            allocation = allocation(),
+            orders = null,
+        )
+
+        status.month.stepsDone shouldBe 1
+        status.month.nextAction?.kind shouldBe MonthActionKind.SET_TARGETS
     }
 
     "does not count an unplanned trade as a calculated plan" {

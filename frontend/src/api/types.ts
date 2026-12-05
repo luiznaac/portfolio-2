@@ -394,10 +394,13 @@ export interface ClassTarget {
   percentage: number;
 }
 
+// The read shape: the derived catalog id, name and class, with an absent percentage when no share is
+// stored (a registered strategy still appears, at a zero Ideal).
 export interface StrategyTarget {
+  strategy_id: number;
+  name: string;
   asset_class: AssetClass;
-  strategy: string;
-  percentage: number;
+  percentage?: number;
 }
 
 export interface SubClassTarget {
@@ -409,6 +412,18 @@ export interface SubClassTarget {
 export interface Targets {
   classes: ClassTarget[];
   strategies: StrategyTarget[];
+  sub_classes: SubClassTarget[];
+}
+
+// The write shape: a strategy target references its id and carries only the share.
+export interface StrategyTargetWrite {
+  strategy_id: number;
+  percentage: number;
+}
+
+export interface TargetsWrite {
+  classes: ClassTarget[];
+  strategies: StrategyTargetWrite[];
   sub_classes: SubClassTarget[];
 }
 
@@ -468,7 +483,8 @@ export interface StrategyAllocation {
   // The catalog id, so the tree links to the strategy detail without matching on name. Absent when
   // the chain names a Strategy the catalog no longer carries.
   strategy_id?: number;
-  target: number;
+  /** Absent when the strategy has no stored share: present with a zero Ideal. */
+  target?: number;
   ideal: number;
   actual: number;
   deficit: number;
@@ -764,7 +780,8 @@ export interface TickerOrderPlan {
 
 export interface StrategyOrderPlan {
   strategy: string;
-  target: number;
+  /** Absent when the strategy has no stored share: present with a zero Ideal. */
+  target?: number;
   ideal: number;
   tickers: TickerOrderPlan[];
 }

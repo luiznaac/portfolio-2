@@ -1,7 +1,6 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import type { Month, MonthPeriodRange, Targets } from "../api/types.ts";
 import {
-  addStrategyRow,
   assetClassLabel,
   boundPeriod,
   defaultClosedMonthId,
@@ -21,7 +20,6 @@ import {
   periodYear,
   periodYearOptions,
   remainingLegacyShares,
-  removeStrategyRow,
   type StrategyTargetRow,
   targetsFormFrom,
   toMonthCreation,
@@ -47,7 +45,7 @@ const range: MonthPeriodRange = {
 
 const storedTargets: Targets = {
   classes: [{ asset_class: "ACOES", percentage: 50 }],
-  strategies: [{ asset_class: "ACOES", strategy: "Top Dividendos", percentage: 34 }],
+  strategies: [{ strategy_id: 1, name: "Top Dividendos", asset_class: "ACOES", percentage: 34 }],
   sub_classes: [{ sub_class: "FLOATING_RATE", percentage: 55 }],
 };
 
@@ -236,7 +234,7 @@ describe("targets form", () => {
     expect(form.classes.every((row) => row.percentage === "")).toBe(true);
   });
 
-  it("parses filled rows and drops blank or nameless ones", () => {
+  it("maps filled rows to the id-keyed write payload and drops blank shares", () => {
     const form = {
       classes: [
         { assetClass: "ACOES" as const, percentage: "50" },
@@ -245,12 +243,12 @@ describe("targets form", () => {
       ],
       strategies: [
         {
-          id: "s1",
+          strategyId: 1,
+          name: "Top Dividendos",
           assetClass: "ACOES" as const,
-          strategy: "Top Dividendos",
           percentage: "34",
         },
-        { id: "s2", assetClass: "ACOES" as const, strategy: "  ", percentage: "10" },
+        { strategyId: 2, name: "Small Caps", assetClass: "ACOES" as const, percentage: "" },
       ],
       subClasses: [{ subClass: "FLOATING_RATE" as const, percentage: "55" }],
     };
@@ -260,12 +258,12 @@ describe("targets form", () => {
         { asset_class: "ACOES", percentage: 50 },
         { asset_class: "RENDA_FIXA", percentage: 0 },
       ],
-      strategies: [{ asset_class: "ACOES", strategy: "Top Dividendos", percentage: 34 }],
+      strategies: [{ strategy_id: 1, percentage: 34 }],
       sub_classes: [{ sub_class: "FLOATING_RATE", percentage: 55 }],
     });
   });
 
-  it("fills the fixed rows from stored targets and keeps the strategies", () => {
+  it("fills the fixed rows and every registered strategy from the synthesized read", () => {
     const form = targetsFormFrom(storedTargets);
 
     expect(form.classes).toEqual([
@@ -279,7 +277,25 @@ describe("targets form", () => {
       { subClass: "INFLATION_LINKED", percentage: "" },
     ]);
     expect(form.strategies).toEqual([
-      { id: expect.any(String), assetClass: "ACOES", strategy: "Top Dividendos", percentage: "34" },
+      { strategyId: 1, name: "Top Dividendos", assetClass: "ACOES", percentage: "34" },
+    ]);
+  });
+
+  it("keeps a registered strategy with no stored share as a blank row", () => {
+    const form = targetsFormFrom({
+      classes: [],
+      sub_classes: [],
+      strategies: [
+        { strategy_id: 1, name: "Top Dividendos", asset_class: "ACOES", percentage: 34 },
+        { strategy_id: 2, name: "Small Caps", asset_class: "ACOES" },
+        { strategy_id: 4, name: "Top FIIs", asset_class: "FIIS" },
+      ],
+    });
+
+    expect(form.strategies).toEqual([
+      { strategyId: 1, name: "Top Dividendos", assetClass: "ACOES", percentage: "34" },
+      { strategyId: 2, name: "Small Caps", assetClass: "ACOES", percentage: "" },
+      { strategyId: 4, name: "Top FIIs", assetClass: "FIIS", percentage: "" },
     ]);
   });
 });
@@ -292,76 +308,21 @@ describe("assetClassLabel", () => {
   });
 });
 
-describe("targets form rows", () => {
-  const strategyRow = (strategy: string, id = strategy) => ({
-    id,
-    assetClass: "ACOES" as const,
-    strategy,
-    percentage: "",
-  });
-
-  it("appends a blank strategy row", () => {
-    const [row] = addStrategyRow(emptyTargetsForm()).strategies;
-
-    expect(row).toMatchObject({ assetClass: "ACOES", strategy: "", percentage: "" });
-    expect(row.id).toBeTruthy();
-  });
-
-  it("removes a strategy row by index and leaves the rest", () => {
-    const form = { ...emptyTargetsForm(), strategies: [strategyRow("A"), strategyRow("B")] };
-
-    expect(removeStrategyRow(form, 0).strategies).toEqual([strategyRow("B")]);
-  });
-});
-
-describe("row identity outside a secure context", () => {
-  // A plain-HTTP origin (e.g. http://192.168.0.20:6901) is not a secure context, so the browser
-  // exposes crypto.getRandomValues but not crypto.randomUUID. Stub exactly that shape.
-  afterEach(() => vi.unstubAllGlobals());
-
-  function insecureCrypto() {
-    vi.stubGlobal("crypto", {
-      getRandomValues: globalThis.crypto.getRandomValues.bind(globalThis.crypto),
-    });
-  }
-
-  it("appends a strategy row when crypto.randomUUID is unavailable", () => {
-    insecureCrypto();
-
-    const [row] = addStrategyRow(emptyTargetsForm()).strategies;
-
-    expect(row.id).toBeTruthy();
-  });
-
-  it("seeds the form from stored targets when crypto.randomUUID is unavailable", () => {
-    insecureCrypto();
-
-    const form = targetsFormFrom({
-      classes: [],
-      sub_classes: [],
-      strategies: [{ asset_class: "ACOES", strategy: "Top Dividendos", percentage: 100 }],
-    });
-
-    expect(form.strategies[0]?.id).toBeTruthy();
-  });
-});
-
 describe("strategy target shares", () => {
   const row = (
     assetClass: StrategyTargetRow["assetClass"],
-    strategy: string,
+    strategyId: number,
     percentage: string,
-  ): StrategyTargetRow => ({ id: `${assetClass}:${strategy}`, assetClass, strategy, percentage });
+  ): StrategyTargetRow => ({ strategyId, name: `S${strategyId}`, assetClass, percentage });
 
-  it("sums each class's strategy shares, ignoring nameless and blank rows", () => {
+  it("sums each class's strategy shares, ignoring blank rows", () => {
     const form = {
       ...emptyTargetsForm(),
       strategies: [
-        row("ACOES", "Top Dividendos", "60"),
-        row("ACOES", "Small Caps", "20"),
-        row("FIIS", "Fundos", "30"),
-        row("ACOES", "  ", "50"),
-        row("FIIS", "Em branco", ""),
+        row("ACOES", 1, "60"),
+        row("ACOES", 2, "20"),
+        row("FIIS", 3, "30"),
+        row("FIIS", 4, ""),
       ],
     };
 
@@ -375,14 +336,14 @@ describe("strategy target shares", () => {
   it("flags a class whose strategy shares exceed 100", () => {
     const form = {
       ...emptyTargetsForm(),
-      strategies: [row("ACOES", "Top Dividendos", "60"), row("ACOES", "Small Caps", "50")],
+      strategies: [row("ACOES", 1, "60"), row("ACOES", 2, "50")],
     };
 
     expect(overplannedStrategyClasses(form)).toEqual(["ACOES"]);
   });
 
   it("accepts exactly 100 and derives a zero remainder", () => {
-    const form = { ...emptyTargetsForm(), strategies: [row("ACOES", "Top Dividendos", "100")] };
+    const form = { ...emptyTargetsForm(), strategies: [row("ACOES", 1, "100")] };
 
     expect(overplannedStrategyClasses(form)).toEqual([]);
     expect(remainingLegacyShares(form, new Set(["ACOES"]))).toEqual([
@@ -400,7 +361,7 @@ describe("strategy target shares", () => {
   });
 
   it("never derives a negative remainder", () => {
-    const form = { ...emptyTargetsForm(), strategies: [row("ACOES", "Top Dividendos", "120")] };
+    const form = { ...emptyTargetsForm(), strategies: [row("ACOES", 1, "120")] };
 
     expect(remainingLegacyShares(form, new Set(["ACOES"]))).toEqual([
       { assetClass: "ACOES", percentage: 0 },

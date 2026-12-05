@@ -1,11 +1,12 @@
 package dev.agner.portfolio.persistence.portfolio
 
+import dev.agner.portfolio.persistence.strategy.StrategyEntity
 import dev.agner.portfolio.usecase.commons.now
 import dev.agner.portfolio.usecase.portfolio.model.ClassTarget
-import dev.agner.portfolio.usecase.portfolio.model.StrategyTarget
+import dev.agner.portfolio.usecase.portfolio.model.StrategyTargetWrite
 import dev.agner.portfolio.usecase.portfolio.model.SubClassTarget
 import dev.agner.portfolio.usecase.portfolio.model.TargetLevel
-import dev.agner.portfolio.usecase.portfolio.model.Targets
+import dev.agner.portfolio.usecase.portfolio.model.TargetsWrite
 import dev.agner.portfolio.usecase.portfolio.repository.ITargetRepository
 import kotlinx.datetime.LocalDateTime
 import org.jetbrains.exposed.v1.core.eq
@@ -18,17 +19,16 @@ class TargetRepository(
     private val clock: Clock,
 ) : ITargetRepository {
 
-    override suspend fun fetchByMonth(monthId: Int): Targets = transaction {
+    override suspend fun fetchByMonth(monthId: Int): TargetsWrite = transaction {
         val rows = TargetEntity.find { TargetTable.monthId eq monthId }.toList()
 
-        Targets(
+        TargetsWrite(
             classes = rows.filter { it.level == TargetLevel.CLASS }.map {
                 ClassTarget(it.required(it.assetClass, "asset_class"), it.percentage)
             },
             strategies = rows.filter { it.level == TargetLevel.STRATEGY }.map {
-                StrategyTarget(
-                    it.required(it.assetClass, "asset_class"),
-                    it.required(it.strategy, "strategy"),
+                StrategyTargetWrite(
+                    it.required(it.strategyId?.value, "strategy_id"),
                     it.percentage,
                 )
             },
@@ -38,7 +38,7 @@ class TargetRepository(
         )
     }
 
-    override suspend fun replaceAll(monthId: Int, targets: Targets) {
+    override suspend fun replaceAll(monthId: Int, targets: TargetsWrite) {
         transaction {
             val existing = TargetEntity.find { TargetTable.monthId eq monthId }.toList()
             for (row in existing) {
@@ -56,8 +56,7 @@ class TargetRepository(
             }
             for (target in targets.strategies) {
                 newTarget(month, TargetLevel.STRATEGY, createdAt).apply {
-                    assetClass = target.assetClass
-                    strategy = target.strategy
+                    strategyId = StrategyEntity[target.strategyId].id
                     percentage = target.percentage
                 }
             }

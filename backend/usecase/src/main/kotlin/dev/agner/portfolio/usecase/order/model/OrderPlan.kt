@@ -62,7 +62,7 @@ data class FixedIncomeOrderPlan(
 // A strategy rung — the second rung of an ACOES/FIIS class.
 data class StrategyOrderPlan(
     val strategy: String,
-    val target: BigDecimal,
+    val target: BigDecimal?,
     val ideal: BigDecimal,
     val tickers: List<TickerOrderPlan>,
 )

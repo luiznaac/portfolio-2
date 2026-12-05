@@ -23,8 +23,8 @@ import dev.agner.portfolio.usecase.order.model.TransferStatus
 import dev.agner.portfolio.usecase.portfolio.MonthService
 import dev.agner.portfolio.usecase.portfolio.model.ClassTarget
 import dev.agner.portfolio.usecase.portfolio.model.MonthCreation
-import dev.agner.portfolio.usecase.portfolio.model.StrategyTarget
-import dev.agner.portfolio.usecase.portfolio.model.Targets
+import dev.agner.portfolio.usecase.portfolio.model.StrategyTargetWrite
+import dev.agner.portfolio.usecase.portfolio.model.TargetsWrite
 import dev.agner.portfolio.usecase.quotes.model.Quote
 import dev.agner.portfolio.usecase.quotes.model.QuoteSource
 import dev.agner.portfolio.usecase.quotes.repository.IQuoteRepository
@@ -117,7 +117,7 @@ class MonthlyCloseTest : StringSpec({
             ),
         )
         getBean<MonthService>().replaceCurrentTargets(
-            Targets(
+            TargetsWrite(
                 classes = listOf(ClassTarget(AssetClass.ACOES, BigDecimal("100"))),
                 strategies = emptyList(),
                 subClasses = emptyList(),
@@ -215,7 +215,7 @@ private suspend fun openMonthWithPendingTransfer(): Int {
     val month = getBean<MonthService>().open(
         MonthCreation(period = period, capital = BigDecimal("1000"), floor = BigDecimal.ZERO),
     )
-    getBean<MonthService>().replaceCurrentTargets(targets())
+    getBean<MonthService>().replaceCurrentTargets(targets(top.id, small.id))
     getBean<AttributionService>().setSlice("ITUB4", AttributionSliceCreation(small.id, BigDecimal("200")))
     return month.month.id
 }
@@ -224,7 +224,7 @@ private suspend fun openMonthWithPendingTransfer(): Int {
 // close has no transfer to gate on, so the snapshot freezes both slices.
 private suspend fun openMonthWithAttributedHolding(): Pair<Int, Int> {
     seedBoughtPosition(quantity = BigDecimal("100"))
-    getBean<StrategyService>().create(
+    val top = getBean<StrategyService>().create(
         StrategyCreation("Top Dividendos", AssetClass.ACOES, StrategyKind.REPORT_DRIVEN),
     )
     val bucket = getBean<StrategyService>().create(
@@ -235,9 +235,9 @@ private suspend fun openMonthWithAttributedHolding(): Pair<Int, Int> {
         MonthCreation(period = period, capital = BigDecimal("1000"), floor = BigDecimal.ZERO),
     )
     getBean<MonthService>().replaceCurrentTargets(
-        Targets(
+        TargetsWrite(
             classes = listOf(ClassTarget(AssetClass.ACOES, BigDecimal("100"))),
-            strategies = listOf(StrategyTarget(AssetClass.ACOES, "Top Dividendos", BigDecimal("0"))),
+            strategies = listOf(StrategyTargetWrite(top.id, BigDecimal("0"))),
             subClasses = emptyList(),
         ),
     )
@@ -282,11 +282,11 @@ private fun quoteOn(ticker: String, date: String, close: String) = Quote(
     source = QuoteSource.COTAHIST,
 )
 
-private fun targets() = Targets(
+private fun targets(topId: Int, smallId: Int) = TargetsWrite(
     classes = listOf(ClassTarget(AssetClass.ACOES, BigDecimal("100"))),
     strategies = listOf(
-        StrategyTarget(AssetClass.ACOES, "Top Dividendos", BigDecimal("50")),
-        StrategyTarget(AssetClass.ACOES, "Small Caps", BigDecimal("50")),
+        StrategyTargetWrite(topId, BigDecimal("50")),
+        StrategyTargetWrite(smallId, BigDecimal("50")),
     ),
     subClasses = emptyList(),
 )

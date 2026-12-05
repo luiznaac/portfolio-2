@@ -11,6 +11,8 @@ data class TargetChain(
     val classes: List<ClassChain>,
 )
 
+// A Strategy's Target is absent until a share is stored, exactly like an untargeted RF sub-class:
+// the strategy is present in the chain with a zero Ideal.
 // The class rung has two shapes, so it is a variant rather than two lists with one always empty:
 // ACOES/FIIS carry strategies and their tickers, RENDA_FIXA carries sub-classes.
 sealed interface ClassChain {
@@ -36,7 +38,7 @@ data class FixedIncomeChain(
 
 data class StrategyChain(
     val strategy: String,
-    val target: BigDecimal,
+    val target: BigDecimal?,
     val ideal: BigDecimal,
     val tickers: List<TickerChain>,
 )

@@ -115,8 +115,12 @@ object PortfolioStatusCalculator {
     ): MonthSteps {
         val month = input.current?.month
         val orders = input.orders
+        // The read synthesizes every registered report strategy; only one with a stored share counts
+        // as a target, so a strategy catalog alone never completes the step.
         val hasTargets = input.current?.targets?.let {
-            it.classes.isNotEmpty() || it.strategies.isNotEmpty() || it.subClasses.isNotEmpty()
+            it.classes.isNotEmpty() ||
+                it.strategies.any { target -> target.percentage != null } ||
+                it.subClasses.isNotEmpty()
         } == true
         // A persisted suggestion or transfer is the only evidence the refresh ran: the read carries
         // no separate plan marker. An unplanned trade is not evidence — it is a trade the plan did

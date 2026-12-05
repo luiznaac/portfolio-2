@@ -164,11 +164,11 @@ INSERT INTO quote (ticker, `date`, `close`, `source`, created_at) VALUES
 INSERT INTO `month` (id, period, capital, `floor`, aportes, status, created_at) VALUES
   (9501, '2026-08', 120000, 0, 0, 'OPEN', NOW());
 
-INSERT INTO target (month_id, `level`, asset_class, strategy, sub_class, percentage, created_at) VALUES
+INSERT INTO target (month_id, `level`, asset_class, strategy_id, sub_class, percentage, created_at) VALUES
   (9501, 'CLASS', 'ACOES', NULL, NULL, 60, NOW()),
   (9501, 'CLASS', 'FIIS', NULL, NULL, 30, NOW()),
-  (9501, 'STRATEGY', 'ACOES', 'Top Ações', NULL, 30, NOW()),
-  (9501, 'STRATEGY', 'ACOES', 'Top Dividendos', NULL, 30, NOW()),
-  (9501, 'STRATEGY', 'ACOES', 'Top Small Caps', NULL, 25, NOW()),
-  (9501, 'STRATEGY', 'ACOES', 'Top Dividendos Plus', NULL, 15, NOW()),
-  (9501, 'STRATEGY', 'FIIS', 'Fundamentalista FII', NULL, 100, NOW());
+  (9501, 'STRATEGY', 'ACOES', 9411, NULL, 30, NOW()),
+  (9501, 'STRATEGY', 'ACOES', 9412, NULL, 30, NOW()),
+  (9501, 'STRATEGY', 'ACOES', 9413, NULL, 25, NOW()),
+  (9501, 'STRATEGY', 'ACOES', 9414, NULL, 15, NOW()),
+  (9501, 'STRATEGY', 'FIIS', 9415, NULL, 100, NOW());

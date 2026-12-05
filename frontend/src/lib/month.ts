@@ -11,6 +11,7 @@ import type {
   MonthStatus,
   MonthUpdate,
   Targets,
+  TargetsWrite,
 } from "../api/types.ts";
 
 export interface MonthFormState {
@@ -201,9 +202,9 @@ export interface ClassTargetRow {
 }
 
 export interface StrategyTargetRow {
-  id: string;
+  strategyId: number;
+  name: string;
   assetClass: AssetClass;
-  strategy: string;
   percentage: string;
 }
 
@@ -229,8 +230,8 @@ export function emptyTargetsForm(): TargetsFormState {
   };
 }
 
-// Seeds the form from stored targets: the fixed rungs always show (blank when the month has no
-// value), the variable rungs carry their stored rows.
+// Seeds the form from the synthesized read: the fixed rungs always show (blank when the month has no
+// value), and every registered report strategy appears with its stored share or a blank one.
 export function targetsFormFrom(targets: Targets): TargetsFormState {
   const classByKey = new Map(
     targets.classes.map((target) => [target.asset_class, target.percentage]),
@@ -245,10 +246,10 @@ export function targetsFormFrom(targets: Targets): TargetsFormState {
       percentage: percentageString(classByKey.get(assetClass)),
     })),
     strategies: targets.strategies.map((target) => ({
-      id: newRowId(),
+      strategyId: target.strategy_id,
+      name: target.name,
       assetClass: target.asset_class,
-      strategy: target.strategy,
-      percentage: String(target.percentage),
+      percentage: percentageString(target.percentage),
     })),
     subClasses: RF_SUB_CLASSES.map((subClass) => ({
       subClass,
@@ -261,33 +262,17 @@ function percentageString(value: number | undefined): string {
   return value === undefined ? "" : String(value);
 }
 
-// A stable identity for a variable row, so the page can key its inputs by identity rather than by an
-// editable value — a value-derived key remounts the input on every keystroke and drops focus. A
-// monotonic counter rather than crypto.randomUUID: that method is absent outside a secure context
-// (the app served over plain HTTP on a LAN address), and a row key only needs to be unique within
-// the page's lifetime.
-let rowIdSequence = 0;
-
-function newRowId(): string {
-  rowIdSequence += 1;
-  return `row-${rowIdSequence}`;
-}
-
 // Maps the form to the payload the replace-all PUT takes: a row is kept only when it carries a
-// finite percentage (and, for the named rungs, a name). Ticker weights come from the Edition, never
-// from this payload.
-export function toTargets(form: TargetsFormState): Targets {
+// finite percentage. A strategy target is keyed by its catalog id; the name and class are derived by
+// the server, never sent on the target. Ticker weights come from the Edition, never from this payload.
+export function toTargets(form: TargetsFormState): TargetsWrite {
   return {
     classes: form.classes
       .filter(hasPercentage)
       .map((row) => ({ asset_class: row.assetClass, percentage: Number(row.percentage) })),
     strategies: form.strategies
-      .filter((row) => row.strategy.trim().length > 0 && hasPercentage(row))
-      .map((row) => ({
-        asset_class: row.assetClass,
-        strategy: row.strategy.trim(),
-        percentage: Number(row.percentage),
-      })),
+      .filter(hasPercentage)
+      .map((row) => ({ strategy_id: row.strategyId, percentage: Number(row.percentage) })),
     sub_classes: form.subClasses
       .filter(hasPercentage)
       .map((row) => ({ sub_class: row.subClass, percentage: Number(row.percentage) })),
@@ -303,12 +288,13 @@ function hasPercentage(row: { percentage: string }): boolean {
 // a class above it; the form mirrors the same rule.
 export const STRATEGY_TARGET_LIMIT = 100;
 
-// The per-class sum of the Strategy Targets the form would submit. Nameless and blank rows are
-// ignored exactly as toTargets drops them, so the sum validated is the sum the server receives.
+// The per-class sum of the Strategy Targets the form would submit. Blank rows are ignored exactly as
+// toTargets drops them, so the sum validated is the sum the server receives — by the class the
+// catalog derives for each strategy.
 export function strategyTargetSums(form: TargetsFormState): Partial<Record<AssetClass, number>> {
   const sums: Partial<Record<AssetClass, number>> = {};
   for (const row of form.strategies) {
-    if (row.strategy.trim().length === 0 || !hasPercentage(row)) continue;
+    if (!hasPercentage(row)) continue;
     sums[row.assetClass] = (sums[row.assetClass] ?? 0) + Number(row.percentage);
   }
   return sums;
@@ -348,20 +334,4 @@ export function remainingLegacyShares(
     assetClass,
     percentage: Math.max(0, STRATEGY_TARGET_LIMIT - (sums[assetClass] ?? 0)),
   }));
-}
-
-// Row add/remove are the entry form's state transitions, kept pure so the page stays a thin
-// renderer and the behaviour is covered here.
-export function addStrategyRow(form: TargetsFormState): TargetsFormState {
-  return {
-    ...form,
-    strategies: [
-      ...form.strategies,
-      { id: newRowId(), assetClass: "ACOES", strategy: "", percentage: "" },
-    ],
-  };
-}
-
-export function removeStrategyRow(form: TargetsFormState, index: number): TargetsFormState {
-  return { ...form, strategies: form.strategies.filter((_, position) => position !== index) };
 }

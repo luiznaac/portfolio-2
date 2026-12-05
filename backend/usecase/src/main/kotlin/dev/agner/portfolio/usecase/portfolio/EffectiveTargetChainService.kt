@@ -51,10 +51,10 @@ class EffectiveTargetChainService(
         val strategyByName = strategies.fetchAll().associateBy { it.name }
         val rights = catalog.fetchRightsTickers()
         return targets.strategies
-            .distinctBy { it.strategy }
+            .distinctBy { it.name }
             .mapNotNull { target ->
-                val strategy = strategyByName[target.strategy] ?: return@mapNotNull null
-                target.strategy to strategy.id
+                val strategy = strategyByName[target.name] ?: return@mapNotNull null
+                target.name to strategy.id
             }
             .mapNotNull { (name, id) ->
                 val entries = activeEditionEntries(editions, id, period, aliases)

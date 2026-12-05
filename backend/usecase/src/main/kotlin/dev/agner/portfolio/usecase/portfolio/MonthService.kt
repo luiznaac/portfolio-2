@@ -1,5 +1,6 @@
 package dev.agner.portfolio.usecase.portfolio
 
+import dev.agner.portfolio.usecase.catalog.model.AssetClass
 import dev.agner.portfolio.usecase.commons.nextMonth
 import dev.agner.portfolio.usecase.commons.today
 import dev.agner.portfolio.usecase.listedasset.repository.ITradeRepository
@@ -10,8 +11,12 @@ import dev.agner.portfolio.usecase.portfolio.model.MonthPeriodRange
 import dev.agner.portfolio.usecase.portfolio.model.MonthStatus
 import dev.agner.portfolio.usecase.portfolio.model.MonthUpdate
 import dev.agner.portfolio.usecase.portfolio.model.Targets
+import dev.agner.portfolio.usecase.portfolio.model.TargetsWrite
 import dev.agner.portfolio.usecase.portfolio.repository.IMonthRepository
 import dev.agner.portfolio.usecase.portfolio.repository.ITargetRepository
+import dev.agner.portfolio.usecase.strategy.model.Strategy
+import dev.agner.portfolio.usecase.strategy.model.StrategyKind
+import dev.agner.portfolio.usecase.strategy.repository.IStrategyRepository
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
 import kotlinx.datetime.yearMonth
@@ -24,6 +29,8 @@ class MonthService(
     private val monthRepository: IMonthRepository,
     private val targetRepository: ITargetRepository,
     private val trades: ITradeRepository,
+    private val strategies: IStrategyRepository,
+    private val targetsCatalog: TargetsCatalog,
     private val clock: Clock,
 ) {
 
@@ -110,20 +117,33 @@ class MonthService(
 
     suspend fun fetchClosed(): List<Month> = monthRepository.fetchClosed()
 
+    // The synthesized read: every registered REPORT_DRIVEN strategy merged with the stored shares.
     suspend fun fetchCurrentTargets(): Targets? =
-        monthRepository.fetchOpen()?.let { targetRepository.fetchByMonth(it.id) }
+        monthRepository.fetchOpen()?.let { targetsCatalog.synthesize(targetRepository.fetchByMonth(it.id)) }
 
-    // Null when no month is open. Rejects a class whose report shares over-plan it, replaces the
-    // chain and returns the refreshed current month. Ticker weights are not part of the month's
-    // Targets — they are derived from the month's Edition.
-    suspend fun replaceCurrentTargets(targets: Targets): CurrentMonth? =
+    // Null when no month is open. Validates every strategy id against the report catalog, rejects a
+    // class whose shares over-plan it, replaces the chain and returns the refreshed current month.
+    // Ticker weights are not part of the month's Targets — they are derived from the month's Edition.
+    suspend fun replaceCurrentTargets(targets: TargetsWrite): CurrentMonth? =
         monthRepository.fetchOpen()?.let { month ->
-            targets.rejectOverplannedClasses()
+            val reportById = resolveReportStrategies(targets)
+            targets.rejectOverplannedClasses(reportById)
             targetRepository.replaceAll(month.id, targets)
             view(month)
         }
 
-    private suspend fun view(month: Month) = CurrentMonth(month, targetRepository.fetchByMonth(month.id))
+    private suspend fun resolveReportStrategies(targets: TargetsWrite): Map<Int, Strategy> {
+        val catalog = strategies.fetchAll().associateBy { it.id }
+        return targets.strategies.associate { row ->
+            val strategy = catalog[row.strategyId]
+                ?.takeIf { it.kind == StrategyKind.REPORT_DRIVEN && it.assetClass != AssetClass.RENDA_FIXA }
+                ?: throw InvalidStrategyTargetException(row.strategyId)
+            row.strategyId to strategy
+        }
+    }
+
+    private suspend fun view(month: Month) =
+        CurrentMonth(month, targetsCatalog.synthesize(targetRepository.fetchByMonth(month.id)))
 }
 
 // The period window and the latest closed month it was derived from — one value, one read.
@@ -137,8 +157,8 @@ private val STRATEGY_SHARE_LIMIT = BigDecimal("100")
 // Strategy Targets are shares of their class. A class may be targeted in full — 100 leaves the
 // bucket's custody as the shortfall the plan offers to transfer — but never above it. Class Targets
 // are not checked here; ticker weights come from the Edition, not a month Target.
-private fun Targets.rejectOverplannedClasses() {
-    val sharesByClass = strategies.groupBy { it.assetClass }
+private fun TargetsWrite.rejectOverplannedClasses(reportById: Map<Int, Strategy>) {
+    val sharesByClass = strategies.groupBy { reportById.getValue(it.strategyId).assetClass }
         .mapValues { (_, rows) -> rows.sumOf { it.percentage } }
     for ((assetClass, percentage) in sharesByClass) {
         if (percentage > STRATEGY_SHARE_LIMIT) throw StrategyTargetsExceedClassException(assetClass, percentage)
