@@ -19,6 +19,11 @@ import kotlinx.datetime.YearMonth
 internal const val TICKER_GROUP = "([A-Z][A-Z0-9]{3}\\d{1,2})"
 internal const val WEIGHT_GROUP = "(\\d+(?:,\\d+)?)%"
 
+// The recommendation tokens a report may print between the ticker and its numbers. "Restrito" is a
+// real XP rating (a restricted recommendation), not a malformed row: leaving it out silently drops
+// that row and fails the weight sum.
+internal const val RATING_GROUP = "(COMPRA|NEUTRO|VENDA|RESTRITO)"
+
 internal fun pdfPages(fileName: String, content: ByteArray): List<String> =
     pdfPagesOrNull(content) ?: throw UnsupportedStrategyReportException(fileName)
 
@@ -31,6 +36,7 @@ internal fun parseRating(raw: String): Rating = when (raw.trim().uppercase()) {
     "COMPRA", "BUY" -> Rating.BUY
     "NEUTRO", "NEUTRAL" -> Rating.NEUTRAL
     "VENDA", "SELL" -> Rating.SELL
+    "RESTRITO", "RESTRICTED" -> Rating.RESTRICTED
     else -> error("unknown rating '$raw'")
 }
 

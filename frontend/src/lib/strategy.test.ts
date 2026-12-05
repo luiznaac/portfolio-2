@@ -107,6 +107,7 @@ describe("ratingLabel", () => {
     ["BUY", "Compra"],
     ["NEUTRAL", "Neutro"],
     ["SELL", "Venda"],
+    ["RESTRICTED", "Restrito"],
   ] as const)("renders %s as %s", (rating, label) => {
     expect(ratingLabel(rating)).toBe(label);
   });

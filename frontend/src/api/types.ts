@@ -897,7 +897,7 @@ export interface OrderPlan {
 }
 
 // A strategy report's analyst recommendation — the English key the backend serialises.
-export type Rating = "BUY" | "NEUTRAL" | "SELL";
+export type Rating = "BUY" | "NEUTRAL" | "SELL" | "RESTRICTED";
 
 // The currency an Edition Entry's target price is quoted in. Null reads as BRL, the reports' default.
 export type TargetCurrency = "BRL" | "USD";

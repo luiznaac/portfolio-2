@@ -42,7 +42,7 @@ class XpGenericReportParser : IStrategyReportParser {
     private companion object {
         val ROW = Regex(
             "$TICKER_GROUP\\s+$WEIGHT_GROUP" +
-                "(?:\\s+(Compra|Neutro|Venda))?(?:\\s+(R\\$|US\\$)\\s*([\\d.,]+))?",
+                "(?:\\s+$RATING_GROUP)?(?:\\s+(R\\$|US\\$)\\s*([\\d.,]+))?",
             RegexOption.IGNORE_CASE,
         )
     }
