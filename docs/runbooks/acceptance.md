@@ -84,9 +84,9 @@ Bootstrap-only runbook for the `self-served-acceptance` runner. The runner owns 
   SET @bucket := (SELECT id FROM strategy WHERE name = 'Legado');
   INSERT INTO month (id, period, capital, `floor`, aportes, status, created_at) VALUES
     (9001, '2026-10', 1000, 0, 0, 'OPEN', NOW());
-  INSERT INTO target (month_id, `level`, asset_class, strategy, sub_class, ticker, percentage, created_at) VALUES
-    (9001, 'CLASS', 'ACOES', NULL, NULL, NULL, 100, NOW()),
-    (9001, 'STRATEGY', 'ACOES', 'Top Dividendos', NULL, NULL, 0, NOW());
+  INSERT INTO target (month_id, `level`, asset_class, strategy, sub_class, percentage, created_at) VALUES
+    (9001, 'CLASS', 'ACOES', NULL, NULL, 100, NOW()),
+    (9001, 'STRATEGY', 'ACOES', 'Top Dividendos', NULL, 0, NOW());
   INSERT INTO ticker_catalog (ticker, short_name, bdi_type, isin, asset_kind, asset_class, first_seen, last_seen, created_at) VALUES
     ('ITUB4', 'ITAUUNIBANCO', '02', NULL, 'STOCK', 'ACOES', '2026-10-01', '2026-10-31', NOW());
   INSERT INTO quote (ticker, date, close, source, created_at) VALUES
@@ -115,18 +115,18 @@ Bootstrap-only runbook for the `self-served-acceptance` runner. The runner owns 
           ('CSNA3','CSN','02',NULL,'STOCK','ACOES','2027-01-01','2027-04-01',NOW()); \
         INSERT INTO strategy (name, asset_class, kind, created_at) VALUES ('Dividendos','ACOES','REPORT_DRIVEN',NOW()), ('Small Caps','ACOES','REPORT_DRIVEN',NOW()); \
         SET @div := (SELECT id FROM strategy WHERE name='Dividendos'); \
+        SET @small := (SELECT id FROM strategy WHERE name='Small Caps'); \
         INSERT INTO \`month\` (period, capital, \`floor\`, status, created_at) VALUES ('2027-04', 4000, 0, 'OPEN', NOW()); \
         SET @month := LAST_INSERT_ID(); \
-        INSERT INTO target (month_id, \`level\`, asset_class, strategy, sub_class, ticker, percentage, created_at) VALUES \
-          (@month,'CLASS','ACOES',NULL,NULL,NULL,100,NOW()), \
-          (@month,'STRATEGY','ACOES','Dividendos',NULL,NULL,50,NOW()), \
-          (@month,'STRATEGY','ACOES','Small Caps',NULL,NULL,50,NOW()), \
-          (@month,'TICKER','ACOES','Dividendos',NULL,'ITUB4',40,NOW()), \
-          (@month,'TICKER','ACOES','Dividendos',NULL,'B3SA3',30,NOW()), \
-          (@month,'TICKER','ACOES','Dividendos',NULL,'CSNA3',30,NOW()), \
-          (@month,'TICKER','ACOES','Small Caps',NULL,'ITUB4',40,NOW()), \
-          (@month,'TICKER','ACOES','Small Caps',NULL,'B3SA3',30,NOW()), \
-          (@month,'TICKER','ACOES','Small Caps',NULL,'CSNA3',30,NOW()); \
+        INSERT INTO edition (id, strategy_id, reference_month, status, created_at) VALUES \
+          (9701, @div, '2027-04', 'ACTIVE', NOW()), (9702, @small, '2027-04', 'ACTIVE', NOW()); \
+        INSERT INTO edition_entry (edition_id, ticker, weight, rating, target_price, do_not_trade) VALUES \
+          (9701,'ITUB4',40,NULL,NULL,FALSE), (9701,'B3SA3',30,NULL,NULL,FALSE), (9701,'CSNA3',30,NULL,NULL,FALSE), \
+          (9702,'ITUB4',40,NULL,NULL,FALSE), (9702,'B3SA3',30,NULL,NULL,FALSE), (9702,'CSNA3',30,NULL,NULL,FALSE); \
+        INSERT INTO target (month_id, \`level\`, asset_class, strategy, sub_class, percentage, created_at) VALUES \
+          (@month,'CLASS','ACOES',NULL,NULL,100,NOW()), \
+          (@month,'STRATEGY','ACOES','Dividendos',NULL,50,NOW()), \
+          (@month,'STRATEGY','ACOES','Small Caps',NULL,50,NOW()); \
         REPLACE INTO position (ticker, quantity, average_price) VALUES ('ITUB4',100,8), ('B3SA3',260,8), ('CSNA3',150,8); \
         INSERT INTO attribution (ticker, strategy_id, quantity) VALUES ('ITUB4',@div,120), ('B3SA3',@div,260), ('CSNA3',@div,150); \
         REPLACE INTO quote (ticker, date, close, source, created_at) VALUES \
@@ -154,11 +154,12 @@ Bootstrap-only runbook for the `self-served-acceptance` runner. The runner owns 
         SET @legacy := (SELECT id FROM strategy WHERE name='Legado'); \
         INSERT INTO \`month\` (period, capital, \`floor\`, status, created_at) VALUES ('2027-05', 4000, 0, 'OPEN', NOW()); \
         SET @month := LAST_INSERT_ID(); \
-        INSERT INTO target (month_id, \`level\`, asset_class, strategy, sub_class, ticker, percentage, created_at) VALUES \
-          (@month,'CLASS','ACOES',NULL,NULL,NULL,100,NOW()), \
-          (@month,'STRATEGY','ACOES','Dividendos',NULL,NULL,100,NOW()), \
-          (@month,'TICKER','ACOES','Dividendos',NULL,'ITUB4',50,NOW()), \
-          (@month,'TICKER','ACOES','Dividendos',NULL,'B3SA3',50,NOW()); \
+        INSERT INTO edition (id, strategy_id, reference_month, status, created_at) VALUES (9711, @div, '2027-05', 'ACTIVE', NOW()); \
+        INSERT INTO edition_entry (edition_id, ticker, weight, rating, target_price, do_not_trade) VALUES \
+          (9711,'ITUB4',50,NULL,NULL,FALSE), (9711,'B3SA3',50,NULL,NULL,FALSE); \
+        INSERT INTO target (month_id, \`level\`, asset_class, strategy, sub_class, percentage, created_at) VALUES \
+          (@month,'CLASS','ACOES',NULL,NULL,100,NOW()), \
+          (@month,'STRATEGY','ACOES','Dividendos',NULL,100,NOW()); \
         REPLACE INTO position (ticker, quantity, average_price) VALUES \
           ('ITUB4',100,8), ('B3SA3',260,8), ('ZZZZ3',10,5); \
         INSERT INTO attribution (ticker, strategy_id, quantity) VALUES ('ITUB4',@div,40), ('B3SA3',@legacy,60); \
@@ -183,10 +184,11 @@ Bootstrap-only runbook for the `self-served-acceptance` runner. The runner owns 
           (9002,'Legado Ações','ACOES','MANUAL',NOW()), \
           (9003,'Legado FIIs','FIIS','MANUAL',NOW()); \
         INSERT INTO \`month\` (id, period, capital, \`floor\`, status, created_at) VALUES (9100, '2027-04', 100000, 0, 'OPEN', NOW()); \
-        INSERT INTO target (month_id, \`level\`, asset_class, strategy, sub_class, ticker, percentage, created_at) VALUES \
-          (9100,'CLASS','ACOES',NULL,NULL,NULL,100,NOW()), \
-          (9100,'STRATEGY','ACOES','Top Dividendos',NULL,NULL,100,NOW()), \
-          (9100,'TICKER','ACOES','Top Dividendos',NULL,'VALE3',100,NOW()); \
+        INSERT INTO edition (id, strategy_id, reference_month, status, created_at) VALUES (9712, 9001, '2027-04', 'ACTIVE', NOW()); \
+        INSERT INTO edition_entry (edition_id, ticker, weight, rating, target_price, do_not_trade) VALUES (9712,'VALE3',100,NULL,NULL,FALSE); \
+        INSERT INTO target (month_id, \`level\`, asset_class, strategy, sub_class, percentage, created_at) VALUES \
+          (9100,'CLASS','ACOES',NULL,NULL,100,NOW()), \
+          (9100,'STRATEGY','ACOES','Top Dividendos',NULL,100,NOW()); \
         REPLACE INTO position (ticker, quantity, average_price) VALUES ('VALE3',100,8), ('ITUB4',50,8), ('ZZZZ9',10,8); \
         INSERT INTO attribution (ticker, strategy_id, quantity) VALUES ('VALE3',9001,60), ('VALE3',9002,20), ('ITUB4',9002,30); \
         REPLACE INTO quote (ticker, date, close, source, created_at) VALUES \
@@ -229,13 +231,12 @@ Bootstrap-only runbook for the `self-served-acceptance` runner. The runner owns 
   docker compose exec -T mysql mysql --default-character-set=utf8mb4 -uroot portfolio \
     -e "DELETE FROM transfer_proposal; DELETE FROM suggested_order; DELETE FROM target; DELETE FROM month; \
         INSERT INTO \`month\` (id, period, capital, \`floor\`, status, created_at) VALUES (9100, '2027-07', 100000, 0, 'OPEN', NOW()); \
-        INSERT INTO target (month_id, \`level\`, asset_class, strategy, sub_class, ticker, percentage, created_at) VALUES \
-          (9100,'CLASS','ACOES',NULL,NULL,NULL,100,NOW()), \
-          (9100,'CLASS','FIIS',NULL,NULL,NULL,0,NOW()), \
-          (9100,'STRATEGY','ACOES','Top Dividendos',NULL,NULL,80,NOW()), \
-          (9100,'STRATEGY','FIIS','Fundo A',NULL,NULL,60,NOW()), \
-          (9100,'STRATEGY','FIIS','Fundo B',NULL,NULL,50,NOW()), \
-          (9100,'TICKER','ACOES','Top Dividendos',NULL,'VALE3',100,NOW());"
+        INSERT INTO target (month_id, \`level\`, asset_class, strategy, sub_class, percentage, created_at) VALUES \
+          (9100,'CLASS','ACOES',NULL,NULL,100,NOW()), \
+          (9100,'CLASS','FIIS',NULL,NULL,0,NOW()), \
+          (9100,'STRATEGY','ACOES','Top Dividendos',NULL,80,NOW()), \
+          (9100,'STRATEGY','FIIS','Fundo A',NULL,60,NOW()), \
+          (9100,'STRATEGY','FIIS','Fundo B',NULL,50,NOW());"
   ```
 
 - **Legacy attribution seed** (issue #260): the bulk legacy action reads outside custody, the manual slices and the catalog. Apply this seed after the app is healthy and before the bulk-legacy intents; it is independent of the other seeds. It gives one bucket Ticker with a custody delta (ITUB4: 30-unit bucket slice against 50 units of custody, so the preview grows it to 50), one Ticker with a report slice plus a bucket slice (VALE3, skipped with HAS_ATTRIBUTION), one FII with no bucket (HGLG11, skipped with NO_BUCKET) and one unclassified Ticker (ZZZZ9, skipped with UNCLASSIFIED). The Ações report Strategy targets VALE3 so that Ticker stays inside; the outside rows are ITUB4, VALE3 and HGLG11, for R$ 500,00 of outside custody.
@@ -250,10 +251,11 @@ Bootstrap-only runbook for the `self-served-acceptance` runner. The runner owns 
           (9001,'Top Dividendos','ACOES','REPORT_DRIVEN',NOW()), \
           (9002,'Legado Ações','ACOES','MANUAL',NOW()); \
         INSERT INTO \`month\` (id, period, capital, \`floor\`, status, created_at) VALUES (9100, '2027-04', 100000, 0, 'OPEN', NOW()); \
-        INSERT INTO target (month_id, \`level\`, asset_class, strategy, sub_class, ticker, percentage, created_at) VALUES \
-          (9100,'CLASS','ACOES',NULL,NULL,NULL,100,NOW()), \
-          (9100,'STRATEGY','ACOES','Top Dividendos',NULL,NULL,100,NOW()), \
-          (9100,'TICKER','ACOES','Top Dividendos',NULL,'VALE3',100,NOW()); \
+        INSERT INTO edition (id, strategy_id, reference_month, status, created_at) VALUES (9713, 9001, '2027-04', 'ACTIVE', NOW()); \
+        INSERT INTO edition_entry (edition_id, ticker, weight, rating, target_price, do_not_trade) VALUES (9713,'VALE3',100,NULL,NULL,FALSE); \
+        INSERT INTO target (month_id, \`level\`, asset_class, strategy, sub_class, percentage, created_at) VALUES \
+          (9100,'CLASS','ACOES',NULL,NULL,100,NOW()), \
+          (9100,'STRATEGY','ACOES','Top Dividendos',NULL,100,NOW()); \
         REPLACE INTO position (ticker, quantity, average_price) VALUES \
           ('ITUB4',50,8), ('VALE3',100,8), ('HGLG11',10,8), ('ZZZZ9',10,8); \
         INSERT INTO attribution (ticker, strategy_id, quantity) VALUES \
@@ -270,7 +272,7 @@ Bootstrap-only runbook for the `self-served-acceptance` runner. The runner owns 
           ('ZZZZ9','ZZZZ','??',NULL,'UNKNOWN',NULL,'2027-01-01','2027-04-30',NOW());"
   ```
 
-- **Manual-transfer seed**: the bucket's ticker leaf and its transfer modal read the attribution ledger, the strategies catalog and the order plan. This scenario seeds one report Strategy (Top Dividendos, id 9001) with an active 2027-04 Edition weighing ITUB4, VALE3 and PETR4, the Legado Ações bucket (id 9002), an open 2027-04 month whose class/strategy/ticker chain gives ITUB4 an 80-unit Target, four positions and quotes at R$10, and the ledger split (ITUB4: 40 and PETR4: 20 and CSNA3: 10 to Legado Ações; VALE3: 60 to Top Dividendos). On Alocação, expanding Ações and Legado Ações shows ITUB4 with a *Transferir* action; the modal offers Top Dividendos with "falta 80 cotas" and defaults the quantity to the 40-unit bucket slice. Applying it moves the attribution to Top Dividendos (ITUB4: 0 no legado, 40 na estratégia) with no inbox row and no month change. The CSNA3 bucket leaf has no destination (the Edition does not weigh it), so its modal tells the user to import an edition. The HTTP intent transfers PETR4's 20 bucket units to Top Dividendos first, leaving the Browser flow its own slice.
+- **Manual-transfer seed**: the bucket's ticker leaf and its transfer modal read the attribution ledger, the strategies catalog and the order plan. This scenario seeds one report Strategy (Top Dividendos, id 9001) with an active 2027-04 Edition weighing ITUB4, VALE3 and PETR4, the Legado Ações bucket (id 9002), an open 2027-04 month whose class/strategy chain and ACTIVE 2027-04 Edition give ITUB4 an 80-unit Target, four positions and quotes at R$10, and the ledger split (ITUB4: 40 and PETR4: 20 and CSNA3: 10 to Legado Ações; VALE3: 60 to Top Dividendos). On Alocação, expanding Ações and Legado Ações shows ITUB4 with a *Transferir* action; the modal offers Top Dividendos with "falta 80 cotas" and defaults the quantity to the 40-unit bucket slice. Applying it moves the attribution to Top Dividendos (ITUB4: 0 no legado, 40 na estratégia) with no inbox row and no month change. The CSNA3 bucket leaf has no destination (the Edition does not weigh it), so its modal tells the user to import an edition. The HTTP intent transfers PETR4's 20 bucket units to Top Dividendos first, leaving the Browser flow its own slice.
 
   ```bash
   docker compose exec -T mysql mysql --default-character-set=utf8mb4 -uroot portfolio \
@@ -285,12 +287,9 @@ Bootstrap-only runbook for the `self-served-acceptance` runner. The runner owns 
         INSERT INTO edition_entry (edition_id, ticker, weight, rating, target_price, do_not_trade) VALUES \
           (9200,'ITUB4',40,NULL,NULL,FALSE), (9200,'VALE3',40,NULL,NULL,FALSE), (9200,'PETR4',20,NULL,NULL,FALSE); \
         INSERT INTO \`month\` (id, period, capital, \`floor\`, status, created_at) VALUES (9100, '2027-04', 2000, 0, 'OPEN', NOW()); \
-        INSERT INTO target (month_id, \`level\`, asset_class, strategy, sub_class, ticker, percentage, created_at) VALUES \
-          (9100,'CLASS','ACOES',NULL,NULL,NULL,100,NOW()), \
-          (9100,'STRATEGY','ACOES','Top Dividendos',NULL,NULL,100,NOW()), \
-          (9100,'TICKER','ACOES','Top Dividendos',NULL,'ITUB4',40,NOW()), \
-          (9100,'TICKER','ACOES','Top Dividendos',NULL,'VALE3',40,NOW()), \
-          (9100,'TICKER','ACOES','Top Dividendos',NULL,'PETR4',20,NOW()); \
+        INSERT INTO target (month_id, \`level\`, asset_class, strategy, sub_class, percentage, created_at) VALUES \
+          (9100,'CLASS','ACOES',NULL,NULL,100,NOW()), \
+          (9100,'STRATEGY','ACOES','Top Dividendos',NULL,100,NOW()); \
         REPLACE INTO position (ticker, quantity, average_price) VALUES ('ITUB4',100,8), ('VALE3',100,8), ('PETR4',20,8), ('CSNA3',10,8); \
         INSERT INTO attribution (ticker, strategy_id, quantity) VALUES ('ITUB4',9002,40), ('VALE3',9001,60), ('PETR4',9002,20), ('CSNA3',9002,10); \
         REPLACE INTO quote (ticker, date, close, source, created_at) VALUES \
@@ -434,13 +433,13 @@ Bootstrap-only runbook for the `self-served-acceptance` runner. The runner owns 
   SET @small := (SELECT id FROM strategy WHERE name='Small Caps');
   INSERT INTO transfer_proposal (ticker, month_id, from_strategy_id, to_strategy_id, quantity, amount, auto_approved, status, created_at) VALUES
     ('PETR4', 9003, @div, @small, 40, 400, FALSE, 'PENDING', NOW());
-  INSERT INTO target (month_id, `level`, asset_class, strategy, sub_class, ticker, percentage, created_at) VALUES
-    (9001, 'CLASS', 'ACOES', NULL, NULL, NULL, 0, NOW()),
-    (9001, 'CLASS', 'RENDA_FIXA', NULL, NULL, NULL, 100, NOW()),
-    (9001, 'SUB_CLASS', NULL, NULL, 'FLOATING_RATE', NULL, 100, NOW()),
-    (9002, 'CLASS', 'ACOES', NULL, NULL, NULL, 0, NOW()),
-    (9002, 'CLASS', 'RENDA_FIXA', NULL, NULL, NULL, 100, NOW()),
-    (9002, 'SUB_CLASS', NULL, NULL, 'FLOATING_RATE', NULL, 100, NOW());
+  INSERT INTO target (month_id, `level`, asset_class, strategy, sub_class, percentage, created_at) VALUES
+    (9001, 'CLASS', 'ACOES', NULL, NULL, 0, NOW()),
+    (9001, 'CLASS', 'RENDA_FIXA', NULL, NULL, 100, NOW()),
+    (9001, 'SUB_CLASS', NULL, NULL, 'FLOATING_RATE', 100, NOW()),
+    (9002, 'CLASS', 'ACOES', NULL, NULL, 0, NOW()),
+    (9002, 'CLASS', 'RENDA_FIXA', NULL, NULL, 100, NOW()),
+    (9002, 'SUB_CLASS', NULL, NULL, 'FLOATING_RATE', 100, NOW());
   INSERT INTO ticker_catalog (ticker, short_name, bdi_type, isin, asset_kind, asset_class, first_seen, last_seen, created_at) VALUES
     ('PETR4', 'PETROBRAS', '02', NULL, 'STOCK', 'ACOES', '2026-01-01', '2026-02-27', NOW());
   INSERT INTO quote (ticker, date, close, source, created_at) VALUES
@@ -464,7 +463,7 @@ Bootstrap-only runbook for the `self-served-acceptance` runner. The runner owns 
   ```
 
 - **Fechamentos seed (#391)**: the close screen's own scenario. It seeds the current calendar month as
-  the open month (so the close is allowed), a full strategy/ticker chain whose refresh proposes one
+  the open month (so the close is allowed), a full strategy chain fed by the month's ACTIVE Editions whose refresh proposes one
   auto-approved transfer and two pending ones, a previous closed month with its snapshot, and the
   five "não trava" states: an unexecuted-order plan (the refresh leaves the ITUB4 buy partial and the
   B3SA3 sell unexecuted), an open gap, a corporate-action review, stale quotes and a receivable
@@ -494,16 +493,16 @@ Bootstrap-only runbook for the `self-served-acceptance` runner. The runner owns 
   INSERT INTO month (period, capital, `floor`, status, created_at) VALUES
     (DATE_FORMAT(CURDATE(), '%Y-%m'), 4000, 0, 'OPEN', NOW());
   SET @month := LAST_INSERT_ID();
-  INSERT INTO target (month_id, `level`, asset_class, strategy, sub_class, ticker, percentage, created_at) VALUES
-    (@month,'CLASS','ACOES',NULL,NULL,NULL,100,NOW()),
-    (@month,'STRATEGY','ACOES','Dividendos',NULL,NULL,50,NOW()),
-    (@month,'STRATEGY','ACOES','Small Caps',NULL,NULL,50,NOW()),
-    (@month,'TICKER','ACOES','Dividendos',NULL,'ITUB4',40,NOW()),
-    (@month,'TICKER','ACOES','Dividendos',NULL,'B3SA3',30,NOW()),
-    (@month,'TICKER','ACOES','Dividendos',NULL,'CSNA3',30,NOW()),
-    (@month,'TICKER','ACOES','Small Caps',NULL,'ITUB4',40,NOW()),
-    (@month,'TICKER','ACOES','Small Caps',NULL,'B3SA3',30,NOW()),
-    (@month,'TICKER','ACOES','Small Caps',NULL,'CSNA3',30,NOW());
+  INSERT INTO edition (id, strategy_id, reference_month, status, created_at) VALUES
+    (9714, @div, DATE_FORMAT(CURDATE(), '%Y-%m'), 'ACTIVE', NOW()),
+    (9715, (SELECT id FROM strategy WHERE name='Small Caps'), DATE_FORMAT(CURDATE(), '%Y-%m'), 'ACTIVE', NOW());
+  INSERT INTO edition_entry (edition_id, ticker, weight, rating, target_price, do_not_trade) VALUES
+    (9714,'ITUB4',40,NULL,NULL,FALSE), (9714,'B3SA3',30,NULL,NULL,FALSE), (9714,'CSNA3',30,NULL,NULL,FALSE),
+    (9715,'ITUB4',40,NULL,NULL,FALSE), (9715,'B3SA3',30,NULL,NULL,FALSE), (9715,'CSNA3',30,NULL,NULL,FALSE);
+  INSERT INTO target (month_id, `level`, asset_class, strategy, sub_class, percentage, created_at) VALUES
+    (@month,'CLASS','ACOES',NULL,NULL,100,NOW()),
+    (@month,'STRATEGY','ACOES','Dividendos',NULL,50,NOW()),
+    (@month,'STRATEGY','ACOES','Small Caps',NULL,50,NOW());
   REPLACE INTO position (ticker, quantity, average_price) VALUES ('ITUB4',100,8), ('B3SA3',260,8), ('CSNA3',150,8);
   INSERT INTO attribution (ticker, strategy_id, quantity) VALUES
     ('ITUB4',@div,120), ('B3SA3',@div,260), ('CSNA3',@div,150);
@@ -611,10 +610,10 @@ Bootstrap-only runbook for the `self-served-acceptance` runner. The runner owns 
   INSERT INTO edition (strategy_id, reference_month, status, created_at) VALUES
     ((SELECT id FROM strategy WHERE name='Dividendos'), (SELECT period FROM `month` WHERE id=9003), 'ACTIVE', NOW()),
     ((SELECT id FROM strategy WHERE name='Small Caps'), (SELECT period FROM `month` WHERE id=9003), 'ACTIVE', NOW());
-  INSERT INTO target (month_id, `level`, asset_class, strategy, sub_class, ticker, percentage, created_at) VALUES
-    (9003, 'CLASS', 'ACOES', NULL, NULL, NULL, 60, NOW()),
-    (9003, 'CLASS', 'FIIS', NULL, NULL, NULL, 20, NOW()),
-    (9003, 'CLASS', 'RENDA_FIXA', NULL, NULL, NULL, 20, NOW());
+  INSERT INTO target (month_id, `level`, asset_class, strategy, sub_class, percentage, created_at) VALUES
+    (9003, 'CLASS', 'ACOES', NULL, NULL, 60, NOW()),
+    (9003, 'CLASS', 'FIIS', NULL, NULL, 20, NOW()),
+    (9003, 'CLASS', 'RENDA_FIXA', NULL, NULL, 20, NOW());
   REPLACE INTO position (ticker, quantity, average_price) VALUES ('PETR4', 2000, 10);
   REPLACE INTO attribution (ticker, strategy_id, quantity) VALUES
     ('PETR4', (SELECT id FROM strategy WHERE name='Dividendos'), 500);
@@ -634,8 +633,8 @@ Bootstrap-only runbook for the `self-served-acceptance` runner. The runner owns 
         INSERT INTO strategy (id, name, asset_class, kind, created_at) VALUES \
           (9002,'Legado Ações','ACOES','MANUAL',NOW()); \
         INSERT INTO \`month\` (id, period, capital, \`floor\`, status, created_at) VALUES (9200, '2027-06', 1000, 0, 'OPEN', NOW()); \
-        INSERT INTO target (month_id, \`level\`, asset_class, strategy, sub_class, ticker, percentage, created_at) VALUES \
-          (9200,'CLASS','ACOES',NULL,NULL,NULL,100,NOW()); \
+        INSERT INTO target (month_id, \`level\`, asset_class, strategy, sub_class, percentage, created_at) VALUES \
+          (9200,'CLASS','ACOES',NULL,NULL,100,NOW()); \
         REPLACE INTO position (ticker, quantity, average_price) VALUES ('ITUB4',50,8), ('ZZZZ9',10,8); \
         INSERT INTO attribution (ticker, strategy_id, quantity) VALUES ('ITUB4',9002,30); \
         REPLACE INTO quote (ticker, date, close, source, created_at) VALUES \
@@ -655,8 +654,8 @@ Bootstrap-only runbook for the `self-served-acceptance` runner. The runner owns 
         DELETE FROM target; DELETE FROM month; DELETE FROM position; DELETE FROM quote; \
         DELETE FROM ticker_catalog; DELETE FROM strategy; DELETE FROM institution; \
         INSERT INTO \`month\` (id, period, capital, \`floor\`, status, created_at) VALUES (9200, '2027-05', 1000, 0, 'OPEN', NOW()); \
-        INSERT INTO target (month_id, \`level\`, asset_class, strategy, sub_class, ticker, percentage, created_at) VALUES \
-          (9200,'CLASS','ACOES',NULL,NULL,NULL,100,NOW()); \
+        INSERT INTO target (month_id, \`level\`, asset_class, strategy, sub_class, percentage, created_at) VALUES \
+          (9200,'CLASS','ACOES',NULL,NULL,100,NOW()); \
         REPLACE INTO position (ticker, quantity, average_price) VALUES ('ZZZZ9',10,8), ('YYYY9',10,8); \
         REPLACE INTO quote (ticker, date, close, source, created_at) VALUES \
           ('ZZZZ9','2027-05-31',10,'COTAHIST',NOW()), \
@@ -679,10 +678,11 @@ Bootstrap-only runbook for the `self-served-acceptance` runner. The runner owns 
           (9001,'Top Dividendos','ACOES','REPORT_DRIVEN',NOW()), \
           (9002,'Legado','ACOES','MANUAL',NOW()); \
         INSERT INTO \`month\` (id, period, capital, \`floor\`, status, created_at) VALUES (9200, '2027-06', 1000, 0, 'OPEN', NOW()); \
-        INSERT INTO target (month_id, \`level\`, asset_class, strategy, sub_class, ticker, percentage, created_at) VALUES \
-          (9200,'CLASS','ACOES',NULL,NULL,NULL,100,NOW()), \
-          (9200,'STRATEGY','ACOES','Top Dividendos',NULL,NULL,100,NOW()), \
-          (9200,'TICKER','ACOES','Top Dividendos',NULL,'ITUB4',100,NOW()); \
+        INSERT INTO edition (id, strategy_id, reference_month, status, created_at) VALUES (9716, 9001, '2027-06', 'ACTIVE', NOW()); \
+        INSERT INTO edition_entry (edition_id, ticker, weight, rating, target_price, do_not_trade) VALUES (9716,'ITUB4',100,NULL,NULL,FALSE); \
+        INSERT INTO target (month_id, \`level\`, asset_class, strategy, sub_class, percentage, created_at) VALUES \
+          (9200,'CLASS','ACOES',NULL,NULL,100,NOW()), \
+          (9200,'STRATEGY','ACOES','Top Dividendos',NULL,100,NOW()); \
         REPLACE INTO position (ticker, quantity, average_price) VALUES ('ITUB4',100,8); \
         INSERT INTO attribution (ticker, strategy_id, quantity) VALUES ('ITUB4',9001,90), ('ITUB4',9002,10); \
         REPLACE INTO quote (ticker, date, close, source, created_at) VALUES ('ITUB4','2027-06-30',10,'COTAHIST',NOW()); \
@@ -704,11 +704,12 @@ Bootstrap-only runbook for the `self-served-acceptance` runner. The runner owns 
           (9001,'Top Dividendos','ACOES','REPORT_DRIVEN',NOW()), \
           (9002,'Legado Ações','ACOES','MANUAL',NOW()); \
         INSERT INTO \`month\` (id, period, capital, \`floor\`, status, created_at) VALUES (9300, '2026-10', 100000, 0, 'OPEN', NOW()); \
-        INSERT INTO target (month_id, \`level\`, asset_class, strategy, sub_class, ticker, percentage, created_at) VALUES \
-          (9300,'CLASS','ACOES',NULL,NULL,NULL,100,NOW()), \
-          (9300,'CLASS','FIIS',NULL,NULL,NULL,0,NOW()), \
-          (9300,'STRATEGY','ACOES','Top Dividendos',NULL,NULL,100,NOW()), \
-          (9300,'TICKER','ACOES','Top Dividendos',NULL,'VALE3',100,NOW()); \
+        INSERT INTO edition (id, strategy_id, reference_month, status, created_at) VALUES (9717, 9001, '2026-10', 'ACTIVE', NOW()); \
+        INSERT INTO edition_entry (edition_id, ticker, weight, rating, target_price, do_not_trade) VALUES (9717,'VALE3',100,NULL,NULL,FALSE); \
+        INSERT INTO target (month_id, \`level\`, asset_class, strategy, sub_class, percentage, created_at) VALUES \
+          (9300,'CLASS','ACOES',NULL,NULL,100,NOW()), \
+          (9300,'CLASS','FIIS',NULL,NULL,0,NOW()), \
+          (9300,'STRATEGY','ACOES','Top Dividendos',NULL,100,NOW()); \
         REPLACE INTO position (ticker, quantity, average_price) VALUES \
           ('PETR4',10,30), ('VALE3',5,60), ('BCFF11',-10,8), ('ZZZZ9',3,5); \
         INSERT INTO attribution (ticker, strategy_id, quantity) VALUES ('VALE3',9001,5); \
@@ -755,7 +756,7 @@ Bootstrap-only runbook for the `self-served-acceptance` runner. The runner owns 
 
   Run it independently of the other seeds. After the adoption is saved, the replay's `positions_reprojected` is 4 — every ledger ticker, not only the ones the run touched. Skipping the adoption leaves one imported ticker in the ledger, so the same replay reports 1; either way the count is greater than zero.
 
-- **Classification authority and plan-gate seed** (issue #306): the bulk classification modal, the legacy preview's effective class and the plan's refusal (read on Plano / Mês · Ordens) read this scenario. It resets the plan, allocation and catalog tables and seeds an open 2027-06 month with an Ações class and a Top Dividendos strategy/ticker target, a manual Legado Ações bucket, and four held tickers at a R$10 close except one left unpriced: **OVR9** (10 un) has a placeholder BDI row with a manual `ACOES` override (the override-only ticker), **UNCL1** (5 un) has a placeholder BDI row with no class (queue reason `ABSENT_FROM_LATEST_FILE`), **UNCL2** (3 un) has an unmapped BDI `99` with no class (queue reason `UNHANDLED_BDI_CODE`), and **NOPR1** (4 un) is a classified Ações ticker with no close (the unpriced gate). **NOPOS3** is named only by a ticker target — no position, no close. The book then reads: the queue is UNCL1 + UNCL2 with their reasons; the preview groups OVR9 (override Ações) and NOPR1 under Ações and skips UNCL1/UNCL2 (`UNCLASSIFIED`); the plan refuses with `unpriced-positions` naming NOPR1.
+- **Classification authority and plan-gate seed** (issue #306): the bulk classification modal, the legacy preview's effective class and the plan's refusal (read on Plano / Mês · Ordens) read this scenario. It resets the plan, allocation and catalog tables and seeds an open 2027-06 month with an Ações class, a Top Dividendos strategy share and an exact-month Edition entry, a manual Legado Ações bucket, and four held tickers at a R$10 close except one left unpriced: **OVR9** (10 un) has a placeholder BDI row with a manual `ACOES` override (the override-only ticker), **UNCL1** (5 un) has a placeholder BDI row with no class (queue reason `ABSENT_FROM_LATEST_FILE`), **UNCL2** (3 un) has an unmapped BDI `99` with no class (queue reason `UNHANDLED_BDI_CODE`), and **NOPR1** (4 un) is a classified Ações ticker with no close (the unpriced gate). **NOPOS3** is named only by an Edition entry — no position, no close. The book then reads: the queue is UNCL1 + UNCL2 with their reasons; the preview groups OVR9 (override Ações) and NOPR1 under Ações and skips UNCL1/UNCL2 (`UNCLASSIFIED`); the plan refuses with `unpriced-positions` naming NOPR1.
 
   ```bash
   docker compose exec -T mysql mysql --default-character-set=utf8mb4 -uroot portfolio \
@@ -768,10 +769,11 @@ Bootstrap-only runbook for the `self-served-acceptance` runner. The runner owns 
           (9001,'Top Dividendos','ACOES','REPORT_DRIVEN',NOW()), \
           (9002,'Legado Ações','ACOES','MANUAL',NOW()); \
         INSERT INTO \`month\` (id, period, capital, \`floor\`, status, created_at) VALUES (9200, '2027-06', 1000, 0, 'OPEN', NOW()); \
-        INSERT INTO target (month_id, \`level\`, asset_class, strategy, sub_class, ticker, percentage, created_at) VALUES \
-          (9200,'CLASS','ACOES',NULL,NULL,NULL,100,NOW()), \
-          (9200,'STRATEGY','ACOES','Top Dividendos',NULL,NULL,100,NOW()), \
-          (9200,'TICKER','ACOES','Top Dividendos',NULL,'NOPOS3',100,NOW()); \
+        INSERT INTO edition (id, strategy_id, reference_month, status, created_at) VALUES (9718, 9001, '2027-06', 'ACTIVE', NOW()); \
+        INSERT INTO edition_entry (edition_id, ticker, weight, rating, target_price, do_not_trade) VALUES (9718,'NOPOS3',100,NULL,NULL,FALSE); \
+        INSERT INTO target (month_id, \`level\`, asset_class, strategy, sub_class, percentage, created_at) VALUES \
+          (9200,'CLASS','ACOES',NULL,NULL,100,NOW()), \
+          (9200,'STRATEGY','ACOES','Top Dividendos',NULL,100,NOW()); \
         REPLACE INTO position (ticker, quantity, average_price) VALUES \
           ('OVR9',10,8), ('UNCL1',5,8), ('UNCL2',3,8), ('NOPR1',4,8); \
         REPLACE INTO quote (ticker, date, close, source, created_at) VALUES \
@@ -789,7 +791,7 @@ Bootstrap-only runbook for the `self-served-acceptance` runner. The runner owns 
 
 ## Acceptance scenario — imported 2020 export (issue #309)
 
-**Scenario**: [`b3-negociacao-2020.xlsx`](../../backend/http-api/src/test/resources/acceptance/b3-negociacao-2020.xlsx) is the curated 11-row, 6-ticker B3 Negociação export (institution `XP INVESTIMENTOS`, venue `VISTA`, dates `2020-03-10` → `2020-12-01`) the acceptance run uploads into a stack booted from `docker compose down -v` with **no seed section applied**; in order it imports the file (`POST /imports` → 201 `STAGED`; apply → 6 positions with the four mid-history negatives HGLG11/KNCR11/VISC11/XPML11 at −10, every row `new` with no error), runs the one combined **Atualizar catálogo e cotações** refresh (all six held tickers priced at `asOf` and classified — ALUP11 Ações/UNIT, PETR4 Ações, the four FIIs — no R$ 0,00 Actual, and the panel at Sem cotação 0 / Sem classe 0 / Posições negativas 4), adopts the four negatives at `2020-03-09` with opening custody HGLG11 60 / KNCR11 40 / VISC11 25 / XPML11 20 (every position non-negative, and the badge and panel drop to zero), backfills with no file (`absorbed_seeds`/`adjusted_seeds`/`gaps_created`/`gaps_replaced` all 0, `positions_reprojected > 0`, `GET /gaps` empty), creates `Legado Ações` and `Legado FIIs`, proves the effective-class rule on HGLG11 (an override to Ações moves it into the Ações group, the revert puts it back) and runs the bulk legacy attribution before opening the month (two groups, six adds, `skipped: []`), reads `GET /month/period-range` (`min 2020-03`, `default 2020-12`) and opens the backdated `2020-12` month at Capital = 2 × the month-free Actual rounded up to the next R$ 1.000,00 with targets Ações 60 / FIIs 40 and one report Strategy Dividendos at ALUP11 50 / PETR4 50 (the header shows `histórico`; the full plan answers 200 with BUY candidates, not `unpriced-positions` or `unclassified-positions`), closes the backdated month with `POST /month/current/close` (`200`; `GET /months` lists `2020-12` `CLOSED` and its Snapshot values the book as of `2020-12-31`, not today), and re-uploads the same file (200, the same APPLIED id, the read-only Resultado with the import date and `Ver negócios`, every row `duplicate_in_ledger`). The fixture's net positions are ALUP11 150, PETR4 200 and the four FIIs at −10 before adoption. Any held ticker still unclassified or unpriced after the refresh, any R$ 0,00 Actual, any negative position after adoption, a non-empty GAP list, a plan gate after the month opens, or a Snapshot that does not value the month as of `2020-12-31` is an automatic red; the evidence names the first failing step.
+**Scenario**: [`b3-negociacao-2020.xlsx`](../../backend/http-api/src/test/resources/acceptance/b3-negociacao-2020.xlsx) is the curated 11-row, 6-ticker B3 Negociação export (institution `XP INVESTIMENTOS`, venue `VISTA`, dates `2020-03-10` → `2020-12-01`) the acceptance run uploads into a stack booted from `docker compose down -v` with **no catalog seed section applied**; in order it imports the file (`POST /imports` → 201 `STAGED`; apply → 6 positions with the four mid-history negatives HGLG11/KNCR11/VISC11/XPML11 at −10, every row `new` with no error), runs the one combined **Atualizar catálogo e cotações** refresh (all six held tickers priced at `asOf` and classified — ALUP11 Ações/UNIT, PETR4 Ações, the four FIIs — no R$ 0,00 Actual, and the panel at Sem cotação 0 / Sem classe 0 / Posições negativas 4), adopts the four negatives at `2020-03-09` with opening custody HGLG11 60 / KNCR11 40 / VISC11 25 / XPML11 20 (every position non-negative, and the badge and panel drop to zero), backfills with no file (`absorbed_seeds`/`adjusted_seeds`/`gaps_created`/`gaps_replaced` all 0, `positions_reprojected > 0`, `GET /gaps` empty), creates `Legado Ações` and `Legado FIIs`, proves the effective-class rule on HGLG11 (an override to Ações moves it into the Ações group, the revert puts it back) and runs the bulk legacy attribution before opening the month (two groups, six adds, `skipped: []`), reads `GET /month/period-range` (`min 2020-03`, `default 2020-12`) and opens the backdated `2020-12` month at Capital = 2 × the month-free Actual rounded up to the next R$ 1.000,00 with targets Ações 60 / FIIs 40 and a Dividendos report Strategy target at 100% of Ações, and seeds that Strategy's ACTIVE `2020-12` Edition weighing ALUP11 50 / PETR4 50 so its ticker leaves derive from the exact month (the header shows `histórico`; the full plan answers 200 with BUY candidates, not `unpriced-positions` or `unclassified-positions`), closes the backdated month with `POST /month/current/close` (`200`; `GET /months` lists `2020-12` `CLOSED` and its Snapshot values the book as of `2020-12-31`, not today), and re-uploads the same file (200, the same APPLIED id, the read-only Resultado with the import date and `Ver negócios`, every row `duplicate_in_ledger`). The fixture's net positions are ALUP11 150, PETR4 200 and the four FIIs at −10 before adoption. Any held ticker still unclassified or unpriced after the refresh, any R$ 0,00 Actual, any negative position after adoption, a non-empty GAP list, a plan gate after the month opens, or a Snapshot that does not value the month as of `2020-12-31` is an automatic red; the evidence names the first failing step.
 
 ## Acceptance scenario — import resume states and movements re-upload (issue [#311](https://github.com/luiznaac/portfolio-2/issues/311))
 
@@ -942,7 +944,7 @@ docker compose exec -T mysql mysql --default-character-set=utf8mb4 -uroot portfo
 On `/ativos/positions` the table reads `5 de 5` and total `R$ 1.750,00`: VALE3 (Ações, 100, R$ 8,00 average, R$ 10,00 close, R$ 1.000,00 value, `desatualizada · <date>` and `1 lacuna` chips), ITUB4 (Ações, R$ 500,00), HGLG11 (Fundos imob., R$ 100,00), ZZZZ9 and UNCL1 (Sem classe, R$ 100,00 and R$ 50,00). Typing `vale` in Ticker narrows to `1 de 5` with total `R$ 1.000,00`; `limpar` restores `5 de 5`. Selecting Classe `Sem classe` narrows to `2 de 5` with total `R$ 150,00` and shows the `Classificar sem classe` bulk action. Clicking a row opens the ticker drawer with the position, average price, attribution, recent trades, quotes, gap and classification; VALE3's drawer shows the split attribution (Top Dividendos 60, Legado 20, 20 unattributed), the one trade, the stale quote and the open gap. In UNCL1's drawer, Classificar → FIIs moves it to Fundos imob.; the Sem classe filter then reads `1 de 5`. The bulk action opens the queue with ZZZZ9; classifying it as FIIs empties the filtered table (`Nenhuma linha com esse filtro.`) and removes the bulk action. A table/total that disagrees with the seed, a missing stale or gap chip, a value that uses one attribution slice instead of the whole custody (VALE3 R$ 600,00 instead of R$ 1.000,00), a drawer missing a section, a classification that leaves the row/or action unchanged, a filter that changes the URL or a count without narrowing the table, or an empty state without `limpar` is an automatic red; the evidence names the first failing intent.
 ## Acceptance scenario — Estratégias · Todas comparison list (issue [#373](https://github.com/luiznaac/portfolio-2/issues/373))
 
-**Scenario**: the run drives the new comparison table on the combined image. Boot from `docker compose down -v` and apply this seed after the app is healthy and before the Browser intents; it resets the plan and allocation tables and seeds four strategies (Top Dividendos and Small Caps report-driven, the Legado Ações bucket, and Fundamentalista FII with no edition), two editions — Top Dividendos' latest is **staged** for 2027-06, Small Caps' is **active** for 2027-05 — and an open 2027-06 month at Capital R$ 100.000,00 whose chain gives Ações 60 / Fundos imob. 40 and one ticker target per report strategy. Custody and quotes at R$ 10 make every priced value exact: Top Dividendos R$ 10.000,00 (drift −26,0 p.p.), Small Caps R$ 20.000,00 (−4,0 p.p.), Fundamentalista FII R$ 5.000,00 (−35,0 p.p.), Legado Ações R$ 1.000,00 with no drift (the bucket has no target). Run it independently of the other seeds.
+**Scenario**: the run drives the new comparison table on the combined image. Boot from `docker compose down -v` and apply this seed after the app is healthy and before the Browser intents; it resets the plan and allocation tables and seeds four strategies (Top Dividendos and Small Caps report-driven, the Legado Ações bucket, and Fundamentalista FII with no edition), three editions — Top Dividendos' exact-month 2027-06 edition is **active** and its latest is **staged** for 2027-07, Small Caps' is **active** for 2027-06 — and an open 2027-06 month at Capital R$ 100.000,00 whose chain gives Ações 60 / Fundos imob. 40. Custody and quotes at R$ 10 make every priced value exact: Top Dividendos R$ 10.000,00 (drift −26,0 p.p.), Small Caps R$ 20.000,00 (−4,0 p.p.), Fundamentalista FII R$ 0,00 (−40,0 p.p., an editionless report Strategy contributes no leaves so it prices nothing), Legado Ações R$ 1.000,00 with no drift (the bucket has no target). Run it independently of the other seeds.
 
 ```bash
 docker compose exec -T mysql mysql --default-character-set=utf8mb4 -uroot portfolio \
@@ -957,20 +959,18 @@ docker compose exec -T mysql mysql --default-character-set=utf8mb4 -uroot portfo
         (9003,'Legado Ações','ACOES','MANUAL',NOW()), \
         (9004,'Fundamentalista FII','FIIS','REPORT_DRIVEN',NOW()); \
       INSERT INTO \`month\` (id, period, capital, \`floor\`, status, created_at) VALUES (9300, '2027-06', 100000, 0, 'OPEN', NOW()); \
-      INSERT INTO target (month_id, \`level\`, asset_class, strategy, sub_class, ticker, percentage, created_at) VALUES \
-        (9300,'CLASS','ACOES',NULL,NULL,NULL,60,NOW()), \
-        (9300,'CLASS','FIIS',NULL,NULL,NULL,40,NOW()), \
-        (9300,'STRATEGY','ACOES','Top Dividendos',NULL,NULL,60,NOW()), \
-        (9300,'STRATEGY','ACOES','Small Caps',NULL,NULL,40,NOW()), \
-        (9300,'STRATEGY','FIIS','Fundamentalista FII',NULL,NULL,100,NOW()), \
-        (9300,'TICKER','ACOES','Top Dividendos',NULL,'VALE3',100,NOW()), \
-        (9300,'TICKER','ACOES','Small Caps',NULL,'PETR4',100,NOW()), \
-        (9300,'TICKER','FIIS','Fundamentalista FII',NULL,'HGLG11',100,NOW()); \
+      INSERT INTO target (month_id, \`level\`, asset_class, strategy, sub_class, percentage, created_at) VALUES \
+        (9300,'CLASS','ACOES',NULL,NULL,60,NOW()), \
+        (9300,'CLASS','FIIS',NULL,NULL,40,NOW()), \
+        (9300,'STRATEGY','ACOES','Top Dividendos',NULL,60,NOW()), \
+        (9300,'STRATEGY','ACOES','Small Caps',NULL,40,NOW()), \
+        (9300,'STRATEGY','FIIS','Fundamentalista FII',NULL,100,NOW()); \
       INSERT INTO edition (id, strategy_id, reference_month, status, created_at) VALUES \
-        (9401, 9001, '2027-06', 'STAGED', NOW()), \
-        (9402, 9002, '2027-05', 'ACTIVE', NOW()); \
+        (9401, 9001, '2027-06', 'ACTIVE', NOW()), \
+        (9402, 9002, '2027-06', 'ACTIVE', NOW()), \
+        (9403, 9001, '2027-07', 'STAGED', NOW()); \
       INSERT INTO edition_entry (edition_id, ticker, weight, rating, target_price, do_not_trade) VALUES \
-        (9401,'VALE3',100,NULL,NULL,FALSE), (9402,'PETR4',100,NULL,NULL,FALSE); \
+        (9401,'VALE3',100,NULL,NULL,FALSE), (9402,'PETR4',100,NULL,NULL,FALSE), (9403,'VALE3',100,NULL,NULL,FALSE); \
       REPLACE INTO position (ticker, quantity, average_price) VALUES \
         ('VALE3',1000,8), ('PETR4',2000,8), ('HGLG11',500,8), ('ITUB4',100,8); \
       INSERT INTO attribution (ticker, strategy_id, quantity) VALUES \
@@ -987,11 +987,11 @@ docker compose exec -T mysql mysql --default-character-set=utf8mb4 -uroot portfo
         ('HGLG11','CSHG LOG','12',NULL,'FII','FIIS','2027-01-01','2027-06-30',NOW());"
 ```
 
-On `/strategies` the single table lists four rows in class order with the bucket last: `Small Caps` (Ações · Com relatório · `mai/27 ✓` · R$ 20.000,00 · -4,0 p.p.), `Top Dividendos` (Ações · Com relatório · `jun/27 · revisão` · R$ 10.000,00 · -26,0 p.p.), `Legado Ações` (Ações · Manual (legado) · — · R$ 1.000,00 · —) and `Fundamentalista FII` (Fundos imob. · Com relatório · — · R$ 5.000,00 · -35,0 p.p.). The Fundamentalista FII row proves `kind`, not the presence of an edition, separates the two types: it reads `Com relatório` while its Edição cell is `—`. The Legado Ações row's Drift cell is `—`. Clicking the `Top Dividendos` link opens `/strategies/9001` (the detail shell landed in [#374](https://github.com/luiznaac/portfolio-2/issues/374)). `GET /strategies` answers 200 with the additive `latest_edition` (`{id, reference_month, status}`) on each row — Top Dividendos `2027-06` `STAGED`, Small Caps `2027-05` `ACTIVE` — and omits it for the two editionless strategies. A table missing a strategy, a manual row with a drift value, a wrong value or drift, a report strategy hidden because it has no edition, a dead detail link, or a `latest_edition` absent from the HTTP read is an automatic red; the evidence names the first failing intent. The list issuing no per-strategy editions request is pinned by `Strategies.test.tsx`, and the DTO-mirror guard by `dtoMirrorGuard.test.ts`.
+On `/strategies` the single table lists four rows in class order with the bucket last: `Small Caps` (Ações · Com relatório · `jun/27 ✓` · R$ 20.000,00 · -4,0 p.p.), `Top Dividendos` (Ações · Com relatório · `jul/27 · revisão` · R$ 10.000,00 · -26,0 p.p.), `Legado Ações` (Ações · Manual (legado) · — · R$ 1.000,00 · —) and `Fundamentalista FII` (Fundos imob. · Com relatório · — · R$ 0,00 · -40,0 p.p.). The Fundamentalista FII row proves `kind`, not the presence of an edition, separates the two types: it reads `Com relatório` while its Edição cell is `—`, and it prices R$ 0,00 because no exact-month edition gives it leaves. The Legado Ações row's Drift cell is `—`. Clicking the `Top Dividendos` link opens `/strategies/9001` (the detail shell landed in [#374](https://github.com/luiznaac/portfolio-2/issues/374)). `GET /strategies` answers 200 with the additive `latest_edition` (`{id, reference_month, status}`) on each row — Top Dividendos `2027-07` `STAGED`, Small Caps `2027-06` `ACTIVE` — and omits it for the two editionless strategies. A table missing a strategy, a manual row with a drift value, a wrong value or drift, a report strategy hidden because it has no edition, a dead detail link, or a `latest_edition` absent from the HTTP read is an automatic red; the evidence names the first failing intent. The list issuing no per-strategy editions request is pinned by `Strategies.test.tsx`, and the DTO-mirror guard by `dtoMirrorGuard.test.ts`.
 
 ## Acceptance scenario — Estratégias detail shell (issue #374)
 
-**Scenario**: the run drives the detail shell the Estratégias list opens into — the KPI row, the Carteira tab with its staged-edition strip, the Fatia tab, and the unknown-id not-found state — on the combined image. Boot from `docker compose down -v` and apply this seed after the app is healthy and before the Browser intents; it resets the plan, close and allocation tables and seeds two closed months (April and May 2027) whose frozen strategy slices give Top Dividendos a return, plus an open June month whose chain prices the KPI and the Carteira table. Top Dividendos holds 1.000 VALE3 at R$ 10,00 (R$ 10.000,00) against a 60% class target inside an Ações 60% / FIIs 40% chain at R$ 100.000,00 capital; Legado Ações is the Ações bucket holding 100 ITUB4, and HGLG11 is outside custody in FIIs. A 2027-05 active edition and a 2027-06 staged edition drive the edition strip. Run it independently of the other seeds.
+**Scenario**: the run drives the detail shell the Estratégias list opens into — the KPI row, the Carteira tab with its staged-edition strip, the Fatia tab, and the unknown-id not-found state — on the combined image. Boot from `docker compose down -v` and apply this seed after the app is healthy and before the Browser intents; it resets the plan, close and allocation tables and seeds two closed months (April and May 2027) whose frozen strategy slices give Top Dividendos a return, plus an open June month whose chain prices the KPI and the Carteira table. Top Dividendos holds 1.000 VALE3 at R$ 10,00 (R$ 10.000,00) against a 60% class target inside an Ações 60% / FIIs 40% chain at R$ 100.000,00 capital; Legado Ações is the Ações bucket holding 100 ITUB4, and HGLG11 is outside custody in FIIs. A 2027-06 active edition (the open month's, so it supplies VALE3's target) and a 2027-07 staged edition drive the edition strip. Run it independently of the other seeds.
 
 ```bash
 docker compose exec -T mysql mysql --default-character-set=utf8mb4 -uroot portfolio <<'SQL'
@@ -1007,14 +1007,13 @@ INSERT INTO `month` (id, period, capital, `floor`, aportes, status, created_at) 
   (9300,'2027-06',100000,0,0,'OPEN',NOW()),
   (9401,'2027-04',90000,0,0,'CLOSED',NOW()),
   (9402,'2027-05',95000,0,0,'CLOSED',NOW());
-INSERT INTO target (month_id, `level`, asset_class, strategy, sub_class, ticker, percentage, created_at) VALUES
-  (9300,'CLASS','ACOES',NULL,NULL,NULL,60,NOW()),
-  (9300,'CLASS','FIIS',NULL,NULL,NULL,40,NOW()),
-  (9300,'STRATEGY','ACOES','Top Dividendos',NULL,NULL,60,NOW()),
-  (9300,'TICKER','ACOES','Top Dividendos',NULL,'VALE3',100,NOW());
+INSERT INTO target (month_id, `level`, asset_class, strategy, sub_class, percentage, created_at) VALUES
+  (9300,'CLASS','ACOES',NULL,NULL,60,NOW()),
+  (9300,'CLASS','FIIS',NULL,NULL,40,NOW()),
+  (9300,'STRATEGY','ACOES','Top Dividendos',NULL,60,NOW());
 INSERT INTO edition (id, strategy_id, reference_month, status, created_at) VALUES
-  (9501,9001,'2027-05','ACTIVE',NOW()),
-  (9502,9001,'2027-06','STAGED',NOW());
+  (9501,9001,'2027-06','ACTIVE',NOW()),
+  (9502,9001,'2027-07','STAGED',NOW());
 INSERT INTO edition_entry (edition_id, ticker, weight, rating, target_price, do_not_trade) VALUES
   (9501,'VALE3',100,NULL,NULL,FALSE),
   (9502,'VALE3',100,NULL,NULL,FALSE);
@@ -1036,11 +1035,11 @@ INSERT INTO snapshot (month_id, state, created_at) VALUES
 SQL
 ```
 
-The reads are then deterministic: `GET /strategies` opens the list; `GET /strategies/9001/editions` carries the 2027-06 `STAGED` edition; `GET /months` lists 2027-05 first; `GET /months/9402/performance` carries Top Dividendos' decomposition (`value_start` 9.000, `value_end` 10.000, `return_percentage` 11,1111). On `/strategies` clicking **Top Dividendos** opens `/strategies/9001`: the page head reads `Top Dividendos`, the KPI row reads Fatia R$ 10.000,00 (62,5% da carteira), Alvo 60,0% da classe Ações, Ideal R$ 36.000,00 (faltam R$ 26.000,00), Drift -26,0 p.p. and Retorno mai/27 +11,11%; the tab strip reads `Carteira` and `Fatia no portfólio`. Carteira lists VALE3 with 1.000 units, R$ 10,00, R$ 10.000,00, 100,0% target, R$ 36.000,00 Ideal and -26,0 p.p. drift, and the `Edição em revisão · jun/27` strip sits above the table. Switching to Fatia reads Fatia na carteira 62,5%, Fatia na classe 90,9%, Alvo na classe 60,0%, Drift -26,0 p.p. and the return decomposition Início R$ 9.000,00 / Fim R$ 10.000,00 / Aportes R$ 0,00 / Proventos R$ 0,00 / Retorno +11,11%, with no edition strip. `/strategies/999999` renders `Estratégia não encontrada` instead of crashing. A missing KPI, a Carteira row without its target weight or units, a missing stage strip, a Fatia without the class and portfolio shares or the decomposition, a repeated edition strip on Fatia, a detail that crashes on an unknown id, or a value that disagrees with the seed is an automatic red; the evidence names the first failing intent.
+The reads are then deterministic: `GET /strategies` opens the list; `GET /strategies/9001/editions` carries the 2027-07 `STAGED` edition; `GET /months` lists 2027-05 first; `GET /months/9402/performance` carries Top Dividendos' decomposition (`value_start` 9.000, `value_end` 10.000, `return_percentage` 11,1111). On `/strategies` clicking **Top Dividendos** opens `/strategies/9001`: the page head reads `Top Dividendos`, the KPI row reads Fatia R$ 10.000,00 (62,5% da carteira), Alvo 60,0% da classe Ações, Ideal R$ 36.000,00 (faltam R$ 26.000,00), Drift -26,0 p.p. and Retorno mai/27 +11,11%; the tab strip reads `Carteira` and `Fatia no portfólio`. Carteira lists VALE3 with 1.000 units, R$ 10,00, R$ 10.000,00, 100,0% target, R$ 36.000,00 Ideal and -26,0 p.p. drift, and the `Edição em revisão · jul/27` strip sits above the table. Switching to Fatia reads Fatia na carteira 62,5%, Fatia na classe 90,9%, Alvo na classe 60,0%, Drift -26,0 p.p. and the return decomposition Início R$ 9.000,00 / Fim R$ 10.000,00 / Aportes R$ 0,00 / Proventos R$ 0,00 / Retorno +11,11%, with no edition strip. `/strategies/999999` renders `Estratégia não encontrada` instead of crashing. A missing KPI, a Carteira row without its target weight or units, a missing stage strip, a Fatia without the class and portfolio shares or the decomposition, a repeated edition strip on Fatia, a detail that crashes on an unknown id, or a value that disagrees with the seed is an automatic red; the evidence names the first failing intent.
 
 ## Acceptance scenario — Manual Strategy detail variant (issue #377)
 
-**Scenario**: the run drives the Manual Strategy detail's reduced tab set, its no-target columns and the donation of a ledger slice to a report Strategy on the combined image. Boot from `docker compose down -v` and apply this seed after the app is healthy and before the Browser intents; it resets the plan, close and allocation tables and seeds an open 2027-06 month at Capital R$ 1.250,00 whose Ações 100 chain gives Top Dividendos 60% and its ITUB4 ticker 100%. ITUB4 custody is 100 units at R$ 10,00: 60 attributed to Top Dividendos (which has an active 2027-05 edition weighing ITUB4) and 40 to the Legado Ações bucket. The plan's ITUB4 target is therefore 75 units against 60 attributed, so the donation defaults to the 15-unit shortfall, capped by the bucket's 40-unit slice. Run it independently of the other seeds.
+**Scenario**: the run drives the Manual Strategy detail's reduced tab set, its no-target columns and the donation of a ledger slice to a report Strategy on the combined image. Boot from `docker compose down -v` and apply this seed after the app is healthy and before the Browser intents; it resets the plan, close and allocation tables and seeds an open 2027-06 month at Capital R$ 1.250,00 whose Ações 100 chain gives Top Dividendos 60% and its ITUB4 ticker 100%. ITUB4 custody is 100 units at R$ 10,00: 60 attributed to Top Dividendos (which has an active 2027-06 edition weighing ITUB4) and 40 to the Legado Ações bucket. The plan's ITUB4 target is therefore 75 units against 60 attributed, so the donation defaults to the 15-unit shortfall, capped by the bucket's 40-unit slice. Run it independently of the other seeds.
 
 ```bash
 docker compose exec -T mysql mysql --default-character-set=utf8mb4 -uroot portfolio <<'SQL'
@@ -1054,12 +1053,11 @@ INSERT INTO strategy (id, name, asset_class, kind, created_at) VALUES
   (9003,'Legado Ações','ACOES','MANUAL',NOW());
 INSERT INTO `month` (id, period, capital, `floor`, aportes, status, created_at) VALUES
   (9300,'2027-06',1250,0,0,'OPEN',NOW());
-INSERT INTO target (month_id, `level`, asset_class, strategy, sub_class, ticker, percentage, created_at) VALUES
-  (9300,'CLASS','ACOES',NULL,NULL,NULL,100,NOW()),
-  (9300,'STRATEGY','ACOES','Top Dividendos',NULL,NULL,60,NOW()),
-  (9300,'TICKER','ACOES','Top Dividendos',NULL,'ITUB4',100,NOW());
+INSERT INTO target (month_id, `level`, asset_class, strategy, sub_class, percentage, created_at) VALUES
+  (9300,'CLASS','ACOES',NULL,NULL,100,NOW()),
+  (9300,'STRATEGY','ACOES','Top Dividendos',NULL,60,NOW());
 INSERT INTO edition (id, strategy_id, reference_month, status, created_at) VALUES
-  (9501,9001,'2027-05','ACTIVE',NOW());
+  (9501,9001,'2027-06','ACTIVE',NOW());
 INSERT INTO edition_entry (edition_id, ticker, weight, rating, target_price, do_not_trade) VALUES
   (9501,'ITUB4',100,NULL,NULL,FALSE);
 REPLACE INTO position (ticker, quantity, average_price) VALUES ('ITUB4',100,8);
@@ -1074,7 +1072,7 @@ On `/strategies/9003` the page head reads `Legado Ações` with the subtitle `bu
 
 ## Acceptance scenario — Estratégias detail · Atribuição (issue [#376](https://github.com/luiznaac/portfolio-2/issues/376))
 
-**Scenario**: the run drives the strategy detail's Atribuição tab — titled "Custódia × atribuição" with its reconciliation caption — on the combined image. Boot from `docker compose down -v` and apply this seed after the app is healthy and before the Browser intents; it resets the plan and allocation tables and seeds one report strategy (Top Dividendos, id 9001) and one manual bucket (Legado Ações, id 9002), an open 2027-06 month whose Ações chain targets VALE3, ITUB4, CSNA3 and WEGE3 inside Top Dividendos, and four positions and quotes at R$ 10. The ledger is seeded to exercise every state: VALE3 is fully attributed to Top Dividendos (reconciled), ITUB4 is wholly in the Legado bucket (a chain ticker with nothing in Top Dividendos), CSNA3 has 100 of its 150 units attributed (an attribution gap), and WEGE3 carries 1.200 units attributed against 1.000 in custody (an over-attribution the write path refuses but a custody overwrite can leave behind). Run it independently of the other seeds.
+**Scenario**: the run drives the strategy detail's Atribuição tab — titled "Custódia × atribuição" with its reconciliation caption — on the combined image. Boot from `docker compose down -v` and apply this seed after the app is healthy and before the Browser intents; it resets the plan and allocation tables and seeds one report strategy (Top Dividendos, id 9001) and one manual bucket (Legado Ações, id 9002), an open 2027-06 month whose Ações chain — fed by Top Dividendos' exact-month ACTIVE Edition — targets VALE3, ITUB4, CSNA3 and WEGE3 inside Top Dividendos, and four positions and quotes at R$ 10. The ledger is seeded to exercise every state: VALE3 is fully attributed to Top Dividendos (reconciled), ITUB4 is wholly in the Legado bucket (a chain ticker with nothing in Top Dividendos), CSNA3 has 100 of its 150 units attributed (an attribution gap), and WEGE3 carries 1.200 units attributed against 1.000 in custody (an over-attribution the write path refuses but a custody overwrite can leave behind). Run it independently of the other seeds.
 
 ```bash
 docker compose exec -T mysql mysql --default-character-set=utf8mb4 -uroot portfolio <<'SQL'
@@ -1088,13 +1086,14 @@ INSERT INTO strategy (id, name, asset_class, kind, created_at) VALUES
   (9002,'Legado Ações','ACOES','MANUAL',NOW());
 INSERT INTO `month` (id, period, capital, `floor`, aportes, status, created_at) VALUES
   (9300,'2027-06',100000,0,0,'OPEN',NOW());
-INSERT INTO target (month_id, `level`, asset_class, strategy, sub_class, ticker, percentage, created_at) VALUES
-  (9300,'CLASS','ACOES',NULL,NULL,NULL,100,NOW()),
-  (9300,'STRATEGY','ACOES','Top Dividendos',NULL,NULL,100,NOW()),
-  (9300,'TICKER','ACOES','Top Dividendos',NULL,'VALE3',25,NOW()),
-  (9300,'TICKER','ACOES','Top Dividendos',NULL,'ITUB4',25,NOW()),
-  (9300,'TICKER','ACOES','Top Dividendos',NULL,'CSNA3',25,NOW()),
-  (9300,'TICKER','ACOES','Top Dividendos',NULL,'WEGE3',25,NOW());
+INSERT INTO target (month_id, `level`, asset_class, strategy, sub_class, percentage, created_at) VALUES
+  (9300,'CLASS','ACOES',NULL,NULL,100,NOW()),
+  (9300,'STRATEGY','ACOES','Top Dividendos',NULL,100,NOW());
+INSERT INTO edition (id, strategy_id, reference_month, status, created_at) VALUES
+  (9719,9001,'2027-06','ACTIVE',NOW());
+INSERT INTO edition_entry (edition_id, ticker, weight, rating, target_price, do_not_trade) VALUES
+  (9719,'VALE3',25,NULL,NULL,FALSE), (9719,'ITUB4',25,NULL,NULL,FALSE),
+  (9719,'CSNA3',25,NULL,NULL,FALSE), (9719,'WEGE3',25,NULL,NULL,FALSE);
 REPLACE INTO position (ticker, quantity, average_price) VALUES
   ('VALE3',1000,8), ('ITUB4',100,8), ('CSNA3',150,8), ('WEGE3',1000,8);
 INSERT INTO attribution (ticker, strategy_id, quantity) VALUES
@@ -1204,13 +1203,14 @@ docker compose exec -T mysql mysql --default-character-set=utf8mb4 -uroot portfo
         (9001,'Top Dividendos','ACOES','REPORT_DRIVEN',NOW()), \
         (9002,'Legado Ações','ACOES','MANUAL',NOW()); \
       INSERT INTO \`month\` (id, period, capital, \`floor\`, status, created_at) VALUES (9300, '2027-05', 100000, 0, 'OPEN', NOW()); \
-      INSERT INTO target (month_id, \`level\`, asset_class, strategy, sub_class, ticker, percentage, created_at) VALUES \
-        (9300,'CLASS','ACOES',NULL,NULL,NULL,40,NOW()), \
-        (9300,'CLASS','RENDA_FIXA',NULL,NULL,NULL,60,NOW()), \
-        (9300,'STRATEGY','ACOES','Top Dividendos',NULL,NULL,100,NOW()), \
-        (9300,'SUB_CLASS','RENDA_FIXA',NULL,'FLOATING_RATE',NULL,100,NOW()), \
-        (9300,'TICKER','ACOES','Top Dividendos',NULL,'ITUB4',60,NOW()), \
-        (9300,'TICKER','ACOES','Top Dividendos',NULL,'VALE3',40,NOW()); \
+      INSERT INTO edition (id, strategy_id, reference_month, status, created_at) VALUES (9720, 9001, '2027-05', 'ACTIVE', NOW()); \
+      INSERT INTO edition_entry (edition_id, ticker, weight, rating, target_price, do_not_trade) VALUES \
+        (9720,'ITUB4',60,NULL,NULL,FALSE), (9720,'VALE3',40,NULL,NULL,FALSE); \
+      INSERT INTO target (month_id, \`level\`, asset_class, strategy, sub_class, percentage, created_at) VALUES \
+        (9300,'CLASS','ACOES',NULL,NULL,40,NOW()), \
+        (9300,'CLASS','RENDA_FIXA',NULL,NULL,60,NOW()), \
+        (9300,'STRATEGY','ACOES','Top Dividendos',NULL,100,NOW()), \
+        (9300,'SUB_CLASS','RENDA_FIXA',NULL,'FLOATING_RATE',100,NOW()); \
       REPLACE INTO position (ticker, quantity, average_price) VALUES \
         ('ITUB4',100,8), ('VALE3',40,8), ('PETR4',10,8), ('ZZZZ9',5,8); \
       INSERT INTO attribution (ticker, strategy_id, quantity) VALUES \
