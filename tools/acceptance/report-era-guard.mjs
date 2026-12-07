@@ -24,6 +24,9 @@ export const SCENARIO = {
   editionMonths: ["2026-08", "2026-09", "2026-10", "2026-11"],
   closedMonths: ["2026-08", "2026-09", "2026-10"],
   openMonth: "2026-11",
+  // The per-month Capital the driven ritual opens each close with — the driver passes these and the
+  // guard confirms each frozen Snapshot carries the one its month was opened at.
+  closedCapital: { "2026-08": 120000, "2026-09": 122000, "2026-10": 125000 },
   // The Aug→Oct diff the fixtures were shaped to exercise (XpReportEraFixturesTest pins the bytes).
   diffs: {
     9411: {
@@ -181,42 +184,80 @@ export function handoffTargetProblems({ leaves, summaries }) {  const problems =
   return problems;
 }
 
-// The closed months must freeze a real book, not an empty shell: class actuals and Strategy slices
-// both reconcile to the valued holdings, and every held unit is attributed to some slice.
-export function snapshotProblems(snapshots, expectedMonths) {
+// The closed months must freeze a real book, not an empty shell: class actuals reconcile to the valued
+// The closed months must freeze a real book, not an empty shell: class actuals reconcile to the valued
+// holdings, every held unit is attributed to some slice, each Snapshot carries the Capital its month was
+// opened at, and every Strategy slice is re-derived from the ledger — a MANUAL bucket books all its
+// attributed units, a REPORT_DRIVEN Strategy books only the attributed units in that month's Edition
+// chain. Re-deriving the slice value independently of the close's own `unattributed` field is what makes
+// this non-vacuous: a slice that silently drops an on-chain ticker, or books a unit it does not hold,
+// fails here even though the close's internal (actual − slices) remainder would still absorb it. The
+// off-chain remainder itself is legitimate — a later Edition can drop a held ticker while the synthetic
+// run executes no trade to sell it — so it is not required to vanish; only the slices must be right.
+export function snapshotProblems(snapshots, expectedMonths, { chainFor, closedCapital } = {}) {
   const problems = [];
   const byPeriod = new Map(snapshots.map((snapshot) => [snapshot.period, snapshot]));
   for (const period of expectedMonths) {
     if (!byPeriod.has(period)) problems.push(`snapshot for ${period} is missing`);
   }
   for (const snapshot of snapshots) {
+    const { period } = snapshot;
     const holdings = snapshot.holdings ?? [];
+    // The synthetic scenario pins each ticker's stored close equal to its average price (Ações R$ 40,
+    // FIIs R$ 100), so the holding's average_price stands in for the month-end close the close book used.
+    const price = new Map(holdings.map((holding) => [holding.ticker, Number(holding.average_price)]));
     const value = holdings.reduce((total, holding) => total + Number(holding.quantity) * Number(holding.average_price), 0);
-    if (holdings.length === 0) problems.push(`${snapshot.period}: the snapshot froze no holdings`);
+    if (holdings.length === 0) problems.push(`${period}: the snapshot froze no holdings`);
+
+    const expectedCapital = closedCapital?.[period];
+    if (expectedCapital !== undefined && !near(Number(snapshot.capital), Number(expectedCapital))) {
+      problems.push(`${period}: capital ${snapshot.capital}, expected the ritual's ${expectedCapital}`);
+    }
 
     const classes = snapshot.classes ?? [];
     const classSum = classes.reduce((total, classTotal) => total + Number(classTotal.actual), 0);
-    if (classes.length === 0) problems.push(`${snapshot.period}: the snapshot froze no classes`);
+    if (classes.length === 0) problems.push(`${period}: the snapshot froze no classes`);
     if (!near(classSum, value)) {
-      problems.push(`${snapshot.period}: class actuals sum ${classSum}, holdings value ${value}`);
+      problems.push(`${period}: class actuals sum ${classSum}, holdings value ${value}`);
     }
 
     const custody = new Map(holdings.map((holding) => [holding.ticker, Number(holding.quantity)]));
     const attributed = new Map();
+    const byStrategy = new Map();
     for (const slice of snapshot.attributions ?? []) {
       attributed.set(slice.ticker, (attributed.get(slice.ticker) ?? 0) + Number(slice.quantity));
+      const rows = byStrategy.get(slice.strategy_id) ?? [];
+      rows.push({ ticker: slice.ticker, quantity: Number(slice.quantity) });
+      byStrategy.set(slice.strategy_id, rows);
     }
     for (const [ticker, quantity] of custody) {
       if (!near(attributed.get(ticker) ?? 0, quantity)) {
-        problems.push(`${snapshot.period}: ${ticker} attributes ${attributed.get(ticker) ?? 0} of ${quantity} custody units`);
+        problems.push(`${period}: ${ticker} attributes ${attributed.get(ticker) ?? 0} of ${quantity} custody units`);
       }
     }
 
     const strategies = snapshot.strategies ?? [];
-    const sliceSum = strategies.reduce((total, slice) => total + Number(slice.value_end), 0);
-    if (strategies.length === 0) problems.push(`${snapshot.period}: the snapshot froze no Strategy slices`);
-    if (!near(sliceSum, value)) {
-      problems.push(`${snapshot.period}: Strategy slices sum ${sliceSum}, holdings value ${value}`);
+    if (strategies.length === 0) problems.push(`${period}: the snapshot froze no Strategy slices`);
+    for (const slice of strategies) {
+      const rows = byStrategy.get(slice.strategy_id) ?? [];
+      const valueOf = (row) => row.quantity * (price.get(row.ticker) ?? 0);
+      let expected;
+      if (slice.kind === "MANUAL") {
+        // A bucket has no target chain: every unit attributed to it is inside.
+        expected = rows.reduce((total, row) => total + valueOf(row), 0);
+      } else {
+        const chain = chainFor?.(slice.strategy_id, period);
+        if (chain === undefined) {
+          problems.push(`${period}: no Edition chain for ${slice.strategy} (${slice.strategy_id})`);
+          continue;
+        }
+        expected = rows.filter((row) => chain.has(row.ticker)).reduce((total, row) => total + valueOf(row), 0);
+      }
+      if (!near(Number(slice.value_end), expected)) {
+        problems.push(
+          `${period}: ${slice.strategy} books ${slice.value_end}, its ${slice.kind} holdings value ${expected}`,
+        );
+      }
     }
   }
   return problems;
@@ -285,6 +326,23 @@ async function checkHandoff(api) {
 async function checkFinal(api) {
   const problems = [];
 
+  // Fetch the five report strategies' Editions once: the per-month chains the closed Snapshots' Strategy
+  // slices are re-derived against, reused by the Edition checks below.
+  const editionsByStrategy = new Map();
+  const chains = new Map();
+  for (const strategy of SCENARIO.strategies) {
+    const editions = await getJson(api, `/strategies/${strategy.id}/editions`);
+    editionsByStrategy.set(strategy.id, editions);
+    for (const edition of editions) {
+      // The on-chain tickers a report slice books: the Edition's weighted entries, matching the plan's
+      // effective target chain (every `weight > 0` entry, `do_not_trade` included).
+      const tickers = new Set(
+        (edition.entries ?? []).filter((entry) => Number(entry.weight) > 0).map((entry) => entry.ticker),
+      );
+      chains.set(`${strategy.id}|${edition.reference_month}`, tickers);
+    }
+  }
+
   const closed = await getJson(api, "/months");
   const closedPeriods = closed.map((month) => month.period).sort();
   for (const period of SCENARIO.closedMonths) {
@@ -303,7 +361,12 @@ async function checkFinal(api) {
   for (const month of closed.filter((candidate) => SCENARIO.closedMonths.includes(candidate.period))) {
     snapshots.push((await getJson(api, `/months/${month.id}`)).state);
   }
-  problems.push(...snapshotProblems(snapshots, SCENARIO.closedMonths));
+  problems.push(
+    ...snapshotProblems(snapshots, SCENARIO.closedMonths, {
+      chainFor: (strategyId, period) => chains.get(`${strategyId}|${period}`),
+      closedCapital: SCENARIO.closedCapital,
+    }),
+  );
 
   const lastComputed = [...series.months].reverse().find((month) => month.source === "computed");
   const firstSnapshot = snapshots.find((snapshot) => snapshot.period === SCENARIO.closedMonths[0]);
@@ -317,7 +380,7 @@ async function checkFinal(api) {
   }
 
   for (const strategy of SCENARIO.strategies) {
-    const editions = await getJson(api, `/strategies/${strategy.id}/editions`);
+    const editions = editionsByStrategy.get(strategy.id);
     problems.push(
       ...editionProblems(editions, SCENARIO.editionMonths).map((problem) => `${strategy.name}: ${problem}`),
     );
