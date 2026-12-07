@@ -164,35 +164,116 @@ test("handoffTargetProblems rejects a report slice short of its Aug target", () 
   assert.match(handoffTargetProblems({ leaves, summaries }).join("\n"), /135/);
 });
 
-test("snapshotProblems accepts a closed book whose totals reconcile", () => {
+test("snapshotProblems accepts a fully on-chain close: a report slice and a bucket both re-derive", () => {
   const snapshot = {
     period: "2026-08",
+    capital: 120000,
     holdings: [{ ticker: "PETR4", quantity: 167, average_price: 40 }],
     classes: [{ asset_class: "ACOES", actual: 6680 }],
-    attributions: [{ ticker: "PETR4", quantity: 167 }],
-    strategies: [{ value_end: 6680 }],
+    attributions: [
+      { ticker: "PETR4", strategy_id: 9411, quantity: 162 },
+      { ticker: "PETR4", strategy_id: 9416, quantity: 5 },
+    ],
+    strategies: [
+      { strategy_id: 9411, strategy: "Top Ações", kind: "REPORT_DRIVEN", value_end: 6480 },
+      { strategy_id: 9416, strategy: "Legado Ações", kind: "MANUAL", value_end: 200 },
+    ],
   };
-  assert.deepEqual(snapshotProblems([snapshot], ["2026-08"]), []);
+  const chainFor = (strategyId) => (strategyId === 9411 ? new Set(["PETR4"]) : undefined);
+  assert.deepEqual(
+    snapshotProblems([snapshot], ["2026-08"], { chainFor, closedCapital: { "2026-08": 120000 } }),
+    [],
+  );
+});
+
+test("snapshotProblems accepts an off-chain outside remainder a driven close legitimately leaves", () => {
+  // Oct exited WEGE3 but no trade sold it: WEGE3 stays attributed but off Top Ações' chain, so the
+  // slice re-derives to PETR4 alone. The residual is real; the slice must not be inflated to hide it.
+  const snapshot = {
+    period: "2026-10",
+    capital: 125000,
+    holdings: [
+      { ticker: "WEGE3", quantity: 54, average_price: 40 },
+      { ticker: "PETR4", quantity: 167, average_price: 40 },
+    ],
+    classes: [{ asset_class: "ACOES", actual: 8840 }],
+    attributions: [
+      { ticker: "WEGE3", strategy_id: 9411, quantity: 54 },
+      { ticker: "PETR4", strategy_id: 9411, quantity: 167 },
+    ],
+    strategies: [{ strategy_id: 9411, strategy: "Top Ações", kind: "REPORT_DRIVEN", value_end: 6680 }],
+  };
+  const chainFor = () => new Set(["PETR4"]);
+  assert.deepEqual(
+    snapshotProblems([snapshot], ["2026-10"], { chainFor, closedCapital: { "2026-10": 125000 } }),
+    [],
+  );
+});
+
+test("snapshotProblems rejects a report slice that silently drops an on-chain ticker", () => {
+  // Both WEGE3 and PETR4 are on the chain, but the slice books only PETR4 — the vacuous
+  // slices+remainder==total check would pass this; re-deriving the slice does not.
+  const snapshot = {
+    period: "2026-10",
+    capital: 125000,
+    holdings: [
+      { ticker: "WEGE3", quantity: 54, average_price: 40 },
+      { ticker: "PETR4", quantity: 167, average_price: 40 },
+    ],
+    classes: [{ asset_class: "ACOES", actual: 8840 }],
+    attributions: [
+      { ticker: "WEGE3", strategy_id: 9411, quantity: 54 },
+      { ticker: "PETR4", strategy_id: 9411, quantity: 167 },
+    ],
+    strategies: [{ strategy_id: 9411, strategy: "Top Ações", kind: "REPORT_DRIVEN", value_end: 6680 }],
+  };
+  const chainFor = () => new Set(["PETR4", "WEGE3"]);
+  assert.match(
+    snapshotProblems([snapshot], ["2026-10"], { chainFor }).join("\n"),
+    /Top Ações books 6680, its REPORT_DRIVEN holdings value 8840/,
+  );
+});
+
+test("snapshotProblems rejects a report slice with no Edition chain to re-derive against", () => {
+  const snapshot = {
+    period: "2026-10",
+    holdings: [{ ticker: "PETR4", quantity: 167, average_price: 40 }],
+    classes: [{ asset_class: "ACOES", actual: 6680 }],
+    attributions: [{ ticker: "PETR4", strategy_id: 9411, quantity: 167 }],
+    strategies: [{ strategy_id: 9411, strategy: "Top Ações", kind: "REPORT_DRIVEN", value_end: 6680 }],
+  };
+  assert.match(snapshotProblems([snapshot], ["2026-10"], { chainFor: () => undefined }).join("\n"), /no Edition chain/);
+});
+
+test("snapshotProblems rejects a Snapshot whose Capital is not the month's opened Capital", () => {
+  const snapshot = {
+    period: "2026-09",
+    capital: 99999,
+    holdings: [{ ticker: "PETR4", quantity: 167, average_price: 40 }],
+    classes: [{ asset_class: "ACOES", actual: 6680 }],
+    attributions: [{ ticker: "PETR4", strategy_id: 9411, quantity: 167 }],
+    strategies: [{ strategy_id: 9411, strategy: "Top Ações", kind: "REPORT_DRIVEN", value_end: 6680 }],
+  };
+  const chainFor = () => new Set(["PETR4"]);
+  assert.match(
+    snapshotProblems([snapshot], ["2026-09"], { chainFor, closedCapital: { "2026-09": 122000 } }).join("\n"),
+    /capital 99999, expected the ritual's 122000/,
+  );
 });
 
 test("snapshotProblems rejects a missing month, an empty book and a broken reconciliation", () => {
   assert.match(snapshotProblems([], ["2026-08"]).join("\n"), /missing/);
-  const empty = {
-    period: "2026-08",
-    holdings: [],
-    classes: [],
-    attributions: [],
-    strategies: [],
-  };
+  const empty = { period: "2026-08", holdings: [], classes: [], attributions: [], strategies: [] };
   assert.match(snapshotProblems([empty], ["2026-08"]).join("\n"), /holdings|classes|Strategy/);
   const broken = {
     period: "2026-08",
     holdings: [{ ticker: "PETR4", quantity: 167, average_price: 40 }],
     classes: [{ asset_class: "ACOES", actual: 1000 }],
-    attributions: [{ ticker: "PETR4", quantity: 100 }],
-    strategies: [{ value_end: 1000 }],
+    attributions: [{ ticker: "PETR4", strategy_id: 9411, quantity: 100 }],
+    strategies: [{ strategy_id: 9411, strategy: "Top Ações", kind: "REPORT_DRIVEN", value_end: 1000 }],
   };
-  assert.match(snapshotProblems([broken], ["2026-08"]).join("\n"), /class actuals|attributes/);
+  const chainFor = () => new Set(["PETR4"]);
+  assert.match(snapshotProblems([broken], ["2026-08"], { chainFor }).join("\n"), /class actuals|attributes/);
 });
 
 test("boundaryValueProblems accepts a computed era that hands into the first snapshot's book", () => {

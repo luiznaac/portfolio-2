@@ -6,8 +6,9 @@
 -- The Aug ticker leaves come from the Editions the driver imports and promotes next.
 --
 -- The handoff then runs live over the app: the order engine proposes moving the bucket units into the
--- report slices shaped by the Aug targets, the driver approves them, and a second seed freezes
--- Aug/Sep/Oct and opens Nov. Nothing here is a Snapshot; the close state is a later seed.
+-- report slices shaped by the Aug targets, the driver approves them, and the driver closes Aug, Sep and
+-- Oct through the real close route and opens Nov. Nothing here is a Snapshot; the closed months are
+-- produced by the ritual, not seeded.
 SET FOREIGN_KEY_CHECKS = 0;
 DELETE FROM snapshot;
 DELETE FROM transfer_proposal;
