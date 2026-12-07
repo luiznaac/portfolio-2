@@ -11,7 +11,7 @@ import kotlinx.datetime.LocalDate
 fun tickerAliases(vararg aliases: TickerAlias): TickerAliasResolver =
     TickerAliasResolver(InMemoryTickerAliasRepository(aliases.toList()))
 
-fun tickerAliasesRepository(vararg aliases: TickerAlias): ITickerAliasRepository =
+fun tickerAliasesRepository(vararg aliases: TickerAlias): InMemoryTickerAliasRepository =
     InMemoryTickerAliasRepository(aliases.toList())
 
 fun rename(oldTicker: String, canonicalTicker: String, effectiveDate: String = "2026-10-20") = TickerAlias(
@@ -30,5 +30,11 @@ class InMemoryTickerAliasRepository(aliases: List<TickerAlias>) : ITickerAliasRe
         stored.removeAll { it.oldTicker == alias.oldTicker }
         stored += alias
         return alias
+    }
+
+    // A spec that reuses one repository across cases resets it here, so an edge a case wrote cannot
+    // leak into the next and change which renames look B3-superseded.
+    fun clear() {
+        stored.clear()
     }
 }

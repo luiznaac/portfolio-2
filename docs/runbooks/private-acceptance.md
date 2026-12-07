@@ -140,12 +140,30 @@ corporate actions and income the B3 exports do not reach — everything before 2
 on the same natural key, so it never overwrites a B3 row. This spends the paid brapi quota; confirm
 the sync report shows the pre-2019-11 actions/income and no B3 row was replaced.
 
+**Ancestor renames apply automatically.** brapi reports each paper's full rename chain, so most of the
+renames it returns name an old code that was never traded and is in neither the catalog nor the
+ledger. A rename writes the identity edge whenever it names the new code, so the sync applies it (it
+is not queued) and a trade entered later under the old code canonicalises to the new one. A rename
+still parked after the sync names **no** new code: open the review queue and enter its new code —
+never acknowledge it as no-effect, and never fabricate a defunct old code into the catalog (a refresh
+only brings in active codes; the rename's identity lives in its alias edge, not a catalog row). On a
+book that already carries parked ancestor renames from an earlier build, run the one-off heal — it
+re-applies every parked rename that already has its target, calls no brapi, and is safe to re-run:
+
+```sh
+curl -fsS -X POST "http://localhost:8110/corporate-actions/resettle-renames"
+```
+
+It reports `healed` and `remaining`; anything `remaining` names no target and is cleared by entering
+its new code in the review queue.
+
 **A6 · Classify and price.** Run `Atualizar catálogo e cotações` — on Ativos · Cotações, or as the
 header action of the "Dados da carteira" panel on Carteira · Alocação — so every held ticker is
 classified (BDI → class) and priced. Then drive that panel to zero: resolve any remaining `sem
 classe` with `Classificar sem classe` (Ativos · Posições) and confirm no held position reads `sem
 cotação`. The plan refuses to open while an `unclassified-positions` or `unpriced-positions` gate
-remains.
+remains. This refresh only brings in **active** codes — it will never add a defunct old code a parked
+rename named, which is why a rename is cleared through the review queue (A5), not by refreshing.
 
 **A7 · INTER ghost (dated OPENING).** Ativos · Negócios → `Reconstruir histórico` → **1 · Adoção**.
 The INTER ticker shows whichever way the imported sales left it; set its **Data** to the IPO date and

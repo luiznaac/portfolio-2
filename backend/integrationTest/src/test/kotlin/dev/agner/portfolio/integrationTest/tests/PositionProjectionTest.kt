@@ -5,10 +5,15 @@ import dev.agner.portfolio.integrationTest.config.IntegrationTest
 import dev.agner.portfolio.integrationTest.config.getRequest
 import dev.agner.portfolio.integrationTest.config.postRequest
 import dev.agner.portfolio.integrationTest.helpers.getBean
+import dev.agner.portfolio.usecase.catalog.model.AssetClass
+import dev.agner.portfolio.usecase.catalog.model.AssetKind
+import dev.agner.portfolio.usecase.catalog.model.CatalogEntry
+import dev.agner.portfolio.usecase.catalog.repository.ICatalogRepository
 import dev.agner.portfolio.usecase.corporateaction.CorporateActionService
 import dev.agner.portfolio.usecase.corporateaction.model.CorporateActionCreation
 import dev.agner.portfolio.usecase.corporateaction.model.CorporateActionKind
 import dev.agner.portfolio.usecase.corporateaction.model.CorporateActionResolution
+import dev.agner.portfolio.usecase.corporateaction.model.CorporateActionSource
 import dev.agner.portfolio.usecase.corporateaction.model.CorporateActionStatus
 import dev.agner.portfolio.usecase.import.ImportService
 import dev.agner.portfolio.usecase.import.model.ImportDestination
@@ -17,6 +22,9 @@ import dev.agner.portfolio.usecase.import.model.ImportRowPayload
 import dev.agner.portfolio.usecase.import.model.ImportSource
 import dev.agner.portfolio.usecase.institution.InstitutionService
 import dev.agner.portfolio.usecase.institution.model.InstitutionCreation
+import dev.agner.portfolio.usecase.listedasset.PositionService
+import dev.agner.portfolio.usecase.listedasset.TradeService
+import dev.agner.portfolio.usecase.listedasset.model.TradeCreation
 import dev.agner.portfolio.usecase.listedasset.model.TradeSide
 import dev.agner.portfolio.usecase.listedasset.repository.IPositionRepository
 import dev.agner.portfolio.usecase.tickeralias.repository.ITickerAliasRepository
@@ -112,6 +120,48 @@ class PositionProjectionTest : StringSpec({
         getBean<ITickerAliasRepository>().fetchAll().single().canonicalTicker shouldBe "INBR32"
     }
 
+    // The real-book defect (issue #513): brapi reports a rename whose old code was never traded, so it
+    // is absent from the catalog. Under the identity rule the rename still applies (writes the alias
+    // edge; the catalog remap no-ops), and a trade later filed under the old code canonicalises to the
+    // new code and is scaled by the rename's conversion ratio — with no manual rename step.
+    "an ancestor rename absent from the catalog applies and canonicalises a later old-code trade" {
+        getBean<ICatalogRepository>().upsertAll(listOf(catalogEntry("NEW3")))
+        val result = getBean<CorporateActionService>().applyBrapi(
+            listOf(
+                CorporateActionCreation(
+                    ticker = "OLD3",
+                    kind = CorporateActionKind.TICKER_CHANGE,
+                    exDate = LocalDate.parse("2020-03-01"),
+                    ratio = BigDecimal("2"),
+                    targetTicker = "NEW3",
+                    source = CorporateActionSource.BRAPI,
+                ),
+            ),
+        )
+
+        result.applied shouldBe 1
+        result.parked shouldBe 0
+        getBean<ITickerAliasRepository>().fetchAll().single().canonicalTicker shouldBe "NEW3"
+
+        val institution = getBean<InstitutionService>().create(InstitutionCreation("XP INVESTIMENTOS"))
+        getBean<TradeService>().createManual(
+            TradeCreation(
+                ticker = "OLD3",
+                side = TradeSide.BUY,
+                date = LocalDate.parse("2020-01-10"),
+                venue = "VISTA",
+                quantity = BigDecimal("100"),
+                unitPrice = BigDecimal("10"),
+                institutionId = institution.id,
+            ),
+        )
+
+        val position = getBean<PositionService>().fetchBy("NEW3")!!
+        position.quantity.compareTo(BigDecimal("200")) shouldBe 0
+        position.averagePrice.compareTo(BigDecimal("5")) shouldBe 0
+        getBean<IPositionRepository>().fetchBy("OLD3") shouldBe null
+    }
+
     "an Atualizacao grant applies as a same-ticker quantity credit through resolve" {
         apply(getBean<ImportService>(), "jan.xlsx", "hash-1", listOf(row(ticker = "MXRF11")))
         val actions = getBean<CorporateActionService>()
@@ -189,4 +239,15 @@ private fun manualBody(institutionId: Int) = mapOf(
     "quantity" to BigDecimal("100"),
     "unit_price" to BigDecimal("10"),
     "institution_id" to institutionId,
+)
+
+private fun catalogEntry(ticker: String) = CatalogEntry(
+    ticker = ticker,
+    shortName = ticker,
+    bdiType = "02",
+    isin = null,
+    assetKind = AssetKind.STOCK,
+    assetClass = AssetClass.ACOES,
+    firstSeen = LocalDate.parse("2020-01-02"),
+    lastSeen = LocalDate.parse("2026-10-01"),
 )

@@ -9,6 +9,11 @@ import org.springframework.stereotype.Service
 // for the canonical code and the alias set it must query, so a buy under an old code and a sell under
 // the new one land in one position, one tax book and one performance series. Repositories keep the
 // raw rows; the resolver only names which raw codes belong to the same paper.
+//
+// Identity is date-agnostic by design: the whole chain is one paper regardless of when each trade fell
+// relative to a rename, so a buy dated before the rename and a sell after it still group together. An
+// edge's effective date is provenance (it dates the rewrite), never a grouping boundary — a date-aware
+// split would make the same paper two positions across its own rename.
 @Service
 class TickerAliasResolver(
     private val repository: ITickerAliasRepository,

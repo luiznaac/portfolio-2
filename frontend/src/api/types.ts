@@ -1095,6 +1095,13 @@ export interface CorporateAction {
   is_applied: boolean;
 }
 
+// The POST /corporate-actions/resettle-renames report: the parked renames the one-off heal promoted
+// to applied and the ones still parked because they name no target (only the owner can clear those).
+export interface RenameResettleResult {
+  healed: number;
+  remaining: number;
+}
+
 // One redeemable leg the owner supplies when promoting a restatement to a conversion: the code it
 // credits and the units it grants.
 export interface ConversionOutcomeInput {

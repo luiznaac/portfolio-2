@@ -6,6 +6,7 @@ import dev.agner.portfolio.usecase.corporateaction.CorporateActionNotFoundExcept
 import dev.agner.portfolio.usecase.corporateaction.CorporateActionService
 import dev.agner.portfolio.usecase.corporateaction.CorporateActionSyncService
 import dev.agner.portfolio.usecase.corporateaction.InvalidCorporateActionResolutionException
+import dev.agner.portfolio.usecase.corporateaction.RenameResettleResult
 import dev.agner.portfolio.usecase.corporateaction.model.CorporateAction
 import dev.agner.portfolio.usecase.corporateaction.model.CorporateActionKind
 import dev.agner.portfolio.usecase.corporateaction.model.CorporateActionResolution
@@ -169,6 +170,26 @@ class CorporateActionControllerTest : DescribeSpec({
                 response.status shouldBe HttpStatusCode.BadRequest
                 ObjectMapper().readTree(response.bodyAsText()).get("error").asText() shouldBe
                     "invalid-corporate-action-resolution"
+            }
+        }
+    }
+
+    describe("re-settling parked renames") {
+
+        it("returns 200 with the healed and remaining counts") {
+            val service = mockk<CorporateActionService>()
+            coEvery { service.resettleRenames() } returns
+                RenameResettleResult(healed = 23, remaining = 0)
+
+            testApplication {
+                application { installRoutes(controller(service)) }
+
+                val response = client.post("/corporate-actions/resettle-renames")
+
+                response.status shouldBe HttpStatusCode.OK
+                val body = ObjectMapper().readTree(response.bodyAsText())
+                body.get("healed").asInt() shouldBe 23
+                body.get("remaining").asInt() shouldBe 0
             }
         }
     }

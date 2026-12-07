@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import type { CorporateAction } from "../api/types.ts";
 import {
   appliedHistory,
-  catalogBlocked,
   corporateActionDetail,
   corporateActionKindLabel,
   corporateActionRows,
@@ -364,30 +363,22 @@ describe("reviewReason", () => {
     ).toBe("A exportação não trouxe o valor por ação.");
   });
 
-  it("names the catalog as the blocker for a ticker change that has its new code", () => {
+  it("asks for the new code a rename parks without", () => {
+    expect(
+      reviewReason({ ...split, kind: "TICKER_CHANGE", target_ticker: undefined, ratio: undefined }),
+    ).toBe("A exportação não trouxe o novo código; informe-o para aplicar.");
+  });
+
+  it("invites applying a parked rename that already carries its new code", () => {
     expect(
       reviewReason({ ...split, kind: "TICKER_CHANGE", target_ticker: "VALE3", ratio: undefined }),
-    ).toBe(
-      "O ticker de origem não está no catálogo; atualize o catálogo em Ativos · Posições e aplique.",
-    );
+    ).toBe("A troca já tem o novo código; aplique-a.");
   });
 
   it("states the manual decision a review kind needs", () => {
     expect(reviewReason(reissue)).toBe(
       "Sem efeito automático: o motor não aplica Subscrição sozinho.",
     );
-  });
-});
-
-describe("catalogBlocked", () => {
-  it("names the ticker-change row whose source is missing from the catalog", () => {
-    expect(
-      catalogBlocked({ ...split, kind: "TICKER_CHANGE", target_ticker: "VALE3", ratio: undefined }),
-    ).toBe(true);
-    expect(catalogBlocked({ ...split, kind: "TICKER_CHANGE", target_ticker: undefined })).toBe(
-      false,
-    );
-    expect(catalogBlocked(split)).toBe(false);
   });
 });
 

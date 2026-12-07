@@ -1,5 +1,4 @@
 import { type ChangeEvent, useState } from "react";
-import { Link } from "react-router-dom";
 import {
   useCorporateActionSync,
   useCorporateActions,
@@ -16,7 +15,6 @@ import { Panel } from "../components/Panel.tsx";
 import {
   appliedHistory,
   type CorporateActionRow,
-  catalogBlocked,
   corporateActionDetail,
   corporateActionKindLabel,
   corporateActionRows,
@@ -37,7 +35,6 @@ import {
   syncReportSummary,
 } from "../lib/corporateActions.ts";
 import { movementsImportSummary } from "../lib/movements.ts";
-import { positionDetail } from "../lib/routes.ts";
 
 // Importações · Ações corporativas (issue #387): the review surface for the events the engine
 // refused to apply on its own, beside the applied history. Resolving a parked event supplies the
@@ -241,13 +238,6 @@ function ReviewRow({ action }: { action: CorporateAction }) {
           </label>
         </div>
       )}
-      {catalogBlocked(action) && (
-        <p className="mt-1 text-[12px]">
-          <Link to={positionDetail(action.ticker)} className="text-principal underline">
-            Ativos · Posições → {action.ticker}
-          </Link>
-        </p>
-      )}
       <p
         data-testid={`corporate-review-source-${action.id}`}
         className="mt-0.5 font-mono text-[10.5px] text-ink-faint"
@@ -282,9 +272,7 @@ function ReviewRow({ action }: { action: CorporateAction }) {
         <Button
           variant="primary"
           onClick={submit}
-          disabled={
-            resolve.isPending || !resolutionReady(action, draft, mode) || catalogBlocked(action)
-          }
+          disabled={resolve.isPending || !resolutionReady(action, draft, mode)}
         >
           {manual ? "Marcar como tratada" : isCreditMode(action, mode) ? "Creditar" : "Aplicar"}
         </Button>
