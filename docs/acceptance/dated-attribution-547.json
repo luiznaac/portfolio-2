@@ -1,0 +1,27 @@
+{
+  "manifest_version": 2,
+  "runbook": "docs/runbooks/acceptance-dated-attribution.md",
+  "intents": [
+    {
+      "id": "http-health",
+      "surface": "HTTP",
+      "intent": "the app answers its internal health probe through the API port",
+      "anchor": { "method": "GET", "path": "/health/internal" },
+      "expect": { "status": 200 }
+    },
+    {
+      "id": "close-historical-month",
+      "surface": "HTTP",
+      "intent": "POST the close for the seeded Aug/26 open month; assert 200 and record the body, whose Snapshot state must freeze attribution PETR4 at 50 units (the as-of quantity) beside a 50-unit PETR4 holding, not today's 100-unit slice",
+      "anchor": { "method": "POST", "path": "/month/current/close" },
+      "expect": { "status": 200 }
+    },
+    {
+      "id": "frozen-snapshot",
+      "surface": "HTTP",
+      "intent": "GET the frozen Snapshot by month id 9701; assert 200 and record the body, whose state.attributions must carry PETR4 quantity 50 (as-of units, within the 50-unit month-end holding)",
+      "anchor": { "method": "GET", "path": "/months/9701" },
+      "expect": { "status": 200 }
+    }
+  ]
+}

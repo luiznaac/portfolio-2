@@ -15,11 +15,11 @@ import dev.agner.portfolio.usecase.income.model.IncomeStatus
 import dev.agner.portfolio.usecase.income.model.IncomeType
 import dev.agner.portfolio.usecase.income.model.Provenance
 import dev.agner.portfolio.usecase.income.model.TaxNature
+import dev.agner.portfolio.usecase.listedasset.AttributionService
 import dev.agner.portfolio.usecase.listedasset.PositionService
 import dev.agner.portfolio.usecase.listedasset.model.Attribution
 import dev.agner.portfolio.usecase.listedasset.model.Position
 import dev.agner.portfolio.usecase.listedasset.model.TradeSide
-import dev.agner.portfolio.usecase.listedasset.repository.IAttributionRepository
 import dev.agner.portfolio.usecase.monthFixture
 import dev.agner.portfolio.usecase.monthlyclose.model.AttributionSnapshot
 import dev.agner.portfolio.usecase.monthlyclose.model.CloseState
@@ -90,7 +90,7 @@ class MonthlyCloseServiceTest : StringSpec({
     val positions = mockk<PositionService>(relaxed = true)
     val income = mockk<IncomeService>(relaxed = true)
     val tax = mockk<StockTaxService>(relaxed = true)
-    val attributions = mockk<IAttributionRepository>(relaxed = true)
+    val attributions = mockk<AttributionService>(relaxed = true)
     val strategies = mockk<IStrategyRepository>(relaxed = true)
     val corporateActions = mockk<ICorporateActionRepository>(relaxed = true)
     val quotes = mockk<QuoteService>(relaxed = true)
@@ -120,7 +120,7 @@ class MonthlyCloseServiceTest : StringSpec({
         coEvery { tax.fetch(any()) } returns taxReport
         coEvery { positions.fetchThrough(any()) } returns listOf(position("VALE3"), position("ITUB4"))
         coEvery { strategies.fetchAll() } returns listOf(strategy(1, "Top Dividendos"))
-        coEvery { attributions.fetchAll() } returns listOf(Attribution("ITUB4", 1, BigDecimal("40")))
+        coEvery { attributions.fetchAsOf(any()) } returns listOf(Attribution("ITUB4", 1, BigDecimal("40")))
         coEvery { quotes.latestCloseOn("ITUB4", any()) } returns BigDecimal("10")
         coEvery { quotes.latestCloseOn("VALE3", any()) } returns BigDecimal("12")
         coEvery { corporateActions.fetchApplied() } returns emptyList()
@@ -167,6 +167,27 @@ class MonthlyCloseServiceTest : StringSpec({
         coVerify(exactly = 0) { allocations.fetchCurrent() }
         coVerify(exactly = 0) { tax.fetchCurrent() }
         coVerify(exactly = 0) { positions.fetchAll() }
+    }
+
+    "freezes the attribution as of month-end, not the current slices" {
+        val asOf = LocalDate.parse("2026-10-31")
+        // A split applied after the month leaves today's slice at 60; the as-of read restores the
+        // month's 30 units, and the Snapshot must freeze that.
+        coEvery { attributions.fetchAsOf(asOf) } returns listOf(Attribution("ITUB4", 1, BigDecimal("30")))
+        val state = slot<CloseState>()
+        coEvery { snapshots.save(month.id, capture(state)) } answers {
+            Snapshot(id = 9, monthId = month.id, state = state.captured, createdAt = closedAt)
+        }
+
+        service.closeCurrent()!!.id shouldBe 9
+
+        coVerify(exactly = 1) { attributions.fetchAsOf(asOf) }
+        state.captured.attributions.single().quantity.plain() shouldBe "30"
+        state.captured.strategies.single().valueEnd.plain() shouldBe "300"
+        // The frozen attribution stays within the same month-end custody it is paired with.
+        val attributed = state.captured.attributions.sumOf { it.quantity }
+        val custody = state.captured.holdings.single { it.ticker == "ITUB4" }.quantity
+        (attributed <= custody) shouldBe true
     }
 
     "blocks the close when the refreshed inbox still has a pending transfer" {
@@ -298,7 +319,7 @@ class MonthlyCloseServiceTest : StringSpec({
             strategy(1, "Top Dividendos"),
             Strategy(id = 2, name = "Legado", assetClass = AssetClass.ACOES, kind = StrategyKind.MANUAL),
         )
-        coEvery { attributions.fetchAll() } returns listOf(
+        coEvery { attributions.fetchAsOf(any()) } returns listOf(
             Attribution("ITUB4", 1, BigDecimal("40")),
             Attribution("VALE3", 2, BigDecimal("40")),
         )
@@ -322,7 +343,7 @@ class MonthlyCloseServiceTest : StringSpec({
 
     "nets a slice whose row was deleted at zero against the previous close" {
         coEvery { snapshots.fetchAll() } returns listOf(previousSnapshot)
-        coEvery { attributions.fetchAll() } returns emptyList()
+        coEvery { attributions.fetchAsOf(any()) } returns emptyList()
         val state = slot<CloseState>()
         coEvery { snapshots.save(month.id, capture(state)) } answers {
             Snapshot(id = 9, monthId = month.id, state = state.captured, createdAt = closedAt)
@@ -337,7 +358,7 @@ class MonthlyCloseServiceTest : StringSpec({
 
     "does not read a corporate action's quantity scaling as a flow" {
         coEvery { snapshots.fetchAll() } returns listOf(previousSnapshot)
-        coEvery { attributions.fetchAll() } returns listOf(Attribution("ITUB4", 1, BigDecimal("60")))
+        coEvery { attributions.fetchAsOf(any()) } returns listOf(Attribution("ITUB4", 1, BigDecimal("60")))
         coEvery { corporateActions.fetchApplied() } returns listOf(splitAction)
         val state = slot<CloseState>()
         coEvery { snapshots.save(month.id, capture(state)) } answers {

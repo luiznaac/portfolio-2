@@ -130,7 +130,7 @@ _UI:_ "Fechamento histórico"
 _Avoid_: Retroactive close (it is not a book rewrite), plan-only close
 
 **Historical Month**:
-A past month opened for planning before it is closed. It is kept, with its targets, orders, transfers and harvest pairs, until the owner closes it; opening another month while it is still open is refused, and so is opening a backdated month while the live calendar month is open.
+A past month opened for planning before it is closed. It is kept, with its targets, orders, transfers and harvest pairs, until the owner closes it; opening another month while it is still open is refused, and so is opening a backdated month while the live calendar month is open. It is valued as of its last day, Attribution included: the date-less current slices are reversed through any quantity event applied after the month, so the month's slices stay in its own units.
 _UI:_ "Mês histórico"
 _Avoid_: Plan-only month (it is no longer discarded), discarded month
 
@@ -283,7 +283,7 @@ _UI:_ "Harvest" / "Step-up D+1"
 _Avoid_: Day trade (the pair is deliberately D+1), swing trade
 
 **Attribution**:
-The ledger mapping parts of a listed asset's Position quantity to Strategies; the sum of attributions never exceeds the Position's quantity.
+The ledger mapping parts of a listed asset's Position quantity to Strategies; the sum of attributions never exceeds the Position's quantity. Attribution is a date-less current mapping, so a historical month reads it as of month-end: any quantity event applied after the month is reversed, so the slices stay in that month's units and within its month-end Position.
 _UI:_ "Atribuição"
 _Avoid_: Allocation (that is the target chain), distribution
 

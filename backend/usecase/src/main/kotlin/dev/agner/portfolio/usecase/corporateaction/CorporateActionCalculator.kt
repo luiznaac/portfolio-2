@@ -53,6 +53,25 @@ object CorporateActionCalculator {
         else -> quantity
     }
 
+    // The quantity a slice held before an already-applied scaling event — the inverse of
+    // `scaleQuantity`, used to reconstruct a slice as of a date before the event. A split, bonus,
+    // rename or conversion multiplies and floors, so ceiling-dividing restores the original whole
+    // slice exactly when its factor is at least one (a reverse-style factor below one can come back a
+    // unit high); a reverse split divides and floors, so multiplying restores the floored multiple
+    // and can lose the leftover fraction (the documented floored-boundary tolerance).
+    fun unscaleQuantity(quantity: BigDecimal, action: CorporateAction): BigDecimal = when (action.kind) {
+        CorporateActionKind.SPLIT,
+        CorporateActionKind.TICKER_CHANGE,
+        CorporateActionKind.INCORPORATION,
+        CorporateActionKind.CONVERSION,
+        -> ratio(action)?.let { quantity.divide(it, 0, RoundingMode.CEILING) } ?: quantity
+        CorporateActionKind.BONUS_SHARES ->
+            ratio(action)?.let { quantity.divide(BigDecimal.ONE.add(it), 0, RoundingMode.CEILING) } ?: quantity
+        CorporateActionKind.REVERSE_SPLIT ->
+            ratio(action)?.let { quantity.multiply(it) } ?: quantity
+        else -> quantity
+    }
+
     // The cash the event pays the holder, if any. A reverse split's leftover fraction is auctioned and
     // paid in cash; without a market price for the auction, its cost basis at the prior average is
     // the best estimate the ledger can make, and the movement is tagged OTHER (no tax character).
@@ -194,3 +213,17 @@ object CorporateActionCalculator {
 // A listed-asset custody quantity is always a whole number of shares; the sub-share remainder of a
 // bonificação/desdobramento/conversion is auctioned off by B3, never held.
 private fun BigDecimal.wholeShares(): BigDecimal = setScale(0, RoundingMode.FLOOR)
+
+// Whether the event rescales the attribution slices already held. A split, reverse split or bonus
+// scales by its factor; an incorporation and a conversion-with-ratio merge the source book and scale
+// the combined units; a rename only scales when it carries a conversion ratio. A credit, a cash
+// event or a bare rename touches no slice. One predicate, so the settle path and the as-of read's
+// reversal cannot disagree about which events to scale or undo. A top-level extension, not a model
+// property: the edge DTO serialises every property of `CorporateAction`, so this stays out of the
+// wire shape.
+val CorporateAction.scalesAttributionSlices: Boolean
+    get() = kind.isQuantityEvent ||
+        kind == CorporateActionKind.INCORPORATION ||
+        kind == CorporateActionKind.CONVERSION && ratio != null ||
+        kind == CorporateActionKind.TICKER_CHANGE && ratio != null &&
+        ratio.signum() > 0 && ratio.compareTo(BigDecimal.ONE) != 0

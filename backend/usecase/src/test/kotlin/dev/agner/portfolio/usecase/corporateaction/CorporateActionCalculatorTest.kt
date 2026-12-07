@@ -243,6 +243,23 @@ class CorporateActionCalculatorTest : StringSpec({
             .compareTo(bd("60")) shouldBe 0
     }
 
+    "an attribution slice un-scales by the inverse of the event factor" {
+        CorporateActionCalculator.unscaleQuantity(bd("60"), split("2")).compareTo(bd("30")) shouldBe 0
+        CorporateActionCalculator.unscaleQuantity(bd("33"), bonus(ratio = "0.1", declaredValue = null))
+            .compareTo(bd("30")) shouldBe 0
+        CorporateActionCalculator.unscaleQuantity(bd("3"), group("10")).compareTo(bd("30")) shouldBe 0
+        CorporateActionCalculator.unscaleQuantity(bd("30"), action(CorporateActionKind.TICKER_CHANGE))
+            .compareTo(bd("30")) shouldBe 0
+        CorporateActionCalculator.unscaleQuantity(bd("60"), action(CorporateActionKind.INCORPORATION, ratio = "2"))
+            .compareTo(bd("30")) shouldBe 0
+    }
+
+    "un-scaling recovers the whole slice a flooring forward factor started from" {
+        // 105 * 1.1 floors to 115; ceiling-dividing the result restores the 105 units exactly.
+        CorporateActionCalculator.scaleQuantity(bd("105"), split("1.1")).compareTo(bd("115")) shouldBe 0
+        CorporateActionCalculator.unscaleQuantity(bd("115"), split("1.1")).compareTo(bd("105")) shouldBe 0
+    }
+
     // B3 only ever credits whole shares: a bonificação/desdobramento is done in integers and the
     // leftover fraction is auctioned off (leilão de fração) for cash. The position must therefore
     // never carry a fraction, and the whole cost must spread over the shares actually credited.

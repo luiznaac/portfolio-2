@@ -4,6 +4,10 @@ import dev.agner.portfolio.usecase.catalog.model.effectiveAssetClass
 import dev.agner.portfolio.usecase.catalog.repository.ICatalogRepository
 import dev.agner.portfolio.usecase.commons.DomainException
 import dev.agner.portfolio.usecase.configuration.ITransactionTemplate
+import dev.agner.portfolio.usecase.corporateaction.CorporateActionCalculator
+import dev.agner.portfolio.usecase.corporateaction.model.CorporateAction
+import dev.agner.portfolio.usecase.corporateaction.repository.ICorporateActionRepository
+import dev.agner.portfolio.usecase.corporateaction.scalesAttributionSlices
 import dev.agner.portfolio.usecase.listedasset.model.Attribution
 import dev.agner.portfolio.usecase.listedasset.model.AttributionSlice
 import dev.agner.portfolio.usecase.listedasset.model.AttributionSliceCreation
@@ -14,10 +18,12 @@ import dev.agner.portfolio.usecase.listedasset.model.Position
 import dev.agner.portfolio.usecase.listedasset.model.toLedger
 import dev.agner.portfolio.usecase.listedasset.repository.IAttributionRepository
 import dev.agner.portfolio.usecase.listedasset.repository.IPositionRepository
+import dev.agner.portfolio.usecase.strategy.model.AttributionLedger
 import dev.agner.portfolio.usecase.strategy.model.Strategy
 import dev.agner.portfolio.usecase.strategy.model.StrategyTicker
 import dev.agner.portfolio.usecase.strategy.repository.IStrategyRepository
 import dev.agner.portfolio.usecase.tickeralias.TickerAliasResolver
+import kotlinx.datetime.LocalDate
 import org.springframework.stereotype.Service
 import java.math.BigDecimal
 
@@ -38,6 +44,7 @@ class AttributionService(
     private val strategies: IStrategyRepository,
     private val catalog: ICatalogRepository,
     private val aliases: TickerAliasResolver,
+    private val corporateActions: ICorporateActionRepository,
     private val transaction: ITransactionTemplate,
 ) {
 
@@ -74,6 +81,52 @@ class AttributionService(
     // The whole ledger keyed by (strategy name, ticker), the way the order engine's funding pass
     // consumes it. It is the same slice read flattened, so the two can never disagree.
     suspend fun fetchLedger(): Map<StrategyTicker, BigDecimal> = fetchSlicesByTicker().toLedger()
+
+    // The slices as they stood at `asOf`, in the canonical code's units — the read a historical
+    // month needs. Attribution is a date-less current mapping, so a quantity event applied after
+    // `asOf` has already scaled every stored slice; the as-of read reverses each such event across
+    // the alias chain to recover the month's units. The event's own `ratio`/`exDate` is the same
+    // value the rename wrote onto its alias edge, so the log alone drives the reversal. Composition
+    // edits need no reversal: months are worked one open at a time, so the current composition is
+    // the open month's. The derivation is approximate only at the floored boundary (see
+    // `CorporateActionCalculator.unscaleQuantity`); the dated position replay it is paired with stays
+    // exact. Keying on the canonical code keeps the read aligned with `PositionService.fetchThrough`
+    // and the live ledger.
+    suspend fun fetchAsOf(asOf: LocalDate): List<Attribution> {
+        val rows = attributions.fetchAll()
+        if (rows.isEmpty()) return emptyList()
+
+        val events = corporateActions.fetchApplied()
+            .filter { it.exDate != null && it.exDate > asOf && it.scalesAttributionSlices }
+        val canonicalByTicker = aliases.canonicalAll((rows.map { it.ticker } + events.map { it.ticker }).distinct())
+        val eventsByPaper = events
+            .groupBy { canonicalByTicker.getValue(it.ticker) }
+            .mapValues { (_, paperEvents) -> paperEvents.sortedWith(REVERSE_REPLAY_ORDER) }
+
+        return rows
+            .groupBy { canonicalByTicker.getValue(it.ticker) to it.strategyId }
+            .map { (paper, group) ->
+                val (ticker, strategyId) = paper
+                val quantity = eventsByPaper[ticker].orEmpty()
+                    .fold(group.sumOf { it.quantity }) { quantity, action ->
+                        CorporateActionCalculator.unscaleQuantity(quantity, action)
+                    }
+                Attribution(ticker, strategyId, quantity)
+            }
+            .sortedWith(compareBy({ it.ticker }, { it.strategyId }))
+    }
+
+    // The as-of slices projected into the (strategy name, ticker) ledger the plan consumes — the
+    // same keying as `fetchLedger`, so the historical plan and the live one share one shape.
+    suspend fun fetchLedgerAsOf(asOf: LocalDate): AttributionLedger {
+        val names = strategies.fetchAll().associate { it.id to it.name }
+        return fetchAsOf(asOf)
+            .mapNotNull { row ->
+                names[row.strategyId]?.let { name -> StrategyTicker(name, row.ticker) to row.quantity }
+            }
+            .groupBy { it.first }
+            .mapValues { (_, entries) -> entries.sumOf { it.second } }
+    }
 
     suspend fun fetchSummary(ticker: String): AttributionSummary? {
         val normalized = aliases.canonical(ticker)
@@ -248,3 +301,11 @@ class AttributionService(
         )
     }
 }
+
+// The exact reverse of `CorporateActionService.REPLAY_ORDER`: newest first, and within a date the
+// last-applied event first, so a same-date rename (which replays before the event it precedes) is
+// undone after it.
+private val REVERSE_REPLAY_ORDER = compareByDescending<CorporateAction> { it.exDate }
+    .thenByDescending { it.kind.replayRank }
+    .thenByDescending { it.ordinal }
+    .thenByDescending { it.kind.name }
