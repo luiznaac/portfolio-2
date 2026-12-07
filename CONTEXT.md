@@ -130,7 +130,7 @@ _UI:_ "Fechamento histórico"
 _Avoid_: Retroactive close (it is not a book rewrite), plan-only close
 
 **Historical Month**:
-A past month opened for planning before it is closed. It is kept, with its targets, orders, transfers and harvest pairs, until the owner closes it; opening another month while it is still open is refused, and so is opening a backdated month while the live calendar month is open. It is valued as of its last day, Attribution included: the date-less current slices are reversed through any quantity event applied after the month, so the month's slices stay in its own units.
+A past month opened for planning before it is closed. It is kept, with its targets, orders, transfers and harvest pairs, until the owner closes it; opening another month while it is still open is refused, and so is opening a backdated month while the live calendar month is open. It is valued as of its last day, Attribution included: the date-less current slices are reversed through any quantity event applied after the month, so the month's slices stay in its own units. Its **plan** — not only its close — is valued the same way: positions from the dated ledger replay, prices at the last close on or before month-end, and funding from the month-end Uninvested Balance, so the orders the month was reviewed with and the Snapshot that freezes it describe one book.
 _UI:_ "Mês histórico"
 _Avoid_: Plan-only month (it is no longer discarded), discarded month
 

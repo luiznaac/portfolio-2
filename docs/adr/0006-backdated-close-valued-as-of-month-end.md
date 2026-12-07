@@ -85,3 +85,30 @@ mismatch at the read seam with a documented rounding tolerance; **read today's s
 month** — the unit mismatch this addendum exists to close; **replay the whole Attribution history from
 the trades** — the exact full-history approach, rejected for the same reason as the month-dated
 ledger.
+
+## Addendum: the historical month's plan is valued as of month-end too
+
+The as-of rule is not the close's alone. A past month opened for planning — the state the ritual
+works it in before it is closed — is what the owner reviews at `Cadeia de alvos → plano calculado →
+ordens executadas`, and reading today's book there would show today's rebalancing needs, ideals and
+funding while the Snapshot later froze the month's. The plan and the close would then disagree about
+which book they describe.
+
+`OrderPlanService.computePlan` therefore values a historical month's positions (`fetchThrough`),
+prices (`latestCloseOn`), funding (`allocations.fetchAsOf`, so the Uninvested Balance is the month's)
+and Attribution (`fetchLedgerAsOf`) as of `period.endDate()`, mirroring the close. The historical-vs-live
+decision is one keyed read, `MonthService.asOfDate(month)` — the month's last day when its period is
+before the server calendar month, `null` when it is the live month — the same `null`-means-today
+convention `AllocationService` already uses. For the live calendar month every read degenerates to
+today's, so its behaviour and fast path are unchanged.
+
+All the reads switch together: pairing an as-of position with a current allocation would corrupt the
+Uninvested Balance, and with current Attribution it would mismatch units — the exact wrong the dated
+Attribution addendum above closes. `OrderLifecycleService.refresh` already recomputes the full plan
+and persists it, so the persisted orders and the Snapshot's frozen `orders` follow automatically.
+
+**Considered options**: value only the close as-of and leave the plan on today's book — the plan/close
+disagreement this addendum removes; **a separate as-of plan read alongside the live one** — two plans
+and two DTO shapes for one month's review, when a single keyed date chooses the right reads; **date
+the plan off a new profile flag** — a second source of "historical vs live" that could drift from the
+close's own clock-driven rule.

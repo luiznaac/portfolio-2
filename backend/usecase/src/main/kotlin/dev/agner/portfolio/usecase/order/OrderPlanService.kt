@@ -6,6 +6,7 @@ import dev.agner.portfolio.usecase.commons.defaultScale
 import dev.agner.portfolio.usecase.commons.mapAsync
 import dev.agner.portfolio.usecase.listedasset.AttributionService
 import dev.agner.portfolio.usecase.listedasset.PositionService
+import dev.agner.portfolio.usecase.listedasset.model.Position
 import dev.agner.portfolio.usecase.order.model.OrderPlan
 import dev.agner.portfolio.usecase.order.model.OrderPlanPhase
 import dev.agner.portfolio.usecase.order.model.tickerSlices
@@ -13,18 +14,23 @@ import dev.agner.portfolio.usecase.portfolio.AllocationService
 import dev.agner.portfolio.usecase.portfolio.EffectiveTargetChainService
 import dev.agner.portfolio.usecase.portfolio.MonthService
 import dev.agner.portfolio.usecase.portfolio.model.Allocation
+import dev.agner.portfolio.usecase.portfolio.model.CurrentMonth
 import dev.agner.portfolio.usecase.portfolio.targetedTickers
 import dev.agner.portfolio.usecase.quotes.QuoteService
 import dev.agner.portfolio.usecase.strategy.StrategyService
+import dev.agner.portfolio.usecase.strategy.model.AttributionLedger
 import dev.agner.portfolio.usecase.strategy.model.StrategyTicker
 import kotlinx.coroutines.awaitAll
+import kotlinx.datetime.LocalDate
 import org.springframework.stereotype.Service
 import java.math.BigDecimal
 
 // The order plan's read side: gathers the open month's Capital, Floor and effective Target chain
 // (the month's Targets composed with its Editions), the projected positions and the latest close for
 // every ticker the chain can leaf on, plus the NEUTRO and Attribution inputs the leaf carries, then
-// hands them to the pure calculator. At the funding phase
+// hands them to the pure calculator. A historical month is valued as of its last day — positions,
+// prices, funding and attribution all switch to their dated reads — so the plan and the close that
+// freezes it describe one book; the live calendar month keeps today's reads. At the funding phase
 // it adds the funding pass, whose Uninvested Balance is the one input that needs the whole book's
 // value — a shallower read never touches that path. The full phase then applies the pro-rata scaling,
 // the attribution bias and transfers, and the RF sub-class orders. computePlan never writes — the
@@ -44,13 +50,18 @@ class OrderPlanService(
     // Null when no month is open — the edge maps that to the 404 the current-month reads promise.
     suspend fun computePlan(phase: OrderPlanPhase): OrderPlan? {
         val current = months.fetchCurrent() ?: return null
+        // A historical month is valued as of its last day, mirroring the close; the live calendar
+        // month keeps today's book. Every read below switches together off this one date — pairing an
+        // as-of position with a current allocation would corrupt the Uninvested Balance, and with
+        // current attribution it would mismatch units.
+        val asOf = months.asOfDate(current.month)
         // A right is intentionally classless and excluded from the planning tree: it can neither
         // create an order nor block the plan as an unclassified holding.
         val rights = catalog.fetchRightsTickers()
-        val positionByTicker = positions.fetchAll()
+        val positionByTicker = positionsThrough(asOf)
             .filterNot { it.ticker in rights }
             .associate { it.ticker to it.quantity }
-        val ledger = attributions.fetchLedger()
+        val ledger = ledgerOn(asOf)
         val manualNames = strategies.fetchManualNames()
         // The report-membership half comes from the chain leaves, exactly as the order calculator
         // reads it, so a Target the chain does not carry cannot make a ticker inside.
@@ -73,7 +84,7 @@ class OrderPlanService(
         // candidate comes from. A ticker with neither a target nor a position never reaches the plan.
         val tickers = positionByTicker.keys + chain.targetedTickers()
         val prices = tickers
-            .mapAsync { ticker -> ticker to quotes.latestClose(ticker) }
+            .mapAsync { ticker -> ticker to quoteOn(ticker, asOf) }
             .awaitAll()
             .mapNotNull { (ticker, price) -> if (price == null) null else ticker to price }
             .toMap()
@@ -90,7 +101,7 @@ class OrderPlanService(
 
         // The funding pass and the full phase need the whole book's Actual: its listed part prices the
         // Uninvested Balance and its RF part sizes the sub-class orders.
-        val allocation = if (phase.includesFunding) allocations.fetchCurrent() else null
+        val allocation = if (phase.includesFunding) allocationOn(current, asOf) else null
 
         val context = OrderPlanContext(
             period = current.month.period,
@@ -121,6 +132,28 @@ class OrderPlanService(
             funded
         }
     }
+
+    // The custody the plan values: today's projected book for the live month, or the ledger replayed
+    // through the historical month's last day, exactly as the close values it.
+    private suspend fun positionsThrough(asOf: LocalDate?): List<Position> =
+        if (asOf == null) positions.fetchAll() else positions.fetchThrough(asOf)
+
+    // A listed leaf's price as of the plan's date: the latest stored close, or the last close on or
+    // before the historical month's end.
+    private suspend fun quoteOn(ticker: String, asOf: LocalDate?): BigDecimal? =
+        if (asOf == null) quotes.latestClose(ticker) else quotes.latestCloseOn(ticker, asOf)
+
+    // The attribution ledger in the plan's units: today's slices for the live month, or the dated
+    // as-of read for a historical one — paired with the as-of positions so a quantity event after the
+    // month cannot leave the slices in today's units.
+    private suspend fun ledgerOn(asOf: LocalDate?): AttributionLedger =
+        if (asOf == null) attributions.fetchLedger() else attributions.fetchLedgerAsOf(asOf)
+
+    // The whole book's Actual as of the plan's date — the funding pass's one historical-sensitive
+    // input. `fetchAsOf` derives month-end from `current` itself (so its Capital, Floor and Target
+    // chain stay the month's), so `asOf` here only selects the as-of path.
+    private suspend fun allocationOn(current: CurrentMonth, asOf: LocalDate?): Allocation =
+        if (asOf == null) allocations.fetchCurrent() else allocations.fetchAsOf(current)
 
     // The whole book's Actual is exactly the holdings the Capital is not sitting in cash; the
     // Uninvested Balance is the rest. Appends the funding SELLs to the candidates and the summary to
