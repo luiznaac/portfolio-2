@@ -1,6 +1,7 @@
 package dev.agner.portfolio.usecase.portfolio
 
 import dev.agner.portfolio.usecase.catalog.model.AssetClass
+import dev.agner.portfolio.usecase.commons.endDate
 import dev.agner.portfolio.usecase.commons.nextMonth
 import dev.agner.portfolio.usecase.commons.today
 import dev.agner.portfolio.usecase.listedasset.repository.ITradeRepository
@@ -36,6 +37,13 @@ class MonthService(
 
     // Null when no month is open — the edge maps that to the 404 that GET /month/current promises.
     suspend fun fetchCurrent(): CurrentMonth? = monthRepository.fetchOpen()?.let { view(it) }
+
+    // The as-of date the plan values a month at: its last day when the period is before the server's
+    // calendar month, null when it is the live month (whose as-of reads degenerate to today's). It is
+    // the plan's single source of "historical vs live", the same keyed convention AllocationService
+    // uses. The close is not gated on it: a close is always valued at month-end, live or historical.
+    fun asOfDate(month: Month): LocalDate? =
+        if (month.period < LocalDate.today(clock).yearMonth) month.period.endDate() else null
 
     // The window a month may be planned in, derived from the ledger, the existing months and the
     // server clock in one read. The opener, the opener's validation and the tax period picker all

@@ -42,6 +42,7 @@ import io.mockk.clearAllMocks
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.YearMonth
 import java.math.BigDecimal
 
@@ -72,6 +73,8 @@ class OrderPlanServiceTest : StringSpec({
 
     beforeTest {
         clearAllMocks()
+        // The open month is the live calendar month unless a test dates it back.
+        coEvery { months.asOfDate(any()) } returns null
         coEvery { catalog.fetchUnclassified(any()) } returns emptySet()
         coEvery { catalog.fetchRightsTickers() } returns emptySet()
         coEvery { strategyRepo.fetchAll() } returns listOf(topStrategy)
@@ -193,6 +196,71 @@ class OrderPlanServiceTest : StringSpec({
         slices.getValue("VALE3").attributedQuantity.plain() shouldBe "5"
         plan.funding!!.buyAmount.plain() shouldBe "4872"
         plan.funding.neutroDeficit.plain() shouldBe "5000"
+    }
+
+    "values a historical month's positions, prices, funding and attribution as of month-end" {
+        coEvery { months.fetchCurrent() } returns historicalMonth
+        coEvery { months.asOfDate(historicalMonth.month) } returns historicalAsOf
+        coEvery { positions.fetchThrough(historicalAsOf) } returns
+            listOf(Position("VALE3", BigDecimal("10"), BigDecimal("8")))
+        coEvery { quotes.latestCloseOn("VALE3", historicalAsOf) } returns BigDecimal("12")
+        coEvery { quotes.latestCloseOn("ITUB4", historicalAsOf) } returns BigDecimal("20")
+        coEvery { allocations.fetchAsOf(historicalMonth) } returns allocation(actual = "120")
+        coEvery { attributions.fetchLedgerAsOf(historicalAsOf) } returns
+            mapOf(StrategyTicker("Top", "VALE3") to BigDecimal("5"))
+
+        val plan = service.computePlan(OrderPlanPhase.FUNDING)!!
+
+        plan.candidates.single { it.ticker == "VALE3" }.price!!.plain() shouldBe "12"
+        coVerify(exactly = 1) { positions.fetchThrough(historicalAsOf) }
+        coVerify(exactly = 1) { quotes.latestCloseOn("VALE3", historicalAsOf) }
+        coVerify(exactly = 1) { allocations.fetchAsOf(historicalMonth) }
+        coVerify(exactly = 1) { attributions.fetchLedgerAsOf(historicalAsOf) }
+        coVerify(exactly = 0) { positions.fetchAll() }
+        coVerify(exactly = 0) { quotes.latestClose(any()) }
+        coVerify(exactly = 0) { allocations.fetchCurrent() }
+        coVerify(exactly = 0) { attributions.fetchLedger() }
+    }
+
+    "funds a historical month's buy against its month-end Uninvested Balance, not today's" {
+        coEvery { months.fetchCurrent() } returns historicalMonth
+        coEvery { months.asOfDate(historicalMonth.month) } returns historicalAsOf
+        coEvery { positions.fetchThrough(historicalAsOf) } returns
+            listOf(Position("VALE3", BigDecimal("100"), BigDecimal("8")))
+        coEvery { quotes.latestCloseOn("VALE3", historicalAsOf) } returns BigDecimal("12")
+        coEvery { quotes.latestCloseOn("ITUB4", historicalAsOf) } returns BigDecimal("20")
+        // Today's book would leave the buys unfunded; the month-end Actual is 100 × 12 = 1200, so the
+        // Uninvested Balance is 10000 − 1200 = 8800 and covers the 8792 of buys in full.
+        coEvery { allocations.fetchCurrent() } returns allocation(actual = "99999")
+        coEvery { allocations.fetchAsOf(historicalMonth) } returns allocation(actual = "1200")
+
+        val plan = service.computePlan(OrderPlanPhase.FULL)!!
+
+        plan.candidates.associate { it.ticker to it.quantity.plain() } shouldBe mapOf(
+            "VALE3" to "316",
+            "ITUB4" to "250",
+        )
+        plan.proRata!!.factor.plain() shouldBe "1"
+        plan.funding!!.buyAmount.plain() shouldBe "8792"
+        coVerify(exactly = 0) { allocations.fetchCurrent() }
+    }
+
+    "keeps the live calendar month on today's reads" {
+        coEvery { months.fetchCurrent() } returns currentMonth
+        coEvery { months.asOfDate(currentMonth.month) } returns null
+        coEvery { positions.fetchAll() } returns listOf(Position("VALE3", BigDecimal("10"), BigDecimal("8")))
+        coEvery { quotes.latestClose("VALE3") } returns BigDecimal("12")
+        coEvery { quotes.latestClose("ITUB4") } returns BigDecimal("20")
+        coEvery { allocations.fetchCurrent() } returns allocation(actual = "120")
+        coEvery { attributions.fetchLedger() } returns mapOf(StrategyTicker("Top", "VALE3") to BigDecimal("5"))
+
+        val plan = service.computePlan(OrderPlanPhase.FUNDING)!!
+
+        plan.candidates.single { it.ticker == "VALE3" }.price!!.plain() shouldBe "12"
+        coVerify(exactly = 0) { positions.fetchThrough(any()) }
+        coVerify(exactly = 0) { quotes.latestCloseOn(any(), any()) }
+        coVerify(exactly = 0) { allocations.fetchAsOf(any()) }
+        coVerify(exactly = 0) { attributions.fetchLedgerAsOf(any()) }
     }
 
     "adds funding sells to the plan when the Uninvested Balance cannot cover the buys" {
@@ -330,6 +398,13 @@ private val currentMonth = CurrentMonth(
         subClasses = emptyList(),
     ),
 )
+
+// The same open month, moved one calendar month back: the plan must value it as of 2026-09-30.
+private val historicalMonth = currentMonth.copy(
+    month = currentMonth.month.copy(id = 9, period = YearMonth.parse("2026-09")),
+)
+
+private val historicalAsOf = LocalDate.parse("2026-09-30")
 
 private val topStrategy = Strategy(1, "Top", AssetClass.ACOES, StrategyKind.REPORT_DRIVEN)
 

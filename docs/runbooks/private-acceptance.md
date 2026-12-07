@@ -269,9 +269,12 @@ the plan, so do them between the targets and the plan refresh.
 inside the period window. A past month closes into an immutable Snapshot valued **as of its last
 day** — holdings from the dated ledger replay through month-end, listed assets at the last stored
 close on or before that date, and the RF book at its last dated point up to it — never against today's
-book. Months close in chronological order (a close at or before the latest closed month is refused
-with `409 month-close-out-of-order`), and opening is the same ritual in order: the opener offers the
-month after the last close first, so after a close the next month is one click away.
+book. The plan is valued the same way: for a historical month steps 3–4 (`Plano calculado` →
+`Ordens executadas`, `GET /month/current/orders` at every phase) read positions, prices, funding and
+Attribution as of month-end, so the orders the month shows are that month's, not today's. Months close
+in chronological order (a close at or before the latest closed month is refused with `409
+month-close-out-of-order`), and opening is the same ritual in order: the opener offers the month after
+the last close first, so after a close the next month is one click away.
 
 If the setup finishes after a report month has passed, open and close the report months in order —
 Aug, then Sep, then Oct — and leave Nov/26 open as the live month. Each historical close values the

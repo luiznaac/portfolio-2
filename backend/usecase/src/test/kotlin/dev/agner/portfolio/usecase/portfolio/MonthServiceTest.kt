@@ -72,6 +72,15 @@ class MonthServiceTest : StringSpec({
         service.fetchCurrent() shouldBe CurrentMonth(openMonth, targetsView)
     }
 
+    "asOfDate is the last day of a historical month" {
+        service.asOfDate(openMonth.copy(period = YearMonth.parse("2026-09"))) shouldBe
+            LocalDate.parse("2026-09-30")
+    }
+
+    "asOfDate is null for the live calendar month, reading today's book" {
+        service.asOfDate(openMonth.copy(period = YearMonth.parse("2026-10"))) shouldBe null
+    }
+
     "open delegates to the repository and returns the new month's view" {
         coEvery { monthRepository.fetchByPeriod(any()) } returns null
         coEvery { monthRepository.fetchAll() } returns listOf(openMonth)
