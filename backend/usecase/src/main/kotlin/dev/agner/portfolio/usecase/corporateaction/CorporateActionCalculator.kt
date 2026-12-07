@@ -53,6 +53,25 @@ object CorporateActionCalculator {
         else -> quantity
     }
 
+    // The quantity a slice held before an already-applied scaling event — the inverse of
+    // `scaleQuantity`, used to reconstruct a slice as of a date before the event. A split, bonus,
+    // rename or conversion multiplies and floors, so ceiling-dividing restores the original whole
+    // slice exactly when its factor is at least one (a reverse-style factor below one can come back a
+    // unit high); a reverse split divides and floors, so multiplying restores the floored multiple
+    // and can lose the leftover fraction (the documented floored-boundary tolerance).
+    fun unscaleQuantity(quantity: BigDecimal, action: CorporateAction): BigDecimal = when (action.kind) {
+        CorporateActionKind.SPLIT,
+        CorporateActionKind.TICKER_CHANGE,
+        CorporateActionKind.INCORPORATION,
+        CorporateActionKind.CONVERSION,
+        -> ratio(action)?.let { quantity.divide(it, 0, RoundingMode.CEILING) } ?: quantity
+        CorporateActionKind.BONUS_SHARES ->
+            ratio(action)?.let { quantity.divide(BigDecimal.ONE.add(it), 0, RoundingMode.CEILING) } ?: quantity
+        CorporateActionKind.REVERSE_SPLIT ->
+            ratio(action)?.let { quantity.multiply(it) } ?: quantity
+        else -> quantity
+    }
+
     // The cash the event pays the holder, if any. A reverse split's leftover fraction is auctioned and
     // paid in cash; without a market price for the auction, its cost basis at the prior average is
     // the best estimate the ledger can make, and the movement is tagged OTHER (no tax character).

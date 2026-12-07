@@ -44,3 +44,44 @@ The decision is cheap to unwind at the service seam: the as-of reads and the ord
 `MonthService`/`MonthlyCloseService`, and the current-month path already proves the as-of valuation
 degenerates to today's. What is harder to unwind is the stored frontier: once months close in order,
 an earlier month has no place to go, so a later change needs a data migration rather than a code edit.
+
+## Addendum: Attribution is derived as of month-end, not ledgered by month
+
+Attribution is a date-less current mapping: the `attribution` table is keyed `(ticker, strategy_id)`
+with no date, and its composition mutations carry no date either. A quantity corporate action still
+scales **every current slice** of the paper whatever its ex-date, so once an event after a historical
+month is applied the current slices are in post-event units while `fetchThrough` and `latestCloseOn`
+give that month's pre-event units. Reading today's slices for a past month would break the
+`Σ attributions ≤ Position.quantity` invariant and freeze the mismatch into the Snapshot.
+
+`AttributionService.fetchAsOf(asOf)` therefore **derives** the slices as they stood at the date: it
+starts from the current slices and reverses every applied scaling event whose ex-date is after `asOf`,
+per paper, across the alias chain (events are grouped onto the current canonical code, so a rename's
+old-code event is found and its ratio applied). Only quantity-scaling events are reversed — a split,
+a reverse split, a bonus, a rename-with-ratio, an incorporation or a conversion-with-ratio. The read
+is keyed on the canonical code, the same way `fetchThrough` projects historical holdings and the live
+ledger presents them, so the close pairs like with like. `MonthlyCloseService` freezes this read for
+its `attributionSnapshots` and `strategySlices`.
+
+The derivation relies on the **one-open-month invariant**: months are worked one open at a time, in
+order, so the composition edits (`setSlice`, `transfer`, `removeSlice`) can only have targeted the
+single open month. The current composition is that month's; only the quantity scaling distorts it,
+and a reversal — rather than a replay of the whole Attribution history — is therefore sufficient.
+
+The reversal is **approximate at floored boundaries**. `CorporateActionCalculator.scaleQuantity`
+floors to whole shares, so a split/bonus/rename/conversion's floor-multiply is undone exactly by a
+ceiling-divide when its factor is at least one (a reverse-style factor below one can come back a unit
+high), but a reverse split's floor-divide loses a sub-share remainder that multiplying back
+cannot recover — the derived slice can differ from the true as-of value by that floored fraction: less
+than one unit for a split or bonus, and up to the reverse split's leftover (bounded by its ratio), and
+a composition edit the owner made in today's units carries the same rounding. The tolerance is
+accepted and documented; the as-of **position** replay (`fetchThrough`) stays exact, and the error is
+bounded by an event's own rounding rather than accumulating over the current composition.
+
+**Considered options**: give Attribution a month-dated / event-sourced ledger — the exact alternative,
+rejected for now as a bigger model change (a new key, a history table and a migration for every
+existing row, plus a write path for each composition edit) when the derived read closes the unit
+mismatch at the read seam with a documented rounding tolerance; **read today's slices for a past
+month** — the unit mismatch this addendum exists to close; **replay the whole Attribution history from
+the trades** — the exact full-history approach, rejected for the same reason as the month-dated
+ledger.

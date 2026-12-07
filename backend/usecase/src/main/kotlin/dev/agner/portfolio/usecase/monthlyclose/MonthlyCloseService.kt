@@ -8,9 +8,9 @@ import dev.agner.portfolio.usecase.corporateaction.CorporateActionCalculator
 import dev.agner.portfolio.usecase.corporateaction.model.CorporateAction
 import dev.agner.portfolio.usecase.corporateaction.repository.ICorporateActionRepository
 import dev.agner.portfolio.usecase.income.IncomeService
+import dev.agner.portfolio.usecase.listedasset.AttributionService
 import dev.agner.portfolio.usecase.listedasset.PositionService
 import dev.agner.portfolio.usecase.listedasset.model.Attribution
-import dev.agner.portfolio.usecase.listedasset.repository.IAttributionRepository
 import dev.agner.portfolio.usecase.monthlyclose.model.AttributionSnapshot
 import dev.agner.portfolio.usecase.monthlyclose.model.ClassTotalSnapshot
 import dev.agner.portfolio.usecase.monthlyclose.model.CloseState
@@ -53,7 +53,7 @@ class MonthlyCloseService(
     private val positions: PositionService,
     private val income: IncomeService,
     private val tax: StockTaxService,
-    private val attributions: IAttributionRepository,
+    private val attributions: AttributionService,
     private val strategies: IStrategyRepository,
     private val corporateActions: ICorporateActionRepository,
     private val quotes: QuoteService,
@@ -115,7 +115,9 @@ class MonthlyCloseService(
         orderList: OrderList,
     ): CloseState {
         val strategyCatalog = strategies.fetchAll().associateBy { it.id }
-        val attributionLedger = attributions.fetchAll()
+        // The attribution is frozen as of month-end, like the holdings: a quantity event applied
+        // after the month would otherwise leave today's units beside the month's positions.
+        val attributionLedger = attributions.fetchAsOf(month.period.endDate())
         val previous = previousClose(month.period)
         val slices = strategySlices(strategyCatalog, allocation, attributionLedger, previous, month.period)
         val attributedByClass = slices

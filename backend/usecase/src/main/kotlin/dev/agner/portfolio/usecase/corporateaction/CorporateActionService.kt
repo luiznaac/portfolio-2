@@ -555,29 +555,22 @@ class CorporateActionService(
         when {
             action.kind == CorporateActionKind.TICKER_CHANGE -> {
                 remapTicker(action)
-                // A rename carrying a conversion ratio moves the book exactly like a split, in the
-                // same event that writes the alias.
-                if (action.hasConversionRatio) scaleAttributions(action)
                 // The projection moves to the new code in the same event, so the read never shows
                 // two rows for one paper.
                 positionService.reproject(action.ticker)
             }
             action.kind == CorporateActionKind.INCORPORATION -> {
-                // The source identity retires into the surviving code, and the same event scales the
-                // combined book to the granted quantity (see withComputedConversionRatio).
+                // The source identity retires into the surviving code.
                 remapIncorporation(action)
-                scaleAttributions(action)
                 positionService.reproject(action.ticker)
             }
             // A conversion survivor retires the source into the surviving code exactly as an
             // incorporation does; an outcome row only credits its own code's position.
             action.kind == CorporateActionKind.CONVERSION && action.ratio != null -> {
                 remapIncorporation(action)
-                scaleAttributions(action)
                 positionService.reproject(action.ticker)
             }
             action.kind == CorporateActionKind.CONVERSION -> positionService.reproject(action.ticker)
-            action.kind.isQuantityEvent -> scaleAttributions(action)
             action.kind == CorporateActionKind.RIGHTS_ALLOTMENT -> {
                 // The rights paper is now real: mark it, retire the derived guess a sale without a
                 // receipt may have created, and replay the rights position from the stored grant.
@@ -587,6 +580,9 @@ class CorporateActionService(
                 positionService.reproject(action.ticker)
             }
         }
+        // The identity remap runs first, so the alias set names the paper's whole book. Only the
+        // events that scale a slice already held touch the attribution.
+        if (action.scalesAttributionSlices) scaleAttributions(action)
         // Cash is read off the position before the replay: a grupamento's fraction belongs to the
         // pre-event quantity, and a capital return's per-share amount to the unchanged quantity.
         recordCash(action)
@@ -660,16 +656,6 @@ class CorporateActionService(
     private fun cashNature(action: CorporateAction): TaxNature =
         action.kind.cashTaxNature ?: TaxNature.OTHER
 }
-
-// A rename carrying a conversion ratio other than 1 scales the book exactly like a split at its
-// effective date. A plain rename (no ratio, or a ratio of 1) only moves the identity, so its slices
-// are not rewritten. A private extension rather than a model property, so the edge DTO keeps
-// serialising only the stored columns and `is_applied`.
-private val CorporateAction.hasConversionRatio: Boolean
-    get() = kind == CorporateActionKind.TICKER_CHANGE &&
-        ratio != null &&
-        ratio.signum() > 0 &&
-        ratio.compareTo(BigDecimal.ONE) != 0
 
 // The deterministic replay order the import and the brapi sync share: ex date, then a rename before
 // any other event of its own date, then the event's own ordinal.

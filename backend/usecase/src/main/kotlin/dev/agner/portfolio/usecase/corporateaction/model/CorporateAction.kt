@@ -47,6 +47,18 @@ data class CorporateAction(
 ) {
     val isApplied: Boolean get() = status == CorporateActionStatus.APPLIED
 
+    // Whether the event rescales the attribution slices already held. A split, reverse split or
+    // bonus scales by its factor; an incorporation and a conversion-with-ratio merge the source book
+    // and scale the combined units; a rename only scales when it carries a conversion ratio. A
+    // credit, a cash event or a bare rename touches no slice. One predicate, so the settle path and
+    // the as-of read's reversal can never disagree about which events to scale or undo.
+    val scalesAttributionSlices: Boolean
+        get() = kind.isQuantityEvent ||
+            kind == CorporateActionKind.INCORPORATION ||
+            kind == CorporateActionKind.CONVERSION && ratio != null ||
+            kind == CorporateActionKind.TICKER_CHANGE && ratio != null &&
+            ratio.signum() > 0 && ratio.compareTo(BigDecimal.ONE) != 0
+
     fun naturalKey() = CorporateActionKey(ticker, kind, exDate, ordinal)
 }
 

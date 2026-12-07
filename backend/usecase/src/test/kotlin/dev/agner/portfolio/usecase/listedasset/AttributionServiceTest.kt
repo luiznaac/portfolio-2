@@ -5,6 +5,9 @@ import dev.agner.portfolio.usecase.catalog.model.AssetKind
 import dev.agner.portfolio.usecase.catalog.model.CatalogEntry
 import dev.agner.portfolio.usecase.catalog.repository.ICatalogRepository
 import dev.agner.portfolio.usecase.configuration.ITransactionTemplate
+import dev.agner.portfolio.usecase.corporateAction
+import dev.agner.portfolio.usecase.corporateaction.model.CorporateActionKind
+import dev.agner.portfolio.usecase.corporateaction.repository.ICorporateActionRepository
 import dev.agner.portfolio.usecase.listedasset.model.Attribution
 import dev.agner.portfolio.usecase.listedasset.model.AttributionSliceCreation
 import dev.agner.portfolio.usecase.listedasset.model.AttributionSummary
@@ -34,12 +37,22 @@ class AttributionServiceTest : StringSpec({
     val positions = mockk<IPositionRepository>(relaxed = true)
     val strategies = mockk<IStrategyRepository>(relaxed = true)
     val catalog = mockk<ICatalogRepository>(relaxed = true)
+    val corporateActions = mockk<ICorporateActionRepository>(relaxed = true)
     val transaction = AttributionTransaction()
-    val service = AttributionService(attributions, positions, strategies, catalog, tickerAliases(), transaction)
+    val service = AttributionService(
+        attributions,
+        positions,
+        strategies,
+        catalog,
+        tickerAliases(),
+        corporateActions,
+        transaction,
+    )
 
     beforeTest {
         clearAllMocks()
         coEvery { catalog.fetchBy(any()) } returns catalogEntry(AssetClass.ACOES)
+        coEvery { corporateActions.fetchApplied() } returns emptyList()
         transaction.count = 0
     }
 
@@ -49,6 +62,7 @@ class AttributionServiceTest : StringSpec({
         strategies,
         catalog,
         tickerAliases(*renames),
+        corporateActions,
         transaction,
     )
 
@@ -84,15 +98,177 @@ class AttributionServiceTest : StringSpec({
         )
     }
 
-    "fetchSlicesByTicker maps a slice stored under a retired code onto the canonical ticker" {
-        val aliased = AttributionService(
-            attributions,
-            positions,
-            strategies,
-            catalog,
-            tickerAliases(rename("OLD3", "NEW3")),
-            transaction,
+    // A historical month's attribution must be read in the month's units: an applied quantity event
+    // dated after the month end scaled every current slice, so the as-of read reverses it across the
+    // alias chain. The result stays keyed on the canonical code, like the live ledger and the dated
+    // position replay, so the close can pair it with the month-end holdings.
+
+    "fetchAsOf reverses a forward split applied after the date" {
+        coEvery { attributions.fetchAll() } returns listOf(attribution(strategyId = 1, quantity = "120"))
+        coEvery { corporateActions.fetchApplied() } returns listOf(
+            corporateAction(CorporateActionKind.SPLIT, ticker = "PETR4", exDate = "2026-11-15", ratio = "2"),
         )
+
+        service.fetchAsOf(LocalDate.parse("2026-10-31")) shouldBe
+            listOf(Attribution("PETR4", 1, BigDecimal("60")))
+    }
+
+    "fetchAsOf reverses a bonus applied after the date" {
+        coEvery { attributions.fetchAll() } returns listOf(attribution(strategyId = 1, quantity = "33"))
+        coEvery { corporateActions.fetchApplied() } returns listOf(
+            corporateAction(CorporateActionKind.BONUS_SHARES, ticker = "PETR4", exDate = "2026-11-15", ratio = "0.1"),
+        )
+
+        service.fetchAsOf(LocalDate.parse("2026-10-31")) shouldBe
+            listOf(Attribution("PETR4", 1, BigDecimal("30")))
+    }
+
+    "fetchAsOf reverses an incorporation applied after the date" {
+        coEvery { attributions.fetchAll() } returns listOf(attribution(strategyId = 1, quantity = "120"))
+        coEvery { corporateActions.fetchApplied() } returns listOf(
+            corporateAction(CorporateActionKind.INCORPORATION, ticker = "PETR4", exDate = "2026-11-15", ratio = "2"),
+        )
+
+        service.fetchAsOf(LocalDate.parse("2026-10-31")) shouldBe
+            listOf(Attribution("PETR4", 1, BigDecimal("60")))
+    }
+
+    "fetchAsOf reverses a conversion-with-ratio applied after the date" {
+        coEvery { attributions.fetchAll() } returns listOf(attribution(strategyId = 1, quantity = "120"))
+        coEvery { corporateActions.fetchApplied() } returns listOf(
+            corporateAction(CorporateActionKind.CONVERSION, ticker = "PETR4", exDate = "2026-11-15", ratio = "2"),
+        )
+
+        service.fetchAsOf(LocalDate.parse("2026-10-31")) shouldBe
+            listOf(Attribution("PETR4", 1, BigDecimal("60")))
+    }
+
+    "fetchAsOf reverses a reverse split applied after the date" {
+        coEvery { attributions.fetchAll() } returns listOf(attribution(strategyId = 1, quantity = "3"))
+        coEvery { corporateActions.fetchApplied() } returns listOf(
+            corporateAction(CorporateActionKind.REVERSE_SPLIT, ticker = "PETR4", exDate = "2026-11-15", ratio = "10"),
+        )
+
+        service.fetchAsOf(LocalDate.parse("2026-10-31")) shouldBe
+            listOf(Attribution("PETR4", 1, BigDecimal("30")))
+    }
+
+    "fetchAsOf restores a reverse-split slice within one unit of its floored original" {
+        // 21 units grouped 1:10 stored 2; multiplying back gives 20, one unit short of the true 21.
+        coEvery { attributions.fetchAll() } returns listOf(attribution(strategyId = 1, quantity = "2"))
+        coEvery { corporateActions.fetchApplied() } returns listOf(
+            corporateAction(CorporateActionKind.REVERSE_SPLIT, ticker = "PETR4", exDate = "2026-11-15", ratio = "10"),
+        )
+
+        service.fetchAsOf(LocalDate.parse("2026-10-31")) shouldBe
+            listOf(Attribution("PETR4", 1, BigDecimal("20")))
+    }
+
+    "fetchAsOf reverses a rename-with-ratio through the alias chain onto the canonical code" {
+        val aliased = aliasedService(rename("OLD3", "NEW3", effectiveDate = "2026-11-15"))
+        coEvery { attributions.fetchAll() } returns listOf(
+            attribution(ticker = "OLD3", strategyId = 1, quantity = "120"),
+        )
+        coEvery { corporateActions.fetchApplied() } returns listOf(
+            corporateAction(
+                CorporateActionKind.TICKER_CHANGE,
+                ticker = "OLD3",
+                targetTicker = "NEW3",
+                exDate = "2026-11-15",
+                ratio = "2",
+            ),
+        )
+
+        aliased.fetchAsOf(LocalDate.parse("2026-10-31")) shouldBe
+            listOf(Attribution("NEW3", 1, BigDecimal("60")))
+    }
+
+    "fetchAsOf reverses a rename-then-split in the reverse of the replay order" {
+        val aliased = aliasedService(rename("OLD3", "NEW3", effectiveDate = "2026-11-15"))
+        coEvery { attributions.fetchAll() } returns listOf(
+            attribution(ticker = "OLD3", strategyId = 1, quantity = "240"),
+        )
+        coEvery { corporateActions.fetchApplied() } returns listOf(
+            corporateAction(
+                CorporateActionKind.TICKER_CHANGE,
+                ticker = "OLD3",
+                targetTicker = "NEW3",
+                exDate = "2026-11-15",
+                ratio = "2",
+            ),
+            corporateAction(
+                CorporateActionKind.SPLIT,
+                id = 2,
+                ticker = "NEW3",
+                exDate = "2026-11-15",
+                ratio = "2",
+            ),
+        )
+
+        aliased.fetchAsOf(LocalDate.parse("2026-10-31")) shouldBe
+            listOf(Attribution("NEW3", 1, BigDecimal("60")))
+    }
+
+    "fetchAsOf leaves an event on or before the date in the slices" {
+        coEvery { attributions.fetchAll() } returns listOf(attribution(strategyId = 1, quantity = "60"))
+        coEvery { corporateActions.fetchApplied() } returns listOf(
+            corporateAction(CorporateActionKind.SPLIT, ticker = "PETR4", exDate = "2026-10-31", ratio = "2"),
+        )
+
+        service.fetchAsOf(LocalDate.parse("2026-10-31")) shouldBe
+            listOf(Attribution("PETR4", 1, BigDecimal("60")))
+    }
+
+    "fetchAsOf returns the current slices when no event lands after the date" {
+        coEvery { attributions.fetchAll() } returns listOf(
+            attribution(strategyId = 1, quantity = "60"),
+            attribution(strategyId = 2, quantity = "10"),
+        )
+
+        service.fetchAsOf(LocalDate.parse("2026-12-31")) shouldBe listOf(
+            Attribution("PETR4", 1, BigDecimal("60")),
+            Attribution("PETR4", 2, BigDecimal("10")),
+        )
+    }
+
+    "the live reads keep today's units while an event after the as-of date is applied" {
+        coEvery { attributions.fetchAll() } returns listOf(attribution(strategyId = 1, quantity = "120"))
+        coEvery { attributions.fetchBy("PETR4") } returns listOf(attribution(strategyId = 1, quantity = "120"))
+        coEvery { strategies.fetchAll() } returns strategyCatalog
+        coEvery { corporateActions.fetchApplied() } returns listOf(
+            corporateAction(CorporateActionKind.SPLIT, ticker = "PETR4", exDate = "2026-11-15", ratio = "2"),
+        )
+
+        service.fetchSlicesByTicker().getValue("PETR4").single().quantity.compareTo(BigDecimal("120")) shouldBe 0
+        service.fetchLedger().getValue(StrategyTicker("Top Dividendos", "PETR4"))
+            .compareTo(BigDecimal("120")) shouldBe 0
+        service.fetchAsOf(LocalDate.parse("2026-10-31")).single().quantity.compareTo(BigDecimal("60")) shouldBe 0
+    }
+
+    "fetchAsOf sums a paper's slices stored under every code of the rename chain" {
+        val aliased = aliasedService(rename("OLD3", "NEW3", effectiveDate = "2026-09-15"))
+        coEvery { attributions.fetchAll() } returns listOf(
+            attribution(ticker = "OLD3", strategyId = 1, quantity = "20"),
+            attribution(ticker = "NEW3", strategyId = 1, quantity = "10"),
+        )
+
+        aliased.fetchAsOf(LocalDate.parse("2026-12-31")) shouldBe
+            listOf(Attribution("NEW3", 1, BigDecimal("30")))
+    }
+
+    "fetchLedgerAsOf keys the as-of ledger by strategy name and canonical ticker" {
+        coEvery { attributions.fetchAll() } returns listOf(attribution(strategyId = 1, quantity = "120"))
+        coEvery { corporateActions.fetchApplied() } returns listOf(
+            corporateAction(CorporateActionKind.SPLIT, ticker = "PETR4", exDate = "2026-11-15", ratio = "2"),
+        )
+        coEvery { strategies.fetchAll() } returns strategyCatalog
+
+        service.fetchLedgerAsOf(LocalDate.parse("2026-10-31")) shouldBe
+            mapOf(StrategyTicker("Top Dividendos", "PETR4") to BigDecimal("60"))
+    }
+
+    "fetchSlicesByTicker maps a slice stored under a retired code onto the canonical ticker" {
+        val aliased = aliasedService(rename("OLD3", "NEW3"))
         coEvery {
             attributions.fetchAll()
         } returns listOf(Attribution(ticker = "OLD3", strategyId = 1, quantity = BigDecimal("10")))
