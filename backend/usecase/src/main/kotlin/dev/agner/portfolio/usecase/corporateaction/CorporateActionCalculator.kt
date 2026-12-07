@@ -213,3 +213,17 @@ object CorporateActionCalculator {
 // A listed-asset custody quantity is always a whole number of shares; the sub-share remainder of a
 // bonificação/desdobramento/conversion is auctioned off by B3, never held.
 private fun BigDecimal.wholeShares(): BigDecimal = setScale(0, RoundingMode.FLOOR)
+
+// Whether the event rescales the attribution slices already held. A split, reverse split or bonus
+// scales by its factor; an incorporation and a conversion-with-ratio merge the source book and scale
+// the combined units; a rename only scales when it carries a conversion ratio. A credit, a cash
+// event or a bare rename touches no slice. One predicate, so the settle path and the as-of read's
+// reversal cannot disagree about which events to scale or undo. A top-level extension, not a model
+// property: the edge DTO serialises every property of `CorporateAction`, so this stays out of the
+// wire shape.
+val CorporateAction.scalesAttributionSlices: Boolean
+    get() = kind.isQuantityEvent ||
+        kind == CorporateActionKind.INCORPORATION ||
+        kind == CorporateActionKind.CONVERSION && ratio != null ||
+        kind == CorporateActionKind.TICKER_CHANGE && ratio != null &&
+        ratio.signum() > 0 && ratio.compareTo(BigDecimal.ONE) != 0
