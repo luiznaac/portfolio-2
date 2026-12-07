@@ -63,6 +63,14 @@ class CorporateActionController(
                 val resolution = call.receive<CorporateActionResolution>()
                 call.respond(HttpStatusCode.OK, service.resolve(call.requiredInt("id"), resolution))
             }
+
+            // The one-off heal for renames the earlier rule parked only for a missing catalog row. A
+            // command, not a read: it re-applies each target-bearing parked rename under the current
+            // identity rule with no brapi call, and reports how many healed and how many still lack a
+            // target. Surfaced by the acceptance runbook, never run silently.
+            post("/resettle-renames") {
+                call.respond(HttpStatusCode.OK, service.resettleRenames())
+            }
         }
     }
 }

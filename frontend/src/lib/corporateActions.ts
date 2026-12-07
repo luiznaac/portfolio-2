@@ -300,12 +300,6 @@ function isZeroOrPositive(value: number | undefined): boolean {
   return value !== undefined && value >= 0;
 }
 
-// A ticker change carrying its new code was parked because the source ticker is absent from the
-// catalog; the row has to point at the repair before its resolve can land.
-export function catalogBlocked(action: CorporateAction): boolean {
-  return action.kind === "TICKER_CHANGE" && action.target_ticker !== undefined;
-}
-
 // Why the engine parked the event, in the owner's words — enough context to decide what to supply.
 export function reviewReason(action: CorporateAction): string {
   if (isCreditCandidate(action)) {
@@ -326,9 +320,11 @@ export function reviewReason(action: CorporateAction): string {
     return "O evento não trouxe a data ex; informe-a para aplicar.";
   }
   if (action.kind === "TICKER_CHANGE") {
+    // A rename applies automatically whenever it names its target, so a parked one either still needs
+    // the new code (the only real park) or already carries it from an older build and awaits an apply.
     return action.target_ticker
-      ? "O ticker de origem não está no catálogo; atualize o catálogo em Ativos · Posições e aplique."
-      : "A exportação não trouxe o novo código.";
+      ? "A troca já tem o novo código; aplique-a."
+      : "A exportação não trouxe o novo código; informe-o para aplicar.";
   }
   if (action.kind === "INCORPORATION" || action.kind === "CONVERSION") {
     return "A exportação nomeia só o código sobrevivente; informe o código de origem (o ticker convertido).";

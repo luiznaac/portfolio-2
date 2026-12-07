@@ -141,14 +141,6 @@ class CorporateActionService(
                     "the event still lacks the data the engine needs",
                 )
             }
-            // A remap with no source entry would be recorded as applied and change nothing; the
-            // missing catalog row has to be repaired before the decision can land.
-            if (creation.kind == CorporateActionKind.TICKER_CHANGE && catalog.fetchBy(creation.ticker) == null) {
-                throw InvalidCorporateActionResolutionException(
-                    id,
-                    "ticker ${creation.ticker} is absent from the catalog",
-                )
-            }
             val settled = creation.withComputedGrant()
             // An incorporation needs a source position to convert; without one there is no cost basis
             // to carry, so the owner must enter the source holding first rather than guess.
@@ -392,6 +384,12 @@ class CorporateActionService(
     suspend fun applyBrapi(creations: List<CorporateActionCreation>): BrapiApplyResult =
         transaction.execute {
             val existing = repository.fetchAll().associateBy { it.naturalKey() }
+            // brapi only fills where B3 has left no identity edge: the old codes B3 already mapped
+            // are the ones a brapi rename must not touch.
+            val b3MappedCodes = tickerAliases.fetchAll()
+                .filter { it.source == CorporateActionSource.B3_MOVEMENTS }
+                .map { it.oldTicker }
+                .toSet()
             var applied = 0
             var parked = 0
             val fresh = mutableListOf<CorporateActionCreation>()
@@ -401,6 +399,10 @@ class CorporateActionService(
                     ?: orphanOf(creation, existing.values)
                     ?: findSameB3Event(creation, existing.values)
                 when {
+                    // brapi only fills where no B3 edge exists: when B3 already mapped this old code,
+                    // brapi's rename is superseded and must add neither a second identity nor, even
+                    // when it carries a ratio, a second scaling of the book.
+                    isSupersededByB3Rename(creation, b3MappedCodes) -> Unit
                     // The same conversion may already be in the log as a B3 incorporation/conversion
                     // while brapi states it as a rename-with-ratio. B3 is authoritative, so brapi
                     // must not add a second scaling.
@@ -431,6 +433,36 @@ class CorporateActionService(
             }
             BrapiApplyResult(applied = applied, parked = parked)
         }
+
+    // The one-off heal for renames the earlier rule parked only because their source code was absent
+    // from the catalog. Identity is independent of the catalog, so a parked rename that already names
+    // its target is applied under the current rule using its stored target, ratio and date — no brapi
+    // call, no fabricated catalog row. Idempotent: a re-run finds nothing parked. A rename that names
+    // no target stays parked for the owner to supply its new code.
+    suspend fun resettleRenames(): RenameResettleResult = transaction.execute {
+        val parked = repository.fetchAll().filter {
+            it.kind == CorporateActionKind.TICKER_CHANGE && it.status == CorporateActionStatus.NEEDS_REVIEW
+        }
+        var healed = 0
+        for (action in parked) {
+            val creation = CorporateActionResolution().mergedWith(action)
+            if (creation.needsReview()) continue
+            val updated = repository.update(action.id, creation, CorporateActionStatus.APPLIED) ?: continue
+            settle(updated)
+            healed++
+        }
+        RenameResettleResult(healed = healed, remaining = parked.size - healed)
+    }
+
+    // brapi only fills where no B3 identity edge exists: a brapi rename whose old code B3 already
+    // mapped to a target is superseded, whatever the two sources name.
+    private fun isSupersededByB3Rename(
+        creation: CorporateActionCreation,
+        b3MappedCodes: Set<String>,
+    ): Boolean =
+        creation.kind == CorporateActionKind.TICKER_CHANGE &&
+            creation.source == CorporateActionSource.BRAPI &&
+            creation.ticker.normalizedTicker() in b3MappedCodes
 
     // A parked row with no ex-date is the same event a later payload now dates: match it instead of
     // inserting a second row, but only when exactly one candidate exists — two undated rows of one
@@ -540,14 +572,12 @@ class CorporateActionService(
         )
     }
 
-    private suspend fun statusFor(creation: CorporateActionCreation): CorporateActionStatus = when {
-        creation.needsReview() -> CorporateActionStatus.NEEDS_REVIEW
-        // A remap with no source entry would be silently applied and change nothing; queue it so
-        // the missing catalog row is visible instead.
-        creation.kind == CorporateActionKind.TICKER_CHANGE && catalog.fetchBy(creation.ticker) == null ->
-            CorporateActionStatus.NEEDS_REVIEW
-        else -> CorporateActionStatus.APPLIED
-    }
+    // A rename is a global identity fact, not a catalog or ledger one: a targeted rename applies
+    // even when its old code is absent from both, so the alias edge lands and a later old-code trade
+    // canonicalises. The catalog remap no-ops on an absent source row; the rename parks only when it
+    // names no target (a `needsReview` term).
+    private fun statusFor(creation: CorporateActionCreation): CorporateActionStatus =
+        if (creation.needsReview()) CorporateActionStatus.NEEDS_REVIEW else CorporateActionStatus.APPLIED
 
     // The ledger effects of an applied event, shared by the import and the human resolve: the remap
     // or the quantity scaling, the cash entitlement, and the reprojection the position read needs.
@@ -627,10 +657,15 @@ class CorporateActionService(
     // code in the catalog without the chain that points the old code at it.
     private suspend fun remap(oldTicker: String, newTicker: String, action: CorporateAction) {
         val exDate = action.exDate ?: return
-        catalog.remapTicker(oldTicker, newTicker)
+        val old = oldTicker.normalizedTicker()
+        // B3 is authoritative for identity: a brapi rename never overwrites the edge a B3 event
+        // already wrote for the same old code (the two sources can name different targets), and
+        // never remaps the catalog to its own target when B3's edge already owns the old code.
+        if (action.source == CorporateActionSource.BRAPI && hasB3Edge(old)) return
+        catalog.remapTicker(old, newTicker)
         tickerAliases.save(
             TickerAlias(
-                oldTicker = oldTicker.normalizedTicker(),
+                oldTicker = old,
                 canonicalTicker = newTicker.normalizedTicker(),
                 effectiveDate = exDate,
                 source = action.source,
@@ -639,6 +674,11 @@ class CorporateActionService(
             ),
         )
     }
+
+    private suspend fun hasB3Edge(oldTicker: String): Boolean =
+        tickerAliases.fetchAll().any {
+            it.oldTicker == oldTicker && it.source == CorporateActionSource.B3_MOVEMENTS
+        }
 
     // Every stored slice of the paper scales, not only the ones keyed to the event's own code: after
     // a rename the slices may still sit under the old code, and a same-date quantity event can be
@@ -706,6 +746,13 @@ private val DIACRITICS = Regex("\\p{M}+")
 data class BrapiApplyResult(
     val applied: Int,
     val parked: Int,
+)
+
+// What one rename re-settle did: the parked renames it promoted to applied and the ones still parked
+// (a rename that names no target, which only the owner can clear by supplying its new code).
+data class RenameResettleResult(
+    val healed: Int,
+    val remaining: Int,
 )
 
 // The parked row enriched by a brapi event: the stored value wins where it has one (B3 is

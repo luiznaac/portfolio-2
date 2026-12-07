@@ -73,6 +73,7 @@ class CorporateActionServiceTest : StringSpec({
 
     beforeTest {
         clearAllMocks()
+        aliasRepository.clear()
         coEvery { repository.fetchAll() } returns emptyList()
         coEvery { catalog.fetchBy(any()) } returns catalogEntry
         coEvery { positionService.positionBefore(any()) } returns Position("PETR4", BigDecimal("100"), BigDecimal("10"))
@@ -282,20 +283,18 @@ class CorporateActionServiceTest : StringSpec({
         action.targetTicker shouldBe "NEW3"
     }
 
-    "a ticker change for a ticker absent from the catalog is queued instead of applied" {
+    // A rename is an identity fact independent of the catalog: an ancestor code never traded (so
+    // absent from the catalog) still applies, writes the alias edge and canonicalises later reads.
+    "a ticker change for a ticker absent from the catalog still applies and writes the alias" {
+        val freshAliases = tickerAliasesRepository()
+        val renaming = renamingService(freshAliases)
         coEvery { catalog.fetchBy("PETR4") } returns null
-        coEvery { repository.save(any(), CorporateActionStatus.NEEDS_REVIEW) } returns
-            action(
-                creation = CorporateActionCreation(
-                    ticker = "PETR4",
-                    kind = CorporateActionKind.TICKER_CHANGE,
-                    exDate = date,
-                    targetTicker = "VALE3",
-                ),
-                status = CorporateActionStatus.NEEDS_REVIEW,
-            )
+        val saved = slot<CorporateActionCreation>()
+        coEvery { repository.save(capture(saved), any()) } answers {
+            action(creation = firstArg(), status = CorporateActionStatus.APPLIED)
+        }
 
-        service.importEvents(
+        renaming.importEvents(
             listOf(
                 CorporateActionCreation(
                     ticker = "PETR4",
@@ -306,8 +305,11 @@ class CorporateActionServiceTest : StringSpec({
             ),
         )
 
-        coVerify { repository.save(any(), CorporateActionStatus.NEEDS_REVIEW) }
-        coVerify(exactly = 0) { catalog.remapTicker(any(), any()) }
+        saved.captured.kind shouldBe CorporateActionKind.TICKER_CHANGE
+        coVerify { repository.save(any(), CorporateActionStatus.APPLIED) }
+        coVerify { catalog.remapTicker("PETR4", "VALE3") }
+        freshAliases.fetchAll().single().canonicalTicker shouldBe "VALE3"
+        coVerify(exactly = 1) { positionService.reproject("PETR4") }
     }
 
     "a review kind is stored as NEEDS_REVIEW with no ledger effect" {
@@ -563,19 +565,86 @@ class CorporateActionServiceTest : StringSpec({
         coVerify { catalog.remapTicker("PETR4", "VALE3") }
     }
 
-    "a ticker change whose source is absent from the catalog is rejected" {
+    // A rename whose source is absent from the catalog is not blocked: the owner supplies the new
+    // code and the engine applies it, writing the alias edge without fabricating a catalog row.
+    "resolving a ticker change whose source is absent from the catalog applies it" {
+        val freshAliases = tickerAliasesRepository()
+        val renaming = renamingService(freshAliases)
         coEvery { catalog.fetchBy(any()) } returns null
         coEvery { repository.fetchById(7) } returns
             action(
                 creation = actionCreation(CorporateActionKind.TICKER_CHANGE, targetTicker = "VALE3"),
                 status = CorporateActionStatus.NEEDS_REVIEW,
             )
+        coEvery { repository.update(7, any(), CorporateActionStatus.APPLIED) } returns
+            action(
+                creation = actionCreation(CorporateActionKind.TICKER_CHANGE, targetTicker = "VALE3"),
+                status = CorporateActionStatus.APPLIED,
+            )
 
-        shouldThrow<InvalidCorporateActionResolutionException> {
-            service.resolve(7, CorporateActionResolution(targetTicker = "VALE3"))
+        renaming.resolve(7, CorporateActionResolution(targetTicker = "VALE3"))
+
+        coVerify { repository.update(7, any(), CorporateActionStatus.APPLIED) }
+        coVerify { catalog.remapTicker("PETR4", "VALE3") }
+        freshAliases.fetchAll().single().canonicalTicker shouldBe "VALE3"
+        coVerify(exactly = 1) { positionService.reproject("PETR4") }
+    }
+
+    // The one-off heal for renames the old rule parked only because their source was absent from the
+    // catalog: a parked rename that already names its target is applied under the current rule with
+    // no brapi call. A rename with no target (and a non-rename) stays untouched.
+    "resettle applies a parked rename that names its target and leaves a target-less one parked" {
+        val freshAliases = tickerAliasesRepository()
+        val renaming = renamingService(freshAliases)
+        coEvery { repository.fetchAll() } returns listOf(
+            corporateAction(
+                CorporateActionKind.TICKER_CHANGE,
+                id = 7,
+                ticker = "OLD3",
+                targetTicker = "NEW3",
+                exDate = "2020-03-01",
+                status = CorporateActionStatus.NEEDS_REVIEW,
+            ),
+            corporateAction(
+                CorporateActionKind.TICKER_CHANGE,
+                id = 8,
+                ticker = "GHOST3",
+                targetTicker = null,
+                exDate = "2020-03-01",
+                status = CorporateActionStatus.NEEDS_REVIEW,
+            ),
+            corporateAction(
+                CorporateActionKind.SPLIT,
+                id = 9,
+                ratio = null,
+                status = CorporateActionStatus.NEEDS_REVIEW,
+            ),
+        )
+        coEvery { repository.update(7, any(), CorporateActionStatus.APPLIED) } answers {
+            action(
+                creation = actionCreation(
+                    CorporateActionKind.TICKER_CHANGE,
+                    ticker = "OLD3",
+                    targetTicker = "NEW3",
+                    exDate = "2020-03-01",
+                ),
+                status = CorporateActionStatus.APPLIED,
+                id = 7,
+            )
         }
 
-        coVerify(exactly = 0) { repository.update(any(), any(), any()) }
+        val result = renaming.resettleRenames()
+
+        result.healed shouldBe 1
+        result.remaining shouldBe 1
+        coVerify { repository.update(7, any(), CorporateActionStatus.APPLIED) }
+        coVerify(exactly = 0) { repository.update(8, any(), any()) }
+        coVerify(exactly = 0) { repository.update(9, any(), any()) }
+        freshAliases.fetchAll().single().let {
+            it.oldTicker shouldBe "OLD3"
+            it.canonicalTicker shouldBe "NEW3"
+        }
+        coVerify(exactly = 1) { positionService.reproject("OLD3") }
     }
 
     "resolving a parked incorporation converts the source position into the surviving code" {
@@ -1316,6 +1385,36 @@ class CorporateActionServiceTest : StringSpec({
         result.applied shouldBe 1
         saved.captured.targetTicker shouldBe "RDOR3"
         coVerify { attributions.fetchBy("SULA11") }
+    }
+
+    // B3 is authoritative for identity: when B3 already mapped this old code, a conflicting brapi
+    // rename is superseded — it writes no alias, remaps no catalog and, even carrying a ratio, does
+    // not scale the book.
+    "a brapi rename superseded by a B3 edge neither overwrites the alias nor scales the book" {
+        val freshAliases = tickerAliasesRepository(rename("OLD3", "B3TGT"))
+        val renaming = renamingService(freshAliases)
+        coEvery { repository.fetchAll() } returns emptyList()
+        val brapi = actionCreation(
+            CorporateActionKind.TICKER_CHANGE,
+            ticker = "OLD3",
+            targetTicker = "BRAPITGT",
+            ratio = "2",
+            source = CorporateActionSource.BRAPI,
+        )
+
+        val result = renaming.applyBrapi(listOf(brapi))
+
+        result.applied shouldBe 0
+        result.parked shouldBe 0
+        coVerify(exactly = 0) { repository.save(any(), any()) }
+        coVerify(exactly = 0) { catalog.remapTicker(any(), any()) }
+        coVerify(exactly = 0) { attributions.fetchBy(any()) }
+        coVerify(exactly = 0) { positionService.reproject(any()) }
+        freshAliases.fetchAll().single().let {
+            it.oldTicker shouldBe "OLD3"
+            it.canonicalTicker shouldBe "B3TGT"
+            it.source shouldBe CorporateActionSource.B3_MOVEMENTS
+        }
     }
 
     "a brapi rename-with-ratio does not dedup an unrelated B3 incorporation" {
