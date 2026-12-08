@@ -238,6 +238,45 @@ class XpStrategyReportParserTest : StringSpec({
             resolver.resolvePages("notes.pdf", listOf("Some unrelated prose with no tickers."))
         }
     }
+
+    "the FII parser reads the December/26 layout with decimal Cota/VP and N/A cells" {
+        // The Dec/26 Carteira Fundamentalista prints Cota and VP with a decimal comma (91,6 / 93,1)
+        // and blanks a fund's market columns as "N/A" (RBRR11). The old row shape assumed integers
+        // and a full numeric grid, so it matched zero rows and rejected the file as empty.
+        val cover = """
+            Carteira Fundamentalista
+            Fundos Imobiliários
+            Dezembro 2026
+        """.trimIndent()
+        val table = """
+            Fundos Imobiliários 3 de dezembro de 2026
+            Por Ticker Segmento Ticker Recomendação Nome (R$ milhões) (R$) (R$/Cota) % No mês Em 12m DY 12m (pts.)
+            10,25% Recebíveis MCCI11 COMPRA Mauá Capital Recebíveis 6.190 91,6 93,1 98% 3,2% 18,7% 13,1% 21
+            10,25% Recebíveis KNCR11 COMPRA Kinea Rendimentos 29.192 104,6 102,2 102% 0,7% 11,9% 12,6% 17
+            8,75% Recebíveis XPCI11 COMPRA XP Crédito Imobiliário 1.687 76,4 87,7 87% 0,6% 7,2% 12,9% 21
+            8,00% Recebíveis RBRR11 COMPRA Patria Rendimento High Grade 3.493 N/A 93,0 N/A N/A N/A N/A 21
+            4,50% Recebíveis PCIP11 COMPRA Patria Crédito Imobiliário IP 3.428 70,0 93,5 75% 2,5% -4,2% 12,5% 21
+            5,0% Recebíveis MXRF11 COMPRA Maxi Renda 24.174 9,0 9,2 98% 2,0% 5,5% 12,7% 17
+            9,75% Ativos Logísticos XPLG11 COMPRA XP Logística 8.568 92,0 104,3 88% 1,8% -2,6% 10,7% 21
+            4,50% Ativos Logísticos BTLG11 COMPRA BTG Logística 23.906 98,0 106,1 92% 0,9% 4,2% 9,9% 17
+            4,00% Ativos Logísticos BRCO11 COMPRA Bresco Logística 8.415 108,1 114,6 94% 3,5% 1,7% 10,1% 21
+            3,50% Lajes Corporat. PVBI11 COMPRA VBI Prime Offices 5.328 68,0 104,8 65% 12,2% -9,0% 6,5% 17
+            11,00% Shoppings XPML11 COMPRA XP Malls 26.355 90,2 104,6 86% -6,0% -6,4% 10,6% 17
+            2,00% Shoppings HGBS11 COMPRA Hedge Brasil Shopping 7.301 17,9 20,7 86% -0,1% -1,0% 11,4% 21
+            1,00% Shoppings HSML11 COMPRA HSI Malls 5.986 83,0 99,4 84% 5,0% 3,7% 10,8% 21
+            9,00% FOF/Multiestratégia RBRX11 COMPRA Patria Plus Multiestratégia Real Estate 2.559 6,9 9,2 75% 4,3% 0,7% 14,0% 21
+            8,50% FOF/Multiestratégia CPTS11 COMPRA Capitânia Securities 7.016 7,0 8,4 84% 1,9% 7,9% 15,3% 17
+        """.trimIndent()
+
+        val report = fii.parse("dez.pdf", listOf(cover, table))
+
+        report.referenceMonth shouldBe YearMonth.parse("2026-12")
+        report.entries.size shouldBe 15
+        report.entries.first { it.ticker == "MCCI11" } shouldBe
+            EditionEntry(ticker = "MCCI11", weight = BigDecimal("10.25"), rating = Rating.BUY, targetPrice = null)
+        report.entries.first { it.ticker == "RBRR11" }.rating shouldBe Rating.BUY
+        weightSum(report) shouldBe BigDecimal("100.00")
+    }
 })
 
 private fun weightSum(report: dev.agner.portfolio.usecase.strategy.model.ParsedStrategyReport): BigDecimal =
