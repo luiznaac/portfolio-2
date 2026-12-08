@@ -47,13 +47,19 @@ internal fun requireValidWeights(fileName: String, entries: List<EditionEntry>) 
     editionWeightProblem(entries)?.let { throw InvalidStrategyReportException(fileName, it) }
 }
 
-// The cover page always names the publication month ("1 de setembro de 2026" / "Setembro 2026");
-// the first month-with-year match wins, so a prose reference to an older month cannot shadow it.
+// The cover names the edition month twice: a corner publication date ("1 de setembro de 2026" /
+// "31 de outubro de 2026") and the edition label ("Setembro 2026" / "Novembro 2026"). XP issues the
+// next month's report at the end of the current one, so the publication date can fall in the previous
+// month ("31 de outubro" for the November edition). The edition month is therefore the LATEST
+// month-with-year on the cover — newer than the publication date, and older months named in the
+// cover's performance prose ("outubro de 2020") never shadow it.
 internal fun parseReferenceMonth(text: String): YearMonth? =
-    MONTH_PATTERN.find(text)?.let { match ->
-        val month = MONTH_NUMBERS[match.groupValues[1].lowercase()] ?: return null
-        YearMonth(match.groupValues[2].toInt(), month)
-    }
+    MONTH_PATTERN.findAll(text)
+        .mapNotNull { match ->
+            val month = MONTH_NUMBERS[match.groupValues[1].lowercase()] ?: return@mapNotNull null
+            YearMonth(match.groupValues[2].toInt(), month)
+        }
+        .maxOrNull()
 
 internal fun requireReferenceMonth(fileName: String, pages: List<String>): YearMonth =
     parseReferenceMonth(pages.firstOrNull().orEmpty())

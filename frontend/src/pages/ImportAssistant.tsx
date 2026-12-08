@@ -341,6 +341,9 @@ export function ImportAssistant() {
   function handleStage(event: FormEvent) {
     event.preventDefault();
     if (!file) return;
+    // A rejected upload must not leave the old File parked for a silent retry: clear it so the next
+    // send is a deliberate re-selection.
+    const clearOnError = () => setFile(null);
     if (isEdition) {
       if (strategy === undefined) return;
       importEdition.mutate(
@@ -350,6 +353,7 @@ export function ImportAssistant() {
             dispatchEdition({ type: "staged", imported });
             setStepOverride(2);
           },
+          onError: clearOnError,
         },
       );
       return;
@@ -363,6 +367,7 @@ export function ImportAssistant() {
           setStepOverride(created ? 2 : sessionStep(true, stagedRecord.status));
           navigate(sessionPath(stagedRecord.id), { replace: true });
         },
+        onError: clearOnError,
       },
     );
   }
@@ -626,9 +631,25 @@ function ReportFileInput({
       type="file"
       accept={accept}
       aria-label="Arquivo"
-      onChange={(event) => onFile(event.target.files?.[0] ?? null)}
+      onChange={(event) => {
+        onFile(event.target.files?.[0] ?? null);
+        // Reset so picking a file that shares a name with the last one (the XP report folders reuse
+        // filenames across months) still fires a change instead of silently keeping the old File.
+        event.target.value = "";
+      }}
       className="block w-full text-[13px] text-ink-dim file:mr-3 file:rounded-sm file:border-0 file:bg-surface-2 file:px-3 file:py-1.5 file:text-ink"
     />
+  );
+}
+
+// The chosen file's name, shown outside the input because ReportFileInput clears its own value.
+// It confirms exactly which file will be sent, which the identical names across months obscure.
+function SelectedFile({ file }: { file: File | null }) {
+  if (file === null) return null;
+  return (
+    <p data-testid="selected-file" className="text-[12.5px] text-ink">
+      Arquivo selecionado: <b className="font-mono">{file.name}</b>
+    </p>
   );
 }
 
@@ -712,6 +733,7 @@ function StepEditionFile({
         )}
 
         <ReportFileInput accept=".pdf" onFile={onFile} />
+        <SelectedFile file={file} />
         <p className={CALLOUT}>
           Nada é aplicado no upload: o relatório vira uma edição em revisão. Promover substitui a
           edição ativa e é uma decisão separada.
@@ -1092,6 +1114,7 @@ function StepFile({
             </label>
           )}
           <ReportFileInput accept={variant.accept} onFile={onFile} />
+          <SelectedFile file={file} />
           <p className={CALLOUT}>
             Nada é aplicado no upload: o arquivo é lido, tem o hash calculado e fica em revisão. A
             aplicação é uma decisão separada.
