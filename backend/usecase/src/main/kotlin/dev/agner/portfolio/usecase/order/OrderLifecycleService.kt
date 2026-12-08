@@ -54,7 +54,9 @@ class OrderLifecycleService(
     suspend fun fetch(): OrderList? {
         val month = months.fetchCurrent() ?: return null
         val monthTrades = monthTrades(month.month.period)
-        val orders = suggestions.fetchBy(month.month.id)
+        // Alphabetical by ticker: the persisted rows carry id (emission) order — BUY candidates then
+        // funding sells — so the screen would otherwise list them in plan order, not by ticker.
+        val orders = suggestions.fetchBy(month.month.id).sortedBy { it.ticker }
         val planned = orders.map { it.matchKey }.toSet()
         val unplanned = monthTrades.filter { it.matchKey !in planned }.map { it.toUnplanned() }
 
@@ -73,7 +75,10 @@ class OrderLifecycleService(
         val matching = OrderMatchingCalculator.match(candidates = plan.candidates, trades = monthTrades)
 
         return transaction.execute {
-            val orders = suggestions.replaceAll(monthId = month.month.id, orders = matching.orders)
+            val orders = suggestions.replaceAll(
+                monthId = month.month.id,
+                orders = matching.orders.sortedBy { it.ticker },
+            )
             refreshTransfers(month = month.month, plan = plan)
 
             OrderList(

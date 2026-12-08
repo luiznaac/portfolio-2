@@ -325,6 +325,17 @@ class OrderLifecycleServiceTest : StringSpec({
         list.unplannedTrades.map { it.ticker } shouldBe listOf("CURY3")
     }
 
+    "fetch returns the suggested orders alphabetically by ticker" {
+        // The repository returns rows in id (insertion) order, which follows the plan's emission
+        // order — BUY candidates then funding sells — so the screen shows a non-alphabetical list.
+        coEvery { suggestions.fetchBy(1) } returns listOf(
+            persisted(1, suggestedCreation("ZZZZ3")),
+            persisted(2, suggestedCreation("AAAA3")),
+        )
+
+        service.fetch()!!.orders.map { it.ticker } shouldBe listOf("AAAA3", "ZZZZ3")
+    }
+
     "approving a pending transfer applies the move and records the decision" {
         coEvery { transfers.fetchById(7) } returns pendingTransfer(7)
         coEvery { transfers.decide(7, TransferStatus.APPROVED) } returns
@@ -546,6 +557,16 @@ private fun persisted(id: Int, creation: SuggestedOrderCreation) = SuggestedOrde
     executedQuantity = creation.executedQuantity,
     status = creation.status,
     matchedTradeId = creation.matchedTradeId,
+)
+
+private fun suggestedCreation(ticker: String) = SuggestedOrderCreation(
+    ticker = ticker,
+    side = dev.agner.portfolio.usecase.order.model.OrderSide.BUY,
+    quantity = BigDecimal("1"),
+    suggestedPrice = BigDecimal("10"),
+    executedQuantity = BigDecimal.ZERO,
+    status = SuggestedOrderStatus.SUGGESTED,
+    matchedTradeId = null,
 )
 
 private fun buyCreation(
