@@ -18,6 +18,28 @@ class XpStrategyReportParserTest : StringSpec({
     val generic = XpGenericReportParser()
     val resolver = StrategyReportParserResolver(listOf(equity, quant, fii, generic))
 
+    "the reference month is the edition label, not an earlier publication date" {
+        // XP issues the next month's report at the end of the current one: "31 de outubro de 2026"
+        // is the publication date, "Novembro 2026" the edition month.
+        val cover = """
+            Carteira Top Dividendos Plus 31 de outubro de 2026
+            Novembro 2026
+        """.trimIndent()
+
+        parseReferenceMonth(cover) shouldBe YearMonth.parse("2026-11")
+    }
+
+    "an older month named in the cover prose does not shadow the edition month" {
+        // The cover's performance prose names past months; the edition month is the latest one.
+        val cover = """
+            Carteira Top Dividendos XP 1 de outubro de 2026
+            Setembro 2026
+            retorno entre outubro de 2020 e fevereiro de 2022
+        """.trimIndent()
+
+        parseReferenceMonth(cover) shouldBe YearMonth.parse("2026-10")
+    }
+
     "the equity parser reads the Top Dividendos portfolio table" {
         val report = equity.parse("top-dividendos.pdf", pages("top-dividendos.txt"))
 

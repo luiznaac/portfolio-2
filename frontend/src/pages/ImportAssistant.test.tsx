@@ -35,6 +35,7 @@ const state = vi.hoisted(() => ({
   positions: [] as Position[],
   editionInput: null as { strategyId: number; file: File } | null,
   importedEdition: null as EditionImport | null,
+  editionError: false,
   activations: [] as { strategyId: number; activation: EditionActivation }[],
   tickerConfirmation: null as { importId: number; rowId: number; ticker: string } | null,
 }));
@@ -92,10 +93,11 @@ vi.mock("../api/queries.ts", () => ({
   useImportEdition: () => ({
     mutate: (
       input: { strategyId: number; file: File },
-      options?: { onSuccess?: (value: EditionImport) => void },
+      options?: { onSuccess?: (value: EditionImport) => void; onError?: () => void },
     ) => {
       state.editionInput = input;
       if (state.importedEdition) options?.onSuccess?.(state.importedEdition);
+      else if (state.editionError) options?.onError?.();
     },
     isPending: false,
     error: null,
@@ -242,6 +244,7 @@ beforeEach(() => {
   state.positions = [];
   state.editionInput = null;
   state.importedEdition = null;
+  state.editionError = false;
   state.activations = [];
   state.tickerConfirmation = null;
 });
@@ -545,6 +548,43 @@ describe("the import assistant", () => {
     expect(screen.getByText("− B3SA3 10,0%")).toBeDefined();
     expect(screen.getByText(/VALE3 passa a não operar nesta edição/)).toBeDefined();
     expect(state.activations).toEqual([]);
+  });
+
+  it("shows the chosen report file and re-picks a same-named file from another folder", async () => {
+    // The XP report folders use identical filenames for different months, so a stale selection
+    // silently re-sends the wrong month's bytes. The input must reset and the choice stay visible.
+    state.strategies = [editionStrategy];
+    state.editions = [activeEdition];
+    state.importedEdition = { parser: "XpEquityCarteira", edition: stagedEdition };
+    const user = userEvent.setup();
+    renderAssistant("/imports/assistant?object=STRATEGY_EDITION&strategy=1");
+
+    const input = screen.getByLabelText("Arquivo") as HTMLInputElement;
+    await user.upload(input, new File(["set"], "relatorio.pdf"));
+    expect(screen.getByTestId("selected-file").textContent).toContain("relatorio.pdf");
+    expect(input.value).toBe("");
+
+    await user.upload(input, new File(["outubro"], "relatorio.pdf"));
+    await user.click(screen.getByRole("button", { name: "Enviar e revisar" }));
+
+    expect(state.editionInput?.file.size).toBe("outubro".length);
+  });
+
+  it("clears the chosen file when the import is rejected", async () => {
+    state.strategies = [editionStrategy];
+    state.editions = [activeEdition];
+    state.editionError = true;
+    const user = userEvent.setup();
+    renderAssistant("/imports/assistant?object=STRATEGY_EDITION&strategy=1");
+
+    const button = screen.getByRole("button", { name: "Enviar e revisar" }) as HTMLButtonElement;
+    await user.upload(screen.getByLabelText("Arquivo"), new File(["x"], "setembro.pdf"));
+    expect(button.disabled).toBe(false);
+
+    await user.click(button);
+
+    expect(screen.queryByTestId("selected-file")).toBeNull();
+    expect(button.disabled).toBe(true);
   });
 
   it("promotes the staged edition explicitly and names the next recompute", async () => {
