@@ -329,6 +329,11 @@ The explicit, owner-run one-off fetch of renames, stock and FII corporate action
 _UI:_ "Sincronizar brapi"
 _Avoid_: Import (no file, no staged rows), scheduler (it never runs on its own)
 
+**BRAPI Archive**:
+The one-off, lossless capture of brapi's paid data — prices, dividends and corporate actions, fundamentals, FII indicators, index histories and the named off-exchange funds — into an external archive before the paid window lapses, so the data outlives the subscription. Unlike BRAPI Sync it never touches the ledger or the database; it only stores what was fetched, for a later import to promote.
+_UI:_ none — CLI only
+_Avoid_: Sync, Import (neither stages nor applies rows), backup (it is a snapshot of a source, not of the app's own data)
+
 ### Fixed income
 
 **Fixed-Income Product**:
