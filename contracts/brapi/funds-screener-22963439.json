@@ -1,0 +1,36 @@
+{
+  "results": [
+    {
+      "cnpj": "22963439000152",
+      "formattedCnpj": "22.963.439/0001-52",
+      "name": "TREND OURO CLASSE  DE INVESTIMENTO MULTIMERCADO -  RESPONSABILIDADE LIMITADA",
+      "legalName": "TREND OURO CLASSE  DE INVESTIMENTO MULTIMERCADO -  RESPONSABILIDADE LIMITADA",
+      "assetType": "fif",
+      "classification": "Multimercado",
+      "anbimaClassification": "Multimercados Livre",
+      "managerName": "XP ALLOCATION ASSET MANAGEMENT LTDA",
+      "administratorName": "BANCO BNP PARIBAS BRASIL S/A",
+      "navDate": "2026-12-10",
+      "metrics": {
+        "navPerShare": 5.0326492,
+        "returnDay": -0.037208,
+        "return1m": -0.080005,
+        "returnYtd": -0.104176,
+        "return12m": -0.077345,
+        "return36m": 1.112885,
+        "equity": 742081239.94,
+        "totalInvestors": 74605,
+        "netFlow1m": -40262549.720000006
+      }
+    }
+  ],
+  "pagination": {
+    "page": 1,
+    "limit": 20,
+    "totalItems": 1,
+    "totalPages": 1,
+    "hasNextPage": false
+  },
+  "requestedAt": "2026-12-13T17:36:14.094Z",
+  "took": 96
+}

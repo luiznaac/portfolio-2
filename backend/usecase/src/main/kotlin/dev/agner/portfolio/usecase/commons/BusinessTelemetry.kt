@@ -28,6 +28,12 @@ object BusinessTelemetry {
     const val BACKFILL_COMPLETED = "backfill.completed"
     const val CORPORATEACTION_RESOLVED = "corporateaction.resolved"
 
+    // The bounded `corporateaction.outcome` vocabulary: the branch the owner's decision took.
+    const val CORPORATEACTION_OUTCOME_APPLIED = "applied"
+    const val CORPORATEACTION_OUTCOME_CREDITED = "credited"
+    const val CORPORATEACTION_OUTCOME_CONVERTED = "converted"
+    const val CORPORATEACTION_OUTCOME_ACKNOWLEDGED = "acknowledged"
+
     // The brapi one-off sync's events, shipped before this catalog existed and unchanged by it.
     const val BRAPI_SYNC = "brapi.sync"
     const val BRAPI_BATCH_FAILED = "brapi.batch_failed"

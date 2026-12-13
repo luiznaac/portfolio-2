@@ -46,6 +46,7 @@ class ImportService(
     private val custodySnapshot: CustodySnapshotService,
     private val brokerAssetAliasService: BrokerAssetAliasService,
     private val transaction: ITransactionTemplate,
+    private val telemetry: ImportTelemetry,
 ) {
 
     // Re-importing the identical file is a no-op: the hash is the file's identity, so the existing
@@ -233,7 +234,12 @@ class ImportService(
     // A custody record's snapshot date (captured at review) makes the deltas measured against the
     // ledger through that day and dates the GAPs with it; without one, the comparison keeps the
     // current today projection.
-    suspend fun apply(id: Int): ImportApplyResult? {
+    suspend fun apply(id: Int): ImportApplyResult? = applyBatch(id)?.also(telemetry::record)
+
+    // Applies the batch but records no signal, so an orchestrator that owns a wider transaction
+    // (`MovementsImportService`) can emit `imports.applied` only once that transaction commits — a
+    // pre-commit emit would count rows a rolled-back file never landed.
+    internal suspend fun applyBatch(id: Int): ImportApplyResult? {
         val import = repository.fetchById(id) ?: return null
         requireStatus(import, ImportStatus.REVIEWED)
 

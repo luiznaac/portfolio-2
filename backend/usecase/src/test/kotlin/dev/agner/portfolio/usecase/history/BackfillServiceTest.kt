@@ -1,6 +1,11 @@
 package dev.agner.portfolio.usecase.history
 
+import ch.qos.logback.classic.Level
+import ch.qos.logback.classic.Logger
+import dev.agner.portfolio.usecase.TelemetryFixture
 import dev.agner.portfolio.usecase.catalog.model.normalizedTicker
+import dev.agner.portfolio.usecase.commons.BusinessAttributes
+import dev.agner.portfolio.usecase.commons.BusinessTelemetry
 import dev.agner.portfolio.usecase.configuration.ITransactionTemplate
 import dev.agner.portfolio.usecase.history.model.BackfillReport
 import dev.agner.portfolio.usecase.listedasset.CustodySnapshotService
@@ -10,14 +15,41 @@ import dev.agner.portfolio.usecase.listedasset.model.Trade
 import dev.agner.portfolio.usecase.listedasset.model.TradeSource
 import dev.agner.portfolio.usecase.listedasset.repository.ITradeRepository
 import io.kotest.core.spec.style.StringSpec
+import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
 import kotlinx.datetime.LocalDate
+import org.slf4j.LoggerFactory
 import java.math.BigDecimal
 
 class BackfillServiceTest : StringSpec({
+
+    "logs one backfill.completed event with the run's counts and records no metric" {
+        val fixture = TelemetryFixture()
+        val events = fixture.capture(LoggerFactory.getLogger(BackfillService::class.java) as Logger)
+        val repository = repositoryWith(
+            seed = openingSeed(quantity = "100"),
+            imported = listOf(buy(id = 2, date = "2026-01-10", quantity = "40")),
+        )
+        val service = service(repository)
+        try {
+            val report = service.backfill(emptyList())
+
+            val event = events.list.single { it.message == BusinessTelemetry.BACKFILL_COMPLETED }
+            event.level shouldBe Level.INFO
+            event.mdcPropertyMap[BusinessAttributes.BACKFILL_ABSORBED] shouldBe report.absorbedSeeds.toString()
+            event.mdcPropertyMap[BusinessAttributes.BACKFILL_ADJUSTED] shouldBe report.adjustedSeeds.toString()
+            event.mdcPropertyMap[BusinessAttributes.BACKFILL_GAPS_CREATED] shouldBe report.gapsCreated.toString()
+            event.mdcPropertyMap[BusinessAttributes.BACKFILL_GAPS_REPLACED] shouldBe report.gapsReplaced.toString()
+            event.mdcPropertyMap[BusinessAttributes.BACKFILL_POSITIONS_REPROJECTED] shouldBe
+                report.positionsReprojected.toString()
+            fixture.metrics().shouldBeEmpty()
+        } finally {
+            fixture.close()
+        }
+    }
 
     "retires an OPENING seed whose quantity the imported history covers" {
         val seed = openingSeed(quantity = "100")
