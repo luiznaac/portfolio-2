@@ -38,7 +38,7 @@ class FundamentalsArchiveContractTest : StringSpec({
             val requests = ConcurrentLinkedQueue<HttpRequestData>()
             val client = clientWith { request ->
                 requests += request
-                respond(fixtureBytes(request.url.encodedPath.removePrefix("/")), HttpStatusCode.OK, jsonHeaders())
+                respond(responseFixture(request), HttpStatusCode.OK, jsonHeaders())
             }
             val gateway = BrapiSnapshotGateway(client, HOST, TOKEN)
 
@@ -78,7 +78,9 @@ class FundamentalsArchiveContractTest : StringSpec({
                 entry.params shouldBe chunk.params
                 val stored = Files.readAllBytes(root.resolve(entry.path!!))
                 entry.sha256 shouldBe sha256Hex(stored)
-                gunzip(stored).contentEquals(fixtureBytes(chunk.endpoint)) shouldBe true
+                gunzip(stored).contentEquals(
+                    fixtureFile(FUNDAMENTALS_FIXTURES.getValue(chunk.endpoint)).readBytes(),
+                ) shouldBe true
             }
         } finally {
             root.toFile().deleteRecursively()
@@ -123,17 +125,24 @@ private val CORE_ENDPOINTS: Set<String> = setOf(
     "api/v2/stocks/cash-flow",
 )
 
-private fun fixtureBytes(path: String): ByteArray = when {
-    path in FUNDAMENTALS_FIXTURES -> fixtureFile(FUNDAMENTALS_FIXTURES.getValue(path)).readBytes()
-    path == "api/quote/list" -> fixtureFile("quote-list.json").readBytes()
-    path == "api/v2/stocks/quote" -> fixtureFile("stocks-quote.json").readBytes()
-    path == "api/v2/stocks/historical" -> fixtureFile("stocks-historical.json").readBytes()
-    path == "api/v2/stocks/dividends" -> fixtureFile("stock-dividends.json").readBytes()
-    path == "api/v2/tickers/renames" -> fixtureFile("ticker-renames.json").readBytes()
-    path == "api/v2/fii/list" -> """{"fiis":[],"pagination":{"hasNextPage":false}}""".toByteArray()
-    path == "api/v2/funds/screener" -> fixtureFile("funds-screener-empty.json").readBytes()
-    path == "api/v2/treasury/list" -> """{"results":[],"pagination":{"hasNextPage":false}}""".toByteArray()
-    else -> error("no fixture for $path")
+private fun responseFixture(request: HttpRequestData): ByteArray {
+    val path = request.url.encodedPath.removePrefix("/")
+    val symbols = request.url.parameters[SYMBOLS_PARAM].orEmpty()
+    return when {
+        path in FUNDAMENTALS_FIXTURES -> fixtureFile(FUNDAMENTALS_FIXTURES.getValue(path)).readBytes()
+        path == "api/quote/list" -> fixtureFile("quote-list.json").readBytes()
+        path == "api/v2/stocks/quote" -> fixtureFile("stocks-quote.json").readBytes()
+        path == "api/v2/stocks/historical" && "^BVSP" in symbols ->
+            fixtureFile("index-historical.json").readBytes()
+        path == "api/v2/stocks/historical" -> fixtureFile("stocks-historical.json").readBytes()
+        path == "api/v2/indexes/composition" -> fixtureFile("index-composition.json").readBytes()
+        path == "api/v2/stocks/dividends" -> fixtureFile("stock-dividends.json").readBytes()
+        path == "api/v2/tickers/renames" -> fixtureFile("ticker-renames.json").readBytes()
+        path == "api/v2/fii/list" -> """{"fiis":[],"pagination":{"hasNextPage":false}}""".toByteArray()
+        path == "api/v2/treasury/list" -> """{"results":[],"pagination":{"hasNextPage":false}}""".toByteArray()
+        path == "api/v2/funds/screener" -> fixtureFile("funds-screener-empty.json").readBytes()
+        else -> error("no fixture for $path")
+    }
 }
 
 private fun fixtureFile(path: String): File = File(

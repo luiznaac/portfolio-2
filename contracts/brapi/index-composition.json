@@ -1,0 +1,255 @@
+{
+  "indexes": [
+    {
+      "symbol": "IBOV",
+      "name": "Ibovespa",
+      "approximated": true,
+      "trackingFund": {
+        "symbol": "BOVA11",
+        "cnpj": "10406511000161",
+        "name": "ISHARES BOVA"
+      },
+      "referenceDate": "2026-10-31",
+      "holdingsCount": 2,
+      "holdings": [
+        {
+          "rank": 1,
+          "symbol": "PETR4",
+          "name": "PETROBRAS",
+          "isin": "BRPETRACNPR6",
+          "assetClass": "equity",
+          "country": "BR",
+          "sector": "Energy Minerals",
+          "weightPercent": 9.8753
+        },
+        {
+          "rank": 2,
+          "symbol": "VALE3",
+          "name": "VALE",
+          "isin": "BRVALEACNOR0",
+          "assetClass": "equity",
+          "country": "BR",
+          "sector": "Non-Energy Minerals",
+          "weightPercent": 9.7136
+        }
+      ],
+      "summary": {
+        "countries": [
+          {
+            "country": "BR",
+            "countryName": "Brasil",
+            "weightPercent": 100
+          }
+        ],
+        "sectors": [
+          {
+            "sector": "Energy Minerals",
+            "weightPercent": 50.4354
+          },
+          {
+            "sector": "Non-Energy Minerals",
+            "weightPercent": 49.5646
+          }
+        ],
+        "sectorCoveragePercent": 100
+      },
+      "pagination": {
+        "page": 1,
+        "limit": 500,
+        "totalItems": 2,
+        "totalPages": 1,
+        "hasNextPage": false
+      }
+    },
+    {
+      "symbol": "IFIX",
+      "name": "Índice de Fundos de Investimentos Imobiliários",
+      "approximated": true,
+      "trackingFund": {
+        "symbol": "XFIX11",
+        "cnpj": "36077597000100",
+        "name": "XP IFIX"
+      },
+      "referenceDate": "2026-10-31",
+      "holdingsCount": 1,
+      "holdings": [
+        {
+          "rank": 1,
+          "symbol": "HGLG11",
+          "name": "CSHG LOGÍSTICA",
+          "isin": "BRHGLGCTF001",
+          "assetClass": "fii",
+          "country": "BR",
+          "sector": "Logistics",
+          "weightPercent": 8.1204
+        }
+      ],
+      "summary": {
+        "countries": [
+          {
+            "country": "BR",
+            "countryName": "Brasil",
+            "weightPercent": 100
+          }
+        ],
+        "sectors": [
+          {
+            "sector": "Logistics",
+            "weightPercent": 100
+          }
+        ],
+        "sectorCoveragePercent": 100
+      },
+      "pagination": {
+        "page": 1,
+        "limit": 500,
+        "totalItems": 1,
+        "totalPages": 1,
+        "hasNextPage": false
+      }
+    },
+    {
+      "symbol": "IDIV",
+      "name": "Índice Dividendos",
+      "approximated": true,
+      "trackingFund": {
+        "symbol": "DIVO11",
+        "cnpj": "11416060000100",
+        "name": "IT NOW IDIV"
+      },
+      "referenceDate": "2026-10-31",
+      "holdingsCount": 1,
+      "holdings": [
+        {
+          "rank": 1,
+          "symbol": "TAEE11",
+          "name": "TAESA",
+          "isin": "BRTAEECDAM10",
+          "assetClass": "equity",
+          "country": "BR",
+          "sector": "Utilities",
+          "weightPercent": 7.4321
+        }
+      ],
+      "summary": {
+        "countries": [
+          {
+            "country": "BR",
+            "countryName": "Brasil",
+            "weightPercent": 100
+          }
+        ],
+        "sectors": [
+          {
+            "sector": "Utilities",
+            "weightPercent": 100
+          }
+        ],
+        "sectorCoveragePercent": 100
+      },
+      "pagination": {
+        "page": 1,
+        "limit": 500,
+        "totalItems": 1,
+        "totalPages": 1,
+        "hasNextPage": false
+      }
+    },
+    {
+      "symbol": "SMLL",
+      "name": "Índice Small Cap",
+      "approximated": true,
+      "trackingFund": {
+        "symbol": "SMAL11",
+        "cnpj": "10406511000161",
+        "name": "ISHARES SMALL CAP"
+      },
+      "referenceDate": "2026-10-31",
+      "holdingsCount": 1,
+      "holdings": [
+        {
+          "rank": 1,
+          "symbol": "CURY3",
+          "name": "CURY CONSTRUTORA",
+          "isin": "BRCURYACNOR3",
+          "assetClass": "equity",
+          "country": "BR",
+          "sector": "Consumer Durables",
+          "weightPercent": 4.2013
+        }
+      ],
+      "summary": {
+        "countries": [
+          {
+            "country": "BR",
+            "countryName": "Brasil",
+            "weightPercent": 100
+          }
+        ],
+        "sectors": [
+          {
+            "sector": "Consumer Durables",
+            "weightPercent": 100
+          }
+        ],
+        "sectorCoveragePercent": 100
+      },
+      "pagination": {
+        "page": 1,
+        "limit": 500,
+        "totalItems": 1,
+        "totalPages": 1,
+        "hasNextPage": false
+      }
+    },
+    {
+      "symbol": "IBXX",
+      "name": "Índice Brasil 100",
+      "approximated": true,
+      "trackingFund": {
+        "symbol": "BRIX11",
+        "cnpj": "10406511000161",
+        "name": "ISHARES IBRX"
+      },
+      "referenceDate": "2026-10-31",
+      "holdingsCount": 1,
+      "holdings": [
+        {
+          "rank": 1,
+          "symbol": "ITUB4",
+          "name": "ITAU UNIBANCO",
+          "isin": "BRITUBACNPR1",
+          "assetClass": "equity",
+          "country": "BR",
+          "sector": "Finance",
+          "weightPercent": 6.1178
+        }
+      ],
+      "summary": {
+        "countries": [
+          {
+            "country": "BR",
+            "countryName": "Brasil",
+            "weightPercent": 100
+          }
+        ],
+        "sectors": [
+          {
+            "sector": "Finance",
+            "weightPercent": 100
+          }
+        ],
+        "sectorCoveragePercent": 100
+      },
+      "pagination": {
+        "page": 1,
+        "limit": 500,
+        "totalItems": 1,
+        "totalPages": 1,
+        "hasNextPage": false
+      }
+    }
+  ],
+  "requestedAt": "2026-11-12T19:00:00.000Z",
+  "took": 8
+}

@@ -1,0 +1,114 @@
+{
+  "results": [
+    {
+      "symbol": "^BVSP",
+      "requestedSymbol": "^BVSP",
+      "historicalDataPrice": [
+        {
+          "date": 1515196800,
+          "open": 76500.1,
+          "high": 77200.5,
+          "low": 76300.2,
+          "close": 77000.3,
+          "volume": 0,
+          "adjustedClose": 77000.3,
+          "rawOpen": 76500.1,
+          "rawHigh": 77200.5,
+          "rawLow": 76300.2,
+          "rawClose": 77000.3
+        },
+        {
+          "date": 1515456000,
+          "open": 77020.4,
+          "high": 77900.7,
+          "low": 76900.8,
+          "close": 77750.6,
+          "volume": 0,
+          "adjustedClose": 77750.6,
+          "rawOpen": 77020.4,
+          "rawHigh": 77900.7,
+          "rawLow": 76900.8,
+          "rawClose": 77750.6
+        }
+      ]
+    },
+    {
+      "symbol": "IFIX",
+      "requestedSymbol": "IFIX",
+      "historicalDataPrice": [
+        {
+          "date": 1515196800,
+          "open": null,
+          "high": null,
+          "low": null,
+          "close": 3010.5,
+          "volume": null,
+          "adjustedClose": 3010.5,
+          "rawOpen": null,
+          "rawHigh": null,
+          "rawLow": null,
+          "rawClose": null
+        }
+      ]
+    },
+    {
+      "symbol": "IDIV",
+      "requestedSymbol": "IDIV",
+      "historicalDataPrice": [
+        {
+          "date": 1515196800,
+          "open": null,
+          "high": null,
+          "low": null,
+          "close": 41250.8,
+          "volume": null,
+          "adjustedClose": 41250.8,
+          "rawOpen": null,
+          "rawHigh": null,
+          "rawLow": null,
+          "rawClose": null
+        }
+      ]
+    },
+    {
+      "symbol": "SMLL",
+      "requestedSymbol": "SMLL",
+      "historicalDataPrice": [
+        {
+          "date": 1515196800,
+          "open": null,
+          "high": null,
+          "low": null,
+          "close": 2875.4,
+          "volume": null,
+          "adjustedClose": 2875.4,
+          "rawOpen": null,
+          "rawHigh": null,
+          "rawLow": null,
+          "rawClose": null
+        }
+      ]
+    },
+    {
+      "symbol": "IBXX",
+      "requestedSymbol": "IBXX",
+      "historicalDataPrice": [
+        {
+          "date": 1515196800,
+          "open": null,
+          "high": null,
+          "low": null,
+          "close": 33540.9,
+          "volume": null,
+          "adjustedClose": 33540.9,
+          "rawOpen": null,
+          "rawHigh": null,
+          "rawLow": null,
+          "rawClose": null
+        }
+      ]
+    }
+  ],
+  "requestedAt": "2026-12-13T00:00:00.000Z",
+  "took": 12
+}

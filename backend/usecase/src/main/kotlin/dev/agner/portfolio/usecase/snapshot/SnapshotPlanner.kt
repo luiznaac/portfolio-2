@@ -9,12 +9,12 @@ import kotlinx.datetime.LocalDate
 // The dataset plan for the snapshot. Pure and deterministic: the same universe and run date always
 // yield the same ordered chunks, so a re-run addresses exactly the chunks a prior run wrote. This
 // slice plans the token-free stock list, the stock quote snapshot, the daily price and dividend
-// series for stocks and FIIs, the ticker renames, the fundamentals families — the core statements as
-// a full history since the 2009 floor, the extended fundamentals as a current snapshot — the
-// discovered Tesouro Direto current curves and per-title rate history, and the six datasets of each
-// verified off-exchange fund. A fund the screener did not cover is absent from the plan (kept only
-// in the universe's surfaced status); the FII indicator and index datasets are later slices and
-// deliberately absent here.
+// series for stocks and FIIs, the five index codes' daily history and their composition, the ticker
+// renames, the fundamentals families — the core statements as a full history since the 2009 floor,
+// the extended fundamentals as a current snapshot — the discovered Tesouro Direto current curves and
+// per-title rate history, and the six datasets of each verified off-exchange fund. A fund the
+// screener did not cover is absent from the plan (kept only in the universe's surfaced status); the
+// FII indicator datasets are a later slice and deliberately absent here.
 class SnapshotPlanner(private val batchSize: Int = DEFAULT_BATCH_SIZE) {
 
     fun plan(universe: SnapshotUniverse, today: LocalDate): List<SnapshotChunk> = buildList {
@@ -31,6 +31,11 @@ class SnapshotPlanner(private val batchSize: Int = DEFAULT_BATCH_SIZE) {
             symbolChunks(universe.stocks, STOCK_DIVIDENDS_DATASET, STOCK_DIVIDENDS_ENDPOINT, today, RAW_PARAMS),
         )
         addAll(symbolChunks(universe.fiis, FII_DIVIDENDS_DATASET, FII_DIVIDENDS_ENDPOINT, today, emptyMap()))
+        // The five index codes share the stock history endpoint for their daily series (`^BVSP` full
+        // OHLC, the rest close-only), windowed and batched like the stock prices; the composition is
+        // a single raw request for all five.
+        addAll(symbolChunks(universe.indexes, INDEX_PRICES_DATASET, STOCK_PRICES_ENDPOINT, today, DAILY_PRICE_PARAMS))
+        addAll(indexCompositionChunks(universe.indexes))
         add(SnapshotChunk(dataset = RENAMES_DATASET, endpoint = RENAMES_ENDPOINT, params = windowParams(today)))
         for (endpoint in CORE_FUNDAMENTALS) {
             addAll(
@@ -49,6 +54,26 @@ class SnapshotPlanner(private val batchSize: Int = DEFAULT_BATCH_SIZE) {
             addAll(fundChunks(fund))
         }
     }
+
+    // The five index codes' composition in one raw request (well under brapi's 20-symbol cap),
+    // asking for a full holdings page so a single file captures each index's portfolio. brapi's
+    // composition endpoint addresses ^BVSP by its B3 index code IBOV (the history endpoint keeps the
+    // `^BVSP` ticker); the other four codes already match. Skipped when discovery found no indexes.
+    private fun indexCompositionChunks(indexes: List<String>): List<SnapshotChunk> {
+        if (indexes.isEmpty()) return emptyList()
+        return listOf(
+            SnapshotChunk(
+                dataset = INDEX_COMPOSITION_DATASET,
+                endpoint = INDEX_COMPOSITION_ENDPOINT,
+                params = mapOf(
+                    SYMBOLS_PARAM to indexes.joinToString(separator = ",") { compositionCode(it) },
+                    LIMIT_PARAM to INDEX_COMPOSITION_LIMIT,
+                ),
+            ),
+        )
+    }
+
+    private fun compositionCode(index: String) = if (index == IBOV_HISTORY_CODE) IBOV_COMPOSITION_CODE else index
 
     // The current Tesouro Direto curves: the full title list with its latest rates/prices, then the
     // current indicators and the daily rate history per title, both batched 20 titles per request.
@@ -177,6 +202,13 @@ class SnapshotPlanner(private val batchSize: Int = DEFAULT_BATCH_SIZE) {
         const val FII_DIVIDENDS_ENDPOINT = "api/v2/fii/dividends"
         const val RENAMES_DATASET = "ticker-renames"
         const val RENAMES_ENDPOINT = "api/v2/tickers/renames"
+
+        const val INDEX_PRICES_DATASET = "index-prices"
+        const val INDEX_COMPOSITION_DATASET = "index-composition"
+        const val INDEX_COMPOSITION_ENDPOINT = "api/v2/indexes/composition"
+        const val INDEX_COMPOSITION_LIMIT = "500"
+        const val IBOV_HISTORY_CODE = "^BVSP"
+        const val IBOV_COMPOSITION_CODE = "IBOV"
 
         const val TREASURY_LIST_DATASET = "treasury-list"
         const val TREASURY_LIST_ENDPOINT = "api/v2/treasury/list"

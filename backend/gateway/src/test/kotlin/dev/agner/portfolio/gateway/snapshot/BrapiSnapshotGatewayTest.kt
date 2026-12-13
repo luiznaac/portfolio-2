@@ -175,6 +175,31 @@ class BrapiSnapshotGatewayTest : StringSpec({
         }
     }
 
+    "pins the index history symbols and composition params against the committed fixtures" {
+        val cases = listOf(
+            EndpointCase(
+                endpoint = "api/v2/stocks/historical",
+                params = mapOf(
+                    "symbols" to "^BVSP,IFIX,IDIV,SMLL,IBXX",
+                    "startDate" to "2018-01-01",
+                    "endDate" to "2026-12-13",
+                    "interval" to "1d",
+                    "includeRaw" to "true",
+                ),
+                fixture = "brapi/index-historical.json",
+            ),
+            EndpointCase(
+                endpoint = "api/v2/indexes/composition",
+                params = mapOf("symbols" to "IBOV,IFIX,IDIV,SMLL,IBXX", "limit" to "500"),
+                fixture = "brapi/index-composition.json",
+            ),
+        )
+
+        for (case in cases) {
+            assertPinned(case)
+        }
+    }
+
     "pins the Tesouro Direto endpoints' URLs, params and bearer and returns the raw bytes unchanged" {
         val treasurySymbols = "tesouro-selic-01032031,tesouro-ipca-15082040"
         val cases = listOf(
