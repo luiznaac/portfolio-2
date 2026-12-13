@@ -11,4 +11,7 @@ dependencies {
     testImplementation(libs.opentelemetry.sdk.testing)
 
     testFixturesImplementation(libs.bundles.testDependencies)
+    testFixturesImplementation(libs.logback.classic)
+    testFixturesImplementation(libs.opentelemetry.api)
+    testFixturesImplementation(libs.opentelemetry.sdk.testing)
 }

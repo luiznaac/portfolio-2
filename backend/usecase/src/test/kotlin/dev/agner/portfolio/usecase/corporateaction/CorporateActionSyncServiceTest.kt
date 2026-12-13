@@ -1,10 +1,15 @@
 package dev.agner.portfolio.usecase.corporateaction
 
+import ch.qos.logback.classic.Level
+import ch.qos.logback.classic.Logger
+import dev.agner.portfolio.usecase.TelemetryFixture
 import dev.agner.portfolio.usecase.buy
 import dev.agner.portfolio.usecase.catalog.CatalogService
 import dev.agner.portfolio.usecase.catalog.model.AssetClass
 import dev.agner.portfolio.usecase.catalog.model.AssetKind
 import dev.agner.portfolio.usecase.catalog.model.CatalogEntry
+import dev.agner.portfolio.usecase.commons.BusinessAttributes
+import dev.agner.portfolio.usecase.commons.BusinessTelemetry
 import dev.agner.portfolio.usecase.corporateaction.gateway.BrapiFetch
 import dev.agner.portfolio.usecase.corporateaction.gateway.BrapiIncome
 import dev.agner.portfolio.usecase.corporateaction.gateway.BrapiRename
@@ -40,6 +45,7 @@ import io.mockk.coVerify
 import io.mockk.mockk
 import io.mockk.slot
 import kotlinx.datetime.LocalDate
+import org.slf4j.LoggerFactory
 import java.math.BigDecimal
 import java.time.Clock
 import java.time.Instant
@@ -443,6 +449,22 @@ class CorporateActionSyncServiceTest : StringSpec({
         shouldThrow<BrapiSyncException> { service.sync() }
 
         coVerify(exactly = 0) { syncs.save(any()) }
+    }
+
+    "logs one brapi.sync event with the run counts through the lane attribute keys" {
+        val fixture = TelemetryFixture()
+        val events = fixture.capture(LoggerFactory.getLogger(CorporateActionSyncService::class.java) as Logger)
+        try {
+            service.sync()
+
+            val event = events.list.single { it.message == BusinessTelemetry.BRAPI_SYNC }
+            event.level shouldBe Level.INFO
+            event.mdcPropertyMap[BusinessAttributes.BRAPI_TICKER_COUNT] shouldBe "2"
+            event.mdcPropertyMap[BusinessAttributes.BRAPI_APPLIED] shouldBe "0"
+            event.mdcPropertyMap[BusinessAttributes.BRAPI_FAILED_COUNT] shouldBe "0"
+        } finally {
+            fixture.close()
+        }
     }
 
     "an empty ledger makes no provider call" {
