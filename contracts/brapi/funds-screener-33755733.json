@@ -1,0 +1,36 @@
+{
+  "results": [
+    {
+      "cnpj": "33755733000195",
+      "formattedCnpj": "33.755.733/0001-95",
+      "name": "TREND PRÉ-FIXADO XP SEGUROS PREV FUNDO DE INVESTIMENTO EM COTAS RENDA FIXA RESPONSABILIDADE LIMITADA",
+      "legalName": "TREND PRÉ-FIXADO XP SEGUROS PREV FUNDO DE INVESTIMENTO EM COTAS RENDA FIXA RESPONSABILIDADE LIMITADA",
+      "assetType": "fif",
+      "classification": "Renda Fixa",
+      "anbimaClassification": "Previdência RF Indexados",
+      "managerName": "XP ALLOCATION ASSET MANAGEMENT LTDA",
+      "administratorName": "XP SERVIÇOS FINANCEIROS DTVM Ltda.",
+      "navDate": "2026-12-10",
+      "metrics": {
+        "navPerShare": 1.70561578,
+        "returnDay": 0.000898,
+        "return1m": 0.025827,
+        "returnYtd": 0.108718,
+        "return12m": 0.117273,
+        "return36m": 0.334634,
+        "equity": 198627163.83,
+        "totalInvestors": 1,
+        "netFlow1m": 11748737.65
+      }
+    }
+  ],
+  "pagination": {
+    "page": 1,
+    "limit": 20,
+    "totalItems": 1,
+    "totalPages": 1,
+    "hasNextPage": false
+  },
+  "requestedAt": "2026-12-13T17:36:19.157Z",
+  "took": 95
+}
