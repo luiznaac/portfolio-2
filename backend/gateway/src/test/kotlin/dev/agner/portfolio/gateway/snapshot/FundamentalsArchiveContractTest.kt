@@ -16,9 +16,13 @@ import io.ktor.client.request.HttpRequestData
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.runBlocking
+import kotlinx.datetime.LocalDate
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneOffset
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.zip.GZIPInputStream
 
@@ -39,7 +43,7 @@ class FundamentalsArchiveContractTest : StringSpec({
             val gateway = BrapiSnapshotGateway(client, HOST, TOKEN)
 
             val report = runBlocking {
-                BrapiSnapshotService(gateway, FileArchiveStore(root)).run()
+                BrapiSnapshotService(gateway, FileArchiveStore(root), clock = CLOCK).run()
             }
 
             report.failures.shouldBeEmpty()
@@ -61,7 +65,8 @@ class FundamentalsArchiveContractTest : StringSpec({
                 request.url.parameters[SYMBOLS_PARAM] shouldBe symbols
             }
 
-            val planned = SnapshotPlanner().plan(report.universe).filter { it.dataset.startsWith(FUNDAMENTALS_PREFIX) }
+            val planned = SnapshotPlanner().plan(report.universe, RUN_DATE)
+                .filter { it.dataset.startsWith(FUNDAMENTALS_PREFIX) }
             val archived = manifest(root).chunks
                 .filter { it.dataset.startsWith(FUNDAMENTALS_PREFIX) }
                 .associateBy { it.dataset }
@@ -80,6 +85,9 @@ class FundamentalsArchiveContractTest : StringSpec({
         }
     }
 })
+
+private val CLOCK: Clock = Clock.fixed(Instant.parse("2026-12-13T10:00:00Z"), ZoneOffset.UTC)
+private val RUN_DATE = LocalDate(2026, 12, 13)
 
 private const val HOST = "https://brapi.dev"
 private const val TOKEN = "secret"
@@ -119,6 +127,9 @@ private fun fixtureBytes(path: String): ByteArray = when {
     path in FUNDAMENTALS_FIXTURES -> fixtureFile(FUNDAMENTALS_FIXTURES.getValue(path)).readBytes()
     path == "api/quote/list" -> fixtureFile("quote-list.json").readBytes()
     path == "api/v2/stocks/quote" -> fixtureFile("stocks-quote.json").readBytes()
+    path == "api/v2/stocks/historical" -> fixtureFile("stocks-historical.json").readBytes()
+    path == "api/v2/stocks/dividends" -> fixtureFile("stock-dividends.json").readBytes()
+    path == "api/v2/tickers/renames" -> fixtureFile("ticker-renames.json").readBytes()
     path == "api/v2/fii/list" -> """{"fiis":[],"pagination":{"hasNextPage":false}}""".toByteArray()
     path == "api/v2/funds/screener" -> fixtureFile("funds-screener-empty.json").readBytes()
     else -> error("no fixture for $path")

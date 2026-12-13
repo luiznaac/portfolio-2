@@ -14,6 +14,10 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.datetime.LocalDate
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneOffset
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicInteger
@@ -22,7 +26,7 @@ class BrapiSnapshotServiceTest : StringSpec({
 
     "archives every planned chunk and reports the totals" {
         val universe = universe(stockCount = 21)
-        val planned = SnapshotPlanner().plan(universe)
+        val planned = SnapshotPlanner().plan(universe, RUN_DATE)
         val source = FakeSource(universe) { _, _, _ -> byteArrayOf(1, 2, 3) }
         val store = FakeStore()
 
@@ -37,9 +41,24 @@ class BrapiSnapshotServiceTest : StringSpec({
         store.savedKeys shouldHaveSize planned.size
     }
 
+    "windows the market-history chunks at the injected run date" {
+        val universe = universe(stockCount = 1)
+        val source = FakeSource(universe) { _, _, _ -> byteArrayOf(1) }
+        val store = FakeStore()
+
+        runBlocking { service(source, store).run() }
+
+        val prices = store.savedChunks.values.filter { it.dataset == "stock-prices" }.single()
+        prices.params["startDate"] shouldBe "2018-01-01"
+        prices.params["endDate"] shouldBe "2026-12-13"
+        val renames = store.savedChunks.values.filter { it.dataset == "ticker-renames" }.single()
+        renames.params["startDate"] shouldBe "2018-01-01"
+        renames.params["endDate"] shouldBe "2026-12-13"
+    }
+
     "resumes by skipping chunks a prior run completed and fetching nothing for them" {
         val universe = universe(stockCount = 21)
-        val planned = SnapshotPlanner().plan(universe)
+        val planned = SnapshotPlanner().plan(universe, RUN_DATE)
         val source = FakeSource(universe) { _, _, _ -> byteArrayOf(1) }
         val store = FakeStore(preComplete = planned.take(2).map { it.key }.toSet())
 
@@ -53,8 +72,8 @@ class BrapiSnapshotServiceTest : StringSpec({
     "retries a transient failure up to the budget then succeeds" {
         val universe = singleChunkUniverse()
         val delays = mutableListOf<Long>()
-        val source = FakeSource(universe) { attempt, _, _ ->
-            if (attempt < 3) throw SnapshotFetchException("boom", status = 503)
+        val source = FakeSource(universe) { attempt, endpoint, _ ->
+            if (endpoint == STOCK_LIST_ENDPOINT && attempt < 3) throw SnapshotFetchException("boom", status = 503)
             byteArrayOf(7)
         }
 
@@ -62,7 +81,7 @@ class BrapiSnapshotServiceTest : StringSpec({
             service(source, FakeStore(), maxAttempts = 3, sleeper = { delays += it }).run()
         }
 
-        report.chunksFetched shouldBe 1
+        report.chunksFetched shouldBe 2
         source.attempts(STOCK_LIST_ENDPOINT) shouldBe 3
         delays shouldBe listOf(500L, 1_000L)
     }
@@ -70,8 +89,10 @@ class BrapiSnapshotServiceTest : StringSpec({
     "honours the Retry-After header on a 429" {
         val universe = singleChunkUniverse()
         val delays = mutableListOf<Long>()
-        val source = FakeSource(universe) { attempt, _, _ ->
-            if (attempt == 1) throw SnapshotFetchException("slow down", status = 429, retryAfterSeconds = 2)
+        val source = FakeSource(universe) { attempt, endpoint, _ ->
+            if (endpoint == STOCK_LIST_ENDPOINT && attempt == 1) {
+                throw SnapshotFetchException("slow down", status = 429, retryAfterSeconds = 2)
+            }
             byteArrayOf(7)
         }
 
@@ -93,12 +114,15 @@ class BrapiSnapshotServiceTest : StringSpec({
 
         source.discoverCalls.get() shouldBe 2
         delays shouldBe listOf(1_000L)
-        report.chunksFetched shouldBe 1
+        report.chunksFetched shouldBe 2
     }
 
     "records a chunk that keeps failing after the budget and reports an unclean run" {
         val universe = singleChunkUniverse()
-        val source = FakeSource(universe) { _, _, _ -> throw SnapshotFetchException("down", status = 503) }
+        val source = FakeSource(universe) { _, endpoint, _ ->
+            if (endpoint == STOCK_LIST_ENDPOINT) throw SnapshotFetchException("down", status = 503)
+            byteArrayOf(1)
+        }
         val store = FakeStore()
 
         val report = runBlocking { service(source, store, maxAttempts = 3).run() }
@@ -113,7 +137,10 @@ class BrapiSnapshotServiceTest : StringSpec({
     "does not retry a non-retryable auth rejection" {
         val universe = singleChunkUniverse()
         val delays = mutableListOf<Long>()
-        val source = FakeSource(universe) { _, _, _ -> throw SnapshotFetchException("forbidden", status = 403) }
+        val source = FakeSource(universe) { _, endpoint, _ ->
+            if (endpoint == STOCK_LIST_ENDPOINT) throw SnapshotFetchException("forbidden", status = 403)
+            byteArrayOf(1)
+        }
 
         val report = runBlocking {
             service(source, FakeStore(), maxAttempts = 4, sleeper = { delays += it }).run()
@@ -160,6 +187,8 @@ class BrapiSnapshotServiceTest : StringSpec({
 })
 
 private const val STOCK_LIST_ENDPOINT = SnapshotPlanner.STOCK_LIST_ENDPOINT
+private val RUN_DATE = LocalDate(2026, 12, 13)
+private val FIXED_CLOCK: Clock = Clock.fixed(Instant.parse("2026-12-13T10:00:00Z"), ZoneOffset.UTC)
 
 private fun service(
     source: IBrapiSnapshotSource,
@@ -173,6 +202,7 @@ private fun service(
     concurrency = concurrency,
     maxAttempts = maxAttempts,
     sleeper = sleeper,
+    clock = FIXED_CLOCK,
 )
 
 private fun universe(stockCount: Int) = SnapshotUniverse(
@@ -230,6 +260,7 @@ private class FakeStore(preComplete: Set<String> = emptySet()) : IArchiveStore {
 
     private val complete = ConcurrentHashMap.newKeySet<String>().apply { addAll(preComplete) }
     private val saved = ConcurrentHashMap<String, ByteArray>()
+    val savedChunks = ConcurrentHashMap<String, SnapshotChunk>()
     val failures = ConcurrentHashMap<String, String>()
 
     val savedKeys: Set<String> get() = saved.keys
@@ -238,6 +269,7 @@ private class FakeStore(preComplete: Set<String> = emptySet()) : IArchiveStore {
 
     override suspend fun save(chunk: SnapshotChunk, bytes: ByteArray) {
         saved[chunk.key] = bytes
+        savedChunks[chunk.key] = chunk
         complete += chunk.key
     }
 
