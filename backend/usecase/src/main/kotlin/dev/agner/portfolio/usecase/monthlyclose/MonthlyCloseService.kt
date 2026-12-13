@@ -1,8 +1,12 @@
 package dev.agner.portfolio.usecase.monthlyclose
 
 import dev.agner.portfolio.usecase.catalog.model.AssetClass
+import dev.agner.portfolio.usecase.commons.BusinessAttributes
+import dev.agner.portfolio.usecase.commons.BusinessTelemetry
 import dev.agner.portfolio.usecase.commons.defaultScale
 import dev.agner.portfolio.usecase.commons.endDate
+import dev.agner.portfolio.usecase.commons.event
+import dev.agner.portfolio.usecase.commons.logger
 import dev.agner.portfolio.usecase.configuration.ITransactionTemplate
 import dev.agner.portfolio.usecase.corporateaction.CorporateActionCalculator
 import dev.agner.portfolio.usecase.corporateaction.model.CorporateAction
@@ -37,6 +41,7 @@ import dev.agner.portfolio.usecase.strategy.model.StrategyKind
 import dev.agner.portfolio.usecase.strategy.repository.IStrategyRepository
 import dev.agner.portfolio.usecase.tax.StockTaxService
 import dev.agner.portfolio.usecase.tax.model.StockTaxReport
+import io.opentelemetry.api.metrics.Meter
 import kotlinx.datetime.YearMonth
 import org.springframework.stereotype.Service
 import java.math.BigDecimal
@@ -59,7 +64,15 @@ class MonthlyCloseService(
     private val quotes: QuoteService,
     private val snapshots: ISnapshotRepository,
     private val transaction: ITransactionTemplate,
+    meter: Meter,
 ) {
+
+    private val log = logger()
+
+    private val closes = meter.counterBuilder(BusinessTelemetry.MONTH_CLOSED)
+        .setDescription("Monthly closes that persisted their snapshot")
+        .setUnit(BusinessTelemetry.UNIT_EVENTS)
+        .build()
 
     // Null when no month is open — the edge maps that to the 404 the current-month reads promise.
     suspend fun closeCurrent(): Snapshot? {
@@ -73,7 +86,19 @@ class MonthlyCloseService(
         val pending = refreshed.transfers.filter { it.status == TransferStatus.PENDING }
         if (pending.isNotEmpty()) throw PendingTransfersException(pending)
 
-        return transaction.execute { closeLocked(current) }
+        val snapshot = transaction.execute { closeLocked(current) } ?: return null
+        recordClosed(snapshot)
+        return snapshot
+    }
+
+    // A refusal or a null return reaches none of this: the signal rides the committed close only.
+    private fun recordClosed(snapshot: Snapshot) {
+        closes.add(1)
+        log.event(
+            BusinessTelemetry.MONTH_CLOSED,
+            BusinessAttributes.MONTH_PERIOD to snapshot.state.period,
+            BusinessAttributes.MONTH_HOLDING_COUNT to snapshot.state.holdings.size,
+        )
     }
 
     // Runs inside the close's transaction: re-reads the inbox under it so a concurrent refresh cannot

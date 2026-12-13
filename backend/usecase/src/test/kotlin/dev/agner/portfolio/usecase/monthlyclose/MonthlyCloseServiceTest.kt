@@ -1,8 +1,13 @@
 package dev.agner.portfolio.usecase.monthlyclose
 
+import ch.qos.logback.classic.Level
+import ch.qos.logback.classic.Logger
+import dev.agner.portfolio.usecase.TelemetryFixture
 import dev.agner.portfolio.usecase.catalog.CatalogService
 import dev.agner.portfolio.usecase.catalog.model.AssetClass
 import dev.agner.portfolio.usecase.closeStateFixture
+import dev.agner.portfolio.usecase.commons.BusinessAttributes
+import dev.agner.portfolio.usecase.commons.BusinessTelemetry
 import dev.agner.portfolio.usecase.configuration.ITransactionTemplate
 import dev.agner.portfolio.usecase.corporateaction.model.CorporateAction
 import dev.agner.portfolio.usecase.corporateaction.model.CorporateActionKind
@@ -69,15 +74,19 @@ import dev.agner.portfolio.usecase.tickerAliases
 import dev.agner.portfolio.usecase.transferProposal
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
+import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.shouldBe
 import io.mockk.clearAllMocks
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
 import io.mockk.slot
+import io.opentelemetry.api.OpenTelemetry
+import io.opentelemetry.api.metrics.Meter
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.YearMonth
+import org.slf4j.LoggerFactory
 import java.math.BigDecimal
 
 // The close's orchestration seam: refresh the plan first (it decides the sub-threshold transfers),
@@ -95,7 +104,7 @@ class MonthlyCloseServiceTest : StringSpec({
     val corporateActions = mockk<ICorporateActionRepository>(relaxed = true)
     val quotes = mockk<QuoteService>(relaxed = true)
     val snapshots = mockk<ISnapshotRepository>(relaxed = true)
-    val service = MonthlyCloseService(
+    fun buildService(meter: Meter) = MonthlyCloseService(
         months = months,
         orders = orders,
         allocations = allocations,
@@ -108,7 +117,9 @@ class MonthlyCloseServiceTest : StringSpec({
         quotes = quotes,
         snapshots = snapshots,
         transaction = immediateTransactions,
+        meter = meter,
     )
+    val service = buildService(OpenTelemetry.noop().meterBuilder("test").build())
 
     beforeTest {
         clearAllMocks()
@@ -137,6 +148,46 @@ class MonthlyCloseServiceTest : StringSpec({
 
         coVerify(exactly = 0) { orders.refresh() }
         coVerify(exactly = 0) { snapshots.save(any(), any()) }
+    }
+
+    "records one month.closed counter and one INFO event on a successful close" {
+        val fixture = TelemetryFixture()
+        val events = fixture.capture(LoggerFactory.getLogger(MonthlyCloseService::class.java) as Logger)
+        val state = slot<CloseState>()
+        coEvery { snapshots.save(month.id, capture(state)) } answers {
+            Snapshot(id = 1, monthId = month.id, state = state.captured, createdAt = closedAt)
+        }
+        try {
+            buildService(fixture.meter).closeCurrent()!!.id shouldBe 1
+
+            fixture.metric(BusinessTelemetry.MONTH_CLOSED).longSumData.points.single().value shouldBe 1
+            val event = events.list.single { it.message == BusinessTelemetry.MONTH_CLOSED }
+            event.level shouldBe Level.INFO
+            event.mdcPropertyMap[BusinessAttributes.MONTH_PERIOD] shouldBe "2026-10"
+            event.mdcPropertyMap[BusinessAttributes.MONTH_HOLDING_COUNT] shouldBe "2"
+        } finally {
+            fixture.close()
+        }
+    }
+
+    "records no month.closed signal on a refusal or a null return" {
+        val fixture = TelemetryFixture()
+        val events = fixture.capture(LoggerFactory.getLogger(MonthlyCloseService::class.java) as Logger)
+        val subject = buildService(fixture.meter)
+        try {
+            coEvery { orders.refresh() } returns orderList(
+                transfers = listOf(transferProposal(7, TransferStatus.PENDING)),
+            )
+            shouldThrow<PendingTransfersException> { subject.closeCurrent() }
+
+            coEvery { months.fetchCurrent() } returns null
+            subject.closeCurrent() shouldBe null
+
+            events.list.filter { it.message == BusinessTelemetry.MONTH_CLOSED }.shouldBeEmpty()
+            fixture.metrics().filter { it.name == BusinessTelemetry.MONTH_CLOSED }.shouldBeEmpty()
+        } finally {
+            fixture.close()
+        }
     }
 
     "refuses an out-of-order month before the refresh writes" {
