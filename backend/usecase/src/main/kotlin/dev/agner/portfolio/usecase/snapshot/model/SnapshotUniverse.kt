@@ -12,16 +12,29 @@ sealed interface SnapshotFund {
     data class Unresolved(override val cnpj: String) : SnapshotFund
 }
 
-// The B3 catalog a snapshot covers: the token-free stock list, the FII list, the fixed index set
-// and the named funds. The symbol lists are sorted and deduplicated by the adapter so the derived
-// chunk keys are deterministic across runs.
+// brapi addresses a fund by its bare 14-digit CNPJ on every funds endpoint; the screener answers the
+// punctuated form, so the digits are derived here rather than in each request.
+val SnapshotFund.cnpjDigits: String
+    get() = cnpj.filter { it.isDigit() }
+
+// The B3 catalog a snapshot covers: the token-free stock list, the FII list, the discovered Tesouro
+// Direto titles, the fixed index set and the named funds. The symbol lists are sorted and
+// deduplicated by the adapter so the derived chunk keys are deterministic across runs.
 data class SnapshotUniverse(
     val stocks: List<String>,
     val fiis: List<String>,
     val indexes: List<String>,
     val funds: List<SnapshotFund>,
+    val treasurySymbols: List<String> = emptyList(),
 ) {
     val uncoveredFunds: List<SnapshotFund.Unresolved> = funds.filterIsInstance<SnapshotFund.Unresolved>()
+
+    // The funds whose datasets the plan archives: a fund the screener did not cover is absent from
+    // the archive, kept only in the report as a surfaced status. Sorted by CNPJ so a re-run keys the
+    // same chunks.
+    val archivedFunds: List<SnapshotFund.Resolved> = funds
+        .filterIsInstance<SnapshotFund.Resolved>()
+        .sortedBy { it.cnpjDigits }
 
     // The symbols the quote snapshot batches: the stock and FII catalog, deduplicated and sorted so
     // a re-run addresses the exact chunks a prior run wrote.

@@ -8,6 +8,7 @@ import dev.agner.portfolio.usecase.snapshot.model.SnapshotFund
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
+import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.ktor.client.engine.mock.MockRequestHandleScope
@@ -43,10 +44,20 @@ class BrapiSnapshotGatewayTest : StringSpec({
         universe.funds.map { it.cnpj } shouldBe listOf("22.963.439/0001-52", "33.755.733/0001-95")
         universe.funds.all { it is SnapshotFund.Resolved } shouldBe true
         (universe.funds.first() as SnapshotFund.Resolved).name shouldContain "TREND OURO"
+        universe.treasurySymbols shouldBe listOf(
+            "tesouro-ipca-15082040",
+            "tesouro-prefixado-01012029",
+            "tesouro-selic-01032031",
+        )
 
         val screener = requests.filter { it.url.encodedPath == "/api/v2/funds/screener" }
         screener.map { it.url.parameters["search"] } shouldBe listOf("22.963.439", "33.755.733")
         screener.forEach { it.url.parameters["assetType"] shouldBe "unlisted" }
+
+        val treasury = requests.filter { it.url.encodedPath == "/api/v2/treasury/list" }
+        treasury shouldHaveSize 1
+        treasury.single().headers[HttpHeaders.Authorization] shouldBe "Bearer $TOKEN"
+        treasury.single().url.parameters["limit"] shouldBe "100"
     }
 
     "paginates the FII list and pins the bearer on its requests" {
@@ -113,7 +124,7 @@ class BrapiSnapshotGatewayTest : StringSpec({
 
     "pins each market-history request's URL, params and bearer against its committed fixture" {
         val cases = listOf(
-            HistoryCase(
+            EndpointCase(
                 fixture = "brapi/stocks-historical.json",
                 endpoint = "api/v2/stocks/historical",
                 params = mapOf(
@@ -124,7 +135,7 @@ class BrapiSnapshotGatewayTest : StringSpec({
                     "includeRaw" to "true",
                 ),
             ),
-            HistoryCase(
+            EndpointCase(
                 fixture = "brapi/fii-historical.json",
                 endpoint = "api/v2/fii/historical",
                 params = mapOf(
@@ -133,7 +144,7 @@ class BrapiSnapshotGatewayTest : StringSpec({
                     "endDate" to "2026-12-13",
                 ),
             ),
-            HistoryCase(
+            EndpointCase(
                 fixture = "brapi/stock-dividends.json",
                 endpoint = "api/v2/stocks/dividends",
                 params = mapOf(
@@ -143,7 +154,7 @@ class BrapiSnapshotGatewayTest : StringSpec({
                     "includeRaw" to "true",
                 ),
             ),
-            HistoryCase(
+            EndpointCase(
                 fixture = "brapi/fii-dividends.json",
                 endpoint = "api/v2/fii/dividends",
                 params = mapOf(
@@ -152,7 +163,7 @@ class BrapiSnapshotGatewayTest : StringSpec({
                     "endDate" to "2026-12-13",
                 ),
             ),
-            HistoryCase(
+            EndpointCase(
                 fixture = "brapi/ticker-renames.json",
                 endpoint = "api/v2/tickers/renames",
                 params = mapOf("startDate" to "2018-01-01", "endDate" to "2026-12-13"),
@@ -160,21 +171,64 @@ class BrapiSnapshotGatewayTest : StringSpec({
         )
 
         for (case in cases) {
-            val requests = mutableListOf<HttpRequestData>()
-            val expected = fixtureBytes(case.fixture)
-            val payload = gateway { request ->
-                requests += request
-                respond(expected, HttpStatusCode.OK, jsonHeaders())
-            }.fetchRaw(case.endpoint, case.params)
+            assertPinned(case)
+        }
+    }
 
-            withClue(case.fixture) {
-                val request = requests.single()
-                request.url.encodedPath shouldBe "/${case.endpoint}"
-                case.params.forEach { (name, value) -> request.url.parameters[name] shouldBe value }
-                request.headers[HttpHeaders.Authorization] shouldBe "Bearer $TOKEN"
-                payload.status shouldBe 200
-                payload.bytes.contentEquals(expected) shouldBe true
-            }
+    "pins the Tesouro Direto endpoints' URLs, params and bearer and returns the raw bytes unchanged" {
+        val treasurySymbols = "tesouro-selic-01032031,tesouro-ipca-15082040"
+        val cases = listOf(
+            EndpointCase(
+                endpoint = "api/v2/treasury/list",
+                params = mapOf("limit" to "1000"),
+                fixture = "brapi/treasury-list.json",
+            ),
+            EndpointCase(
+                endpoint = "api/v2/treasury/indicators",
+                params = mapOf("symbols" to treasurySymbols),
+                fixture = "brapi/treasury-indicators.json",
+            ),
+            EndpointCase(
+                endpoint = "api/v2/treasury/indicators/history",
+                params = mapOf("symbols" to treasurySymbols, "startDate" to "2018-01-01"),
+                fixture = "brapi/treasury-history.json",
+            ),
+        )
+
+        for (case in cases) {
+            assertPinned(case)
+        }
+    }
+
+    "pins each funds endpoint's URL, params and bearer and returns the raw bytes unchanged" {
+        val cnpj = "22963439000152"
+        val cases = listOf(
+            EndpointCase("api/v2/funds/profile", mapOf("cnpjs" to cnpj), "brapi/funds-profile.json"),
+            EndpointCase("api/v2/funds/indicators", mapOf("cnpjs" to cnpj), "brapi/funds-indicators.json"),
+            EndpointCase(
+                "api/v2/funds/nav/history",
+                mapOf("cnpjs" to cnpj, "startDate" to "2018-01-01", "limit" to "1000"),
+                "brapi/funds-nav-history.json",
+            ),
+            EndpointCase(
+                "api/v2/funds/portfolio",
+                mapOf("cnpjs" to cnpj, "limit" to "1000"),
+                "brapi/funds-portfolio.json",
+            ),
+            EndpointCase(
+                "api/v2/funds/holdings",
+                mapOf("cnpjs" to cnpj, "limit" to "1000"),
+                "brapi/funds-holdings.json",
+            ),
+            EndpointCase(
+                "api/v2/funds/exposure",
+                mapOf("positions" to "$cnpj:100%", "limit" to "1000"),
+                "brapi/funds-exposure.json",
+            ),
+        )
+
+        for (case in cases) {
+            assertPinned(case)
         }
     }
 
@@ -260,16 +314,36 @@ private fun MockRequestHandleScope.discoveryResponse(request: HttpRequestData): 
         request.url.encodedPath == "/api/v2/funds/screener" && parameters["search"] == "33.755.733" ->
             respond(fixtureText("brapi/funds-screener-33755733.json"), HttpStatusCode.OK, jsonHeaders())
 
+        request.url.encodedPath == "/api/v2/treasury/list" ->
+            respond(fixtureText("brapi/treasury-list.json"), HttpStatusCode.OK, jsonHeaders())
+
         else -> respondError(HttpStatusCode.NotFound)
     }
 }
 
-private data class HistoryCase(
-    val fixture: String,
+private data class EndpointCase(
     val endpoint: String,
     val params: Map<String, String>,
+    val fixture: String,
 )
 
+private suspend fun assertPinned(case: EndpointCase) {
+    val requests = mutableListOf<HttpRequestData>()
+    val expected = fixtureBytes(case.fixture)
+    val payload = gateway { request ->
+        requests += request
+        respond(expected, HttpStatusCode.OK, jsonHeaders())
+    }.fetchRaw(case.endpoint, case.params)
+
+    withClue(case.fixture) {
+        val request = requests.single()
+        request.url.encodedPath shouldBe "/${case.endpoint}"
+        case.params.forEach { (name, value) -> request.url.parameters[name] shouldBe value }
+        request.headers[HttpHeaders.Authorization] shouldBe "Bearer $TOKEN"
+        payload.status shouldBe 200
+        payload.bytes.contentEquals(expected) shouldBe true
+    }
+}
 private fun fixtureFile(path: String): File = File(
     System.getProperty("contractsDir")
         ?: error("contractsDir system property is not set; see backend/build.gradle.kts"),
