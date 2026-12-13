@@ -1,6 +1,7 @@
 package dev.agner.portfolio.gateway.snapshot
 
 import dev.agner.portfolio.usecase.snapshot.BrapiSnapshotService
+import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner
 import dev.agner.portfolio.usecase.snapshot.gateway.IBrapiSnapshotSource
 import dev.agner.portfolio.usecase.snapshot.gateway.SnapshotPayload
 import dev.agner.portfolio.usecase.snapshot.model.SnapshotDiscovery
@@ -25,17 +26,19 @@ class SnapshotArchiveResumeTest : StringSpec({
                 funds = emptyList(),
             )
 
+            val planned = SnapshotPlanner().plan(universe)
+
             val firstSource = CountingSource(universe)
             val first = runBlocking { BrapiSnapshotService(firstSource, FileArchiveStore(root)).run() }
 
-            first.chunksFetched shouldBe 2
+            first.chunksFetched shouldBe planned.size
             first.chunksSkipped shouldBe 0
-            firstSource.calls.get() shouldBe 2
+            firstSource.calls.get() shouldBe planned.size
 
             val secondSource = CountingSource(universe)
             val second = runBlocking { BrapiSnapshotService(secondSource, FileArchiveStore(root)).run() }
 
-            second.chunksSkipped shouldBe 2
+            second.chunksSkipped shouldBe planned.size
             second.chunksFetched shouldBe 0
             secondSource.calls.get() shouldBe 0
         } finally {

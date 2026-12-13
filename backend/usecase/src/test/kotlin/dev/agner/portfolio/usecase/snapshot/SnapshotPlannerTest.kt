@@ -1,7 +1,15 @@
 package dev.agner.portfolio.usecase.snapshot
 
+import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.CORE_FUNDAMENTALS
+import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.CURRENT_MODE
+import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.EXTENDED_FUNDAMENTALS
+import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.FUNDAMENTALS_DATASET_PREFIX
+import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.HISTORY_FLOOR
+import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.HISTORY_MODE
+import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.MODE_PARAM
 import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.QUOTES_DATASET
 import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.QUOTES_ENDPOINT
+import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.START_DATE_PARAM
 import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.STOCK_LIST_DATASET
 import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.STOCK_LIST_ENDPOINT
 import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.SYMBOLS_PARAM
@@ -47,6 +55,49 @@ class SnapshotPlannerTest : StringSpec({
         val symbols = chunks.filter { it.dataset == QUOTES_DATASET }
             .flatMap { it.params[SYMBOLS_PARAM]!!.split(",") }
         SnapshotDiscovery.DEFAULT_INDEXES.any { it in symbols } shouldBe false
+    }
+
+    "plans every core fundamental with mode=history over a window starting at the 2009 floor" {
+        val chunks = SnapshotPlanner().plan(universe(stockCount = 21))
+
+        val core = chunks.filter { it.endpoint in CORE_FUNDAMENTALS }
+        core.map { it.endpoint }.distinct().sorted() shouldBe CORE_FUNDAMENTALS.sorted()
+        for (chunk in core) {
+            chunk.dataset shouldBe "$FUNDAMENTALS_DATASET_PREFIX${chunk.endpoint.substringAfterLast('/')}"
+            chunk.params.keys shouldBe setOf(MODE_PARAM, START_DATE_PARAM, SYMBOLS_PARAM)
+            chunk.params[MODE_PARAM] shouldBe HISTORY_MODE
+            chunk.params[START_DATE_PARAM] shouldBe HISTORY_FLOOR
+        }
+        core.size shouldBe CORE_FUNDAMENTALS.size * 2
+    }
+
+    "plans every extended fundamental as a current snapshot" {
+        val chunks = SnapshotPlanner().plan(universe(stockCount = 21))
+
+        val extended = chunks.filter { it.endpoint in EXTENDED_FUNDAMENTALS }
+        extended.map { it.endpoint }.distinct().sorted() shouldBe EXTENDED_FUNDAMENTALS.sorted()
+        for (chunk in extended) {
+            chunk.dataset shouldBe "$FUNDAMENTALS_DATASET_PREFIX${chunk.endpoint.substringAfterLast('/')}"
+            chunk.params.keys shouldBe setOf(MODE_PARAM, SYMBOLS_PARAM)
+            chunk.params[MODE_PARAM] shouldBe CURRENT_MODE
+        }
+        extended.size shouldBe EXTENDED_FUNDAMENTALS.size * 2
+    }
+
+    "batches each fundamental twenty symbols per request" {
+        val chunks = SnapshotPlanner().plan(universe(stockCount = 21))
+
+        val batches = chunks.filter { it.endpoint == CORE_FUNDAMENTALS.first() }
+        batches.map { it.params.getValue(SYMBOLS_PARAM).split(",").size } shouldBe listOf(20, 1)
+    }
+
+    "batches the fundamentals from the stock list, not the FII list" {
+        val chunks = SnapshotPlanner().plan(universe(stockCount = 3, fiis = listOf("MXRF11")))
+
+        val symbols = chunks
+            .filter { it.endpoint in CORE_FUNDAMENTALS + EXTENDED_FUNDAMENTALS }
+            .flatMap { it.params.getValue(SYMBOLS_PARAM).split(",") }
+        symbols.toSet() shouldBe setOf("S1", "S2", "S3")
     }
 
     "identical universes yield identical chunk keys" {

@@ -1,0 +1,19 @@
+{
+  "results": [
+    {
+      "symbol": "PETR4",
+      "periods": [
+        {
+          "period": "2024",
+          "type": "annual",
+          "revenue": 531860000000,
+          "grossProfit": 272460000000,
+          "operatingIncome": 125340000000,
+          "netIncome": 117750000000,
+          "ebitda": 214800000000
+        }
+      ]
+    }
+  ],
+  "requestedAt": "2026-12-13T00:00:00.000Z"
+}

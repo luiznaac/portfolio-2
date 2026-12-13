@@ -1,0 +1,19 @@
+{
+  "results": [
+    {
+      "symbol": "PETR4",
+      "data": {
+        "returnOnEquity": 0.2741,
+        "returnOnInvestedCapital": 0.1932,
+        "returnOnAssets": 0.0876,
+        "grossMargin": 0.5123,
+        "netMargin": 0.2214,
+        "totalDebt": 291430000000,
+        "netDebt": 218700000000,
+        "enterpriseToEbitda": 2.84,
+        "enterpriseToEbit": 2.11
+      }
+    }
+  ],
+  "requestedAt": "2026-12-13T00:00:00.000Z"
+}
