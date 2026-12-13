@@ -1,0 +1,20 @@
+{
+  "results": [
+    {
+      "symbol": "PETR4",
+      "shareholders": [
+        {
+          "name": "UNIÃO FEDERAL",
+          "shares": 4818035000,
+          "percentage": 0.3693
+        },
+        {
+          "name": "BNDES PARTICIPAÇÕES S.A.",
+          "shares": 1300000000,
+          "percentage": 0.0996
+        }
+      ]
+    }
+  ],
+  "requestedAt": "2026-12-13T00:00:00.000Z"
+}

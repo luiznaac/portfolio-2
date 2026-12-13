@@ -1,0 +1,17 @@
+{
+  "results": [
+    {
+      "symbol": "PETR4",
+      "data": {
+        "enterpriseValue": 610540000000,
+        "priceToBook": 1.14,
+        "priceEarnings": 4.06,
+        "yield": 0.1588,
+        "bookValue": 32.11,
+        "marketCap": 478200000000,
+        "sharesOutstanding": 13044000000
+      }
+    }
+  ],
+  "requestedAt": "2026-12-13T00:00:00.000Z"
+}

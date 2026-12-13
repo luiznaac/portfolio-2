@@ -7,9 +7,10 @@ import kotlinx.datetime.LocalDate
 // The dataset plan for the snapshot. Pure and deterministic: the same universe and run date always
 // yield the same ordered chunks, so a re-run addresses exactly the chunks a prior run wrote. This
 // slice plans the token-free stock list, the stock quote snapshot, the daily price and dividend
-// series for stocks and FIIs, and the ticker renames — all raw-archived and windowed from the
-// ledger era's start. The fundamentals, FII indicator, index and treasury datasets are later slices
-// and deliberately absent here.
+// series for stocks and FIIs, the ticker renames, and the fundamentals families — the core
+// statements as a full history since the 2009 floor, the extended fundamentals as a current
+// snapshot. The FII indicator, index and treasury datasets are later slices and deliberately absent
+// here.
 class SnapshotPlanner(private val batchSize: Int = DEFAULT_BATCH_SIZE) {
 
     fun plan(universe: SnapshotUniverse, today: LocalDate): List<SnapshotChunk> = buildList {
@@ -27,6 +28,18 @@ class SnapshotPlanner(private val batchSize: Int = DEFAULT_BATCH_SIZE) {
         )
         addAll(symbolChunks(universe.fiis, FII_DIVIDENDS_DATASET, FII_DIVIDENDS_ENDPOINT, today, emptyMap()))
         add(SnapshotChunk(dataset = RENAMES_DATASET, endpoint = RENAMES_ENDPOINT, params = windowParams(today)))
+        for (endpoint in CORE_FUNDAMENTALS) {
+            addAll(
+                fundamentalsChunks(
+                    universe.stocks,
+                    endpoint,
+                    mapOf(MODE_PARAM to HISTORY_MODE, START_DATE_PARAM to HISTORY_FLOOR),
+                ),
+            )
+        }
+        for (endpoint in EXTENDED_FUNDAMENTALS) {
+            addAll(fundamentalsChunks(universe.stocks, endpoint, mapOf(MODE_PARAM to CURRENT_MODE)))
+        }
     }
 
     // One dataset's symbol-batched chunks: the batch's symbols, the ledger-era window and the
@@ -45,12 +58,30 @@ class SnapshotPlanner(private val batchSize: Int = DEFAULT_BATCH_SIZE) {
         )
     }
 
+    // One fundamentals endpoint over the stock universe, batched 20 symbols per request. The fixed
+    // params carry the mode and, for the core statements, the open-ended 2009 window floor — no
+    // `endDate` rides them, so the chunk key stays identical across runs and a re-run resumes
+    // instead of re-fetching the full history.
+    private fun fundamentalsChunks(
+        symbols: List<String>,
+        endpoint: String,
+        fixedParams: Map<String, String>,
+    ): List<SnapshotChunk> = symbols.chunked(batchSize).map { batch ->
+        SnapshotChunk(
+            dataset = fundamentalsDataset(endpoint),
+            endpoint = endpoint,
+            params = symbolParam(batch) + fixedParams,
+        )
+    }
+
     private fun symbolParam(batch: List<String>) = mapOf(SYMBOLS_PARAM to batch.joinToString(separator = ","))
 
     private fun windowParams(today: LocalDate) = mapOf(
         START_DATE_PARAM to HISTORY_START_DATE,
         END_DATE_PARAM to today.toString(),
     )
+
+    private fun fundamentalsDataset(endpoint: String) = FUNDAMENTALS_DATASET_PREFIX + endpoint.substringAfterLast('/')
 
     companion object {
         const val DEFAULT_BATCH_SIZE = 20
@@ -76,11 +107,35 @@ class SnapshotPlanner(private val batchSize: Int = DEFAULT_BATCH_SIZE) {
         const val HISTORY_START_DATE = "2018-01-01"
         const val DAILY_INTERVAL = "1d"
         const val INCLUDE_RAW_TRUE = "true"
+        const val FUNDAMENTALS_DATASET_PREFIX = "fundamentals/"
+        const val MODE_PARAM = "mode"
+        const val HISTORY_MODE = "history"
+        const val CURRENT_MODE = "current"
+        const val HISTORY_FLOOR = "2009-01-01"
 
         private val DAILY_PRICE_PARAMS = mapOf(
             INTERVAL_PARAM to DAILY_INTERVAL,
             INCLUDE_RAW_PARAM to INCLUDE_RAW_TRUE,
         )
         private val RAW_PARAMS = mapOf(INCLUDE_RAW_PARAM to INCLUDE_RAW_TRUE)
+
+        // The core statements carry their full history since 2009; the extended fundamentals are a
+        // current snapshot only, so the archive holds deep financials without bloat.
+        val CORE_FUNDAMENTALS: List<String> = listOf(
+            "api/v2/stocks/profile",
+            "api/v2/stocks/statistics",
+            "api/v2/stocks/financial-data",
+            "api/v2/stocks/balance-sheet",
+            "api/v2/stocks/income-statement",
+            "api/v2/stocks/cash-flow",
+        )
+        val EXTENDED_FUNDAMENTALS: List<String> = listOf(
+            "api/v2/stocks/shares",
+            "api/v2/stocks/shareholders",
+            "api/v2/stocks/ownership-network",
+            "api/v2/stocks/value-added",
+            "api/v2/stocks/insider-transactions",
+            "api/v2/revenue-sources",
+        )
     }
 }

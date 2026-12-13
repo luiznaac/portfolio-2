@@ -1,0 +1,14 @@
+{
+  "results": [
+    {
+      "symbol": "PETR4",
+      "longName": "Petróleo Brasileiro S.A. - Petrobras",
+      "shortName": "PETROBRAS PN",
+      "sector": "Petróleo, Gás e Biocombustíveis",
+      "industry": "Petróleo e Gás",
+      "website": "https://www.petrobras.com.br",
+      "logoUrl": "https://icons.brapi.dev/icons/PETR4.svg"
+    }
+  ],
+  "requestedAt": "2026-12-13T00:00:00.000Z"
+}

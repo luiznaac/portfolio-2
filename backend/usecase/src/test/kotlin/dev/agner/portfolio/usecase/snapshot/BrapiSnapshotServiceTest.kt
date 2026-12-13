@@ -26,18 +26,19 @@ class BrapiSnapshotServiceTest : StringSpec({
 
     "archives every planned chunk and reports the totals" {
         val universe = universe(stockCount = 21)
+        val planned = SnapshotPlanner().plan(universe, RUN_DATE)
         val source = FakeSource(universe) { _, _, _ -> byteArrayOf(1, 2, 3) }
         val store = FakeStore()
 
         val report = runBlocking { service(source, store).run() }
 
-        report.chunksPlanned shouldBe 8
-        report.chunksFetched shouldBe 8
+        report.chunksPlanned shouldBe planned.size
+        report.chunksFetched shouldBe planned.size
         report.chunksSkipped shouldBe 0
         report.chunksFailed shouldBe 0
-        report.bytes shouldBe 24
+        report.bytes shouldBe planned.size * 3L
         report.succeeded shouldBe true
-        store.savedKeys shouldHaveSize 8
+        store.savedKeys shouldHaveSize planned.size
     }
 
     "windows the market-history chunks at the injected run date" {
@@ -64,8 +65,8 @@ class BrapiSnapshotServiceTest : StringSpec({
         val report = runBlocking { service(source, store).run() }
 
         report.chunksSkipped shouldBe 2
-        report.chunksFetched shouldBe 6
-        source.calls.size shouldBe 6
+        report.chunksFetched shouldBe planned.size - 2
+        source.calls.size shouldBe planned.size - 2
     }
 
     "retries a transient failure up to the budget then succeeds" {

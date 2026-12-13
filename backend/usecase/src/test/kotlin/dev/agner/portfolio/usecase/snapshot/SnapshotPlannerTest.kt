@@ -1,15 +1,22 @@
 package dev.agner.portfolio.usecase.snapshot
 
+import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.CORE_FUNDAMENTALS
+import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.CURRENT_MODE
 import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.DAILY_INTERVAL
 import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.END_DATE_PARAM
+import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.EXTENDED_FUNDAMENTALS
 import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.FII_DIVIDENDS_DATASET
 import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.FII_DIVIDENDS_ENDPOINT
 import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.FII_PRICES_DATASET
 import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.FII_PRICES_ENDPOINT
+import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.FUNDAMENTALS_DATASET_PREFIX
+import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.HISTORY_FLOOR
+import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.HISTORY_MODE
 import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.HISTORY_START_DATE
 import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.INCLUDE_RAW_PARAM
 import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.INCLUDE_RAW_TRUE
 import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.INTERVAL_PARAM
+import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.MODE_PARAM
 import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.QUOTES_DATASET
 import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.QUOTES_ENDPOINT
 import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.RENAMES_DATASET
@@ -138,6 +145,49 @@ class SnapshotPlannerTest : StringSpec({
         renames shouldHaveSize 1
         renames.single().endpoint shouldBe RENAMES_ENDPOINT
         renames.single().params shouldBe mapOf(START_DATE_PARAM to HISTORY_START_DATE, END_DATE_PARAM to "2026-12-13")
+    }
+
+    "plans every core fundamental with mode=history over a window starting at the 2009 floor" {
+        val chunks = SnapshotPlanner().plan(universe(stockCount = 21), TODAY)
+
+        val core = chunks.filter { it.endpoint in CORE_FUNDAMENTALS }
+        core.map { it.endpoint }.distinct().sorted() shouldBe CORE_FUNDAMENTALS.sorted()
+        for (chunk in core) {
+            chunk.dataset shouldBe "$FUNDAMENTALS_DATASET_PREFIX${chunk.endpoint.substringAfterLast('/')}"
+            chunk.params.keys shouldBe setOf(MODE_PARAM, START_DATE_PARAM, SYMBOLS_PARAM)
+            chunk.params[MODE_PARAM] shouldBe HISTORY_MODE
+            chunk.params[START_DATE_PARAM] shouldBe HISTORY_FLOOR
+        }
+        core.size shouldBe CORE_FUNDAMENTALS.size * 2
+    }
+
+    "plans every extended fundamental as a current snapshot" {
+        val chunks = SnapshotPlanner().plan(universe(stockCount = 21), TODAY)
+
+        val extended = chunks.filter { it.endpoint in EXTENDED_FUNDAMENTALS }
+        extended.map { it.endpoint }.distinct().sorted() shouldBe EXTENDED_FUNDAMENTALS.sorted()
+        for (chunk in extended) {
+            chunk.dataset shouldBe "$FUNDAMENTALS_DATASET_PREFIX${chunk.endpoint.substringAfterLast('/')}"
+            chunk.params.keys shouldBe setOf(MODE_PARAM, SYMBOLS_PARAM)
+            chunk.params[MODE_PARAM] shouldBe CURRENT_MODE
+        }
+        extended.size shouldBe EXTENDED_FUNDAMENTALS.size * 2
+    }
+
+    "batches each fundamental twenty symbols per request" {
+        val chunks = SnapshotPlanner().plan(universe(stockCount = 21), TODAY)
+
+        val batches = chunks.filter { it.endpoint == CORE_FUNDAMENTALS.first() }
+        batches.map { it.params.getValue(SYMBOLS_PARAM).split(",").size } shouldBe listOf(20, 1)
+    }
+
+    "batches the fundamentals from the stock list, not the FII list" {
+        val chunks = SnapshotPlanner().plan(universe(stockCount = 3, fiis = listOf("MXRF11")), TODAY)
+
+        val symbols = chunks
+            .filter { it.endpoint in CORE_FUNDAMENTALS + EXTENDED_FUNDAMENTALS }
+            .flatMap { it.params.getValue(SYMBOLS_PARAM).split(",") }
+        symbols.toSet() shouldBe setOf("S1", "S2", "S3")
     }
 
     "records the run date in every window so a same-day re-run keys identically" {
