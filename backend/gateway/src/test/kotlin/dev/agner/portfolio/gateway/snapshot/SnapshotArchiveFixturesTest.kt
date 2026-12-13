@@ -16,9 +16,9 @@ import java.io.File
 import java.nio.file.Files
 import java.util.zip.GZIPInputStream
 
-// The archive's raw-bytes contract end to end: the planned funds and Tesouro Direto chunks land as
-// gzipped copies of the committed fixtures, each manifest entry's sha256 matches the stored gzip, and
-// a fund the screener did not cover leaves no file behind.
+// The archive's raw-bytes contract end to end: the planned FII analytics, funds and Tesouro Direto
+// chunks land as gzipped copies of the committed fixtures, each manifest entry's sha256 matches the
+// stored gzip, and a fund the screener did not cover leaves no file behind.
 class SnapshotArchiveFixturesTest : StringSpec({
 
     "stores each planned funds and Tesouro Direto chunk as the committed fixture" {
@@ -63,8 +63,8 @@ class SnapshotArchiveFixturesTest : StringSpec({
     }
 })
 
-// One fixture per endpoint: the funds and Tesouro Direto endpoints under review, plus the
-// walking-skeleton, market-history and fundamentals endpoints the same run also plans.
+// One fixture per endpoint: the FII analytics, funds and Tesouro Direto endpoints under review, plus
+// the walking-skeleton, market-history and fundamentals endpoints the same run also plans.
 private val fixtures: Map<String, ByteArray> = mapOf(
     "api/quote/list" to fixtureBytes("brapi/quote-list.json"),
     "api/v2/stocks/quote" to fixtureBytes("brapi/stocks-quote.json"),
@@ -72,6 +72,9 @@ private val fixtures: Map<String, ByteArray> = mapOf(
     "api/v2/fii/historical" to fixtureBytes("brapi/fii-historical.json"),
     "api/v2/stocks/dividends" to fixtureBytes("brapi/stock-dividends.json"),
     "api/v2/fii/dividends" to fixtureBytes("brapi/fii-dividends.json"),
+    "api/v2/fii/indicators" to fixtureBytes("brapi/fii-indicators.json"),
+    "api/v2/fii/indicators/history" to fixtureBytes("brapi/fii-indicator-history.json"),
+    "api/v2/fii/properties" to fixtureBytes("brapi/fii-properties.json"),
     "api/v2/tickers/renames" to fixtureBytes("brapi/ticker-renames.json"),
     "api/v2/stocks/profile" to fixtureBytes("brapi/fundamentals/profile.json"),
     "api/v2/stocks/statistics" to fixtureBytes("brapi/fundamentals/statistics.json"),

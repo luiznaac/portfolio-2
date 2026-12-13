@@ -8,8 +8,14 @@ import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.END_DATE_P
 import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.EXTENDED_FUNDAMENTALS
 import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.FII_DIVIDENDS_DATASET
 import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.FII_DIVIDENDS_ENDPOINT
+import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.FII_INDICATORS_DATASET
+import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.FII_INDICATORS_ENDPOINT
+import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.FII_INDICATOR_HISTORY_DATASET
+import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.FII_INDICATOR_HISTORY_ENDPOINT
 import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.FII_PRICES_DATASET
 import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.FII_PRICES_ENDPOINT
+import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.FII_PROPERTIES_DATASET
+import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.FII_PROPERTIES_ENDPOINT
 import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.FUNDAMENTALS_DATASET_PREFIX
 import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.FUND_EXPOSURE_DATASET
 import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.FUND_EXPOSURE_ENDPOINT
@@ -31,6 +37,7 @@ import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.PAGE_LIMIT
 import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.POSITIONS_PARAM
 import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.QUOTES_DATASET
 import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.QUOTES_ENDPOINT
+import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.REFERENCE_DATE_PARAM
 import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.RENAMES_DATASET
 import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.RENAMES_ENDPOINT
 import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.START_DATE_PARAM
@@ -206,6 +213,56 @@ class SnapshotPlannerTest : StringSpec({
             .filter { it.endpoint in CORE_FUNDAMENTALS + EXTENDED_FUNDAMENTALS }
             .flatMap { it.params.getValue(SYMBOLS_PARAM).split(",") }
         symbols.toSet() shouldBe setOf("S1", "S2", "S3")
+    }
+
+    "plans the current FII indicators for the FII universe batched twenty per request" {
+        val chunks = SnapshotPlanner().plan(universe(stockCount = 0, fiis = (1..21).map { "F$it" }), TODAY)
+
+        val indicators = chunks.filter { it.dataset == FII_INDICATORS_DATASET }
+        indicators shouldHaveSize 2
+        indicators.forEach { it.endpoint shouldBe FII_INDICATORS_ENDPOINT }
+        indicators.first().params[SYMBOLS_PARAM]!!.split(",") shouldHaveSize 20
+        indicators.last().params[SYMBOLS_PARAM]!!.split(",") shouldHaveSize 1
+        indicators.first().params.keys shouldBe setOf(SYMBOLS_PARAM)
+    }
+
+    "plans the FII indicator history with its full series pinned from 2016-09-01" {
+        val chunks = SnapshotPlanner().plan(universe(stockCount = 0, fiis = listOf("HGLG11", "MXRF11")), TODAY)
+
+        val history = chunks.single { it.dataset == FII_INDICATOR_HISTORY_DATASET }
+        history.endpoint shouldBe FII_INDICATOR_HISTORY_ENDPOINT
+        history.params[SYMBOLS_PARAM] shouldBe "HGLG11,MXRF11"
+        history.params[START_DATE_PARAM] shouldBe "2016-09-01"
+        history.params[END_DATE_PARAM] shouldBe "2026-12-13"
+    }
+
+    "plans the FII properties with the most recent quarter end pinned as the reference date" {
+        val chunks = SnapshotPlanner().plan(universe(stockCount = 0, fiis = listOf("HGLG11", "MXRF11")), TODAY)
+
+        val properties = chunks.single { it.dataset == FII_PROPERTIES_DATASET }
+        properties.endpoint shouldBe FII_PROPERTIES_ENDPOINT
+        properties.params[SYMBOLS_PARAM] shouldBe "HGLG11,MXRF11"
+        properties.params[REFERENCE_DATE_PARAM] shouldBe "2026-09-30"
+    }
+
+    "pins the properties reference date to the most recent quarter end on or before the run day" {
+        fun referenceDateFor(runDay: LocalDate): String = SnapshotPlanner()
+            .plan(universe(stockCount = 0, fiis = listOf("HGLG11")), runDay)
+            .single { it.dataset == FII_PROPERTIES_DATASET }
+            .params[REFERENCE_DATE_PARAM]!!
+
+        referenceDateFor(LocalDate(2026, 12, 13)) shouldBe "2026-09-30"
+        referenceDateFor(LocalDate(2026, 12, 31)) shouldBe "2026-12-31"
+        referenceDateFor(LocalDate(2026, 6, 30)) shouldBe "2026-06-30"
+        referenceDateFor(LocalDate(2026, 1, 15)) shouldBe "2025-12-31"
+    }
+
+    "plans no FII analytics chunks when the FII universe is empty" {
+        val datasets = SnapshotPlanner().plan(universe(stockCount = 2, fiis = emptyList()), TODAY).map { it.dataset }
+
+        (FII_INDICATORS_DATASET in datasets) shouldBe false
+        (FII_INDICATOR_HISTORY_DATASET in datasets) shouldBe false
+        (FII_PROPERTIES_DATASET in datasets) shouldBe false
     }
 
     "records the run date in every window so a same-day re-run keys identically" {

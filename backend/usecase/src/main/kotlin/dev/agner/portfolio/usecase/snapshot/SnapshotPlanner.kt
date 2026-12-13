@@ -7,14 +7,16 @@ import dev.agner.portfolio.usecase.snapshot.model.cnpjDigits
 import kotlinx.datetime.LocalDate
 
 // The dataset plan for the snapshot. Pure and deterministic: the same universe and run date always
-// yield the same ordered chunks, so a re-run addresses exactly the chunks a prior run wrote. This
-// slice plans the token-free stock list, the stock quote snapshot, the daily price and dividend
-// series for stocks and FIIs, the ticker renames, the fundamentals families — the core statements as
-// a full history since the 2009 floor, the extended fundamentals as a current snapshot — the
-// discovered Tesouro Direto current curves and per-title rate history, and the six datasets of each
-// verified off-exchange fund. A fund the screener did not cover is absent from the plan (kept only
-// in the universe's surfaced status); the FII indicator and index datasets are later slices and
-// deliberately absent here.
+// yield the same ordered chunks, so a re-run addresses exactly the chunks a prior run wrote. The plan
+// covers the token-free stock list, the stock quote snapshot, the daily price and dividend series for
+// stocks and FIIs, the ticker renames, the fundamentals families — the core statements as a full
+// history since the 2009 floor, the extended fundamentals as a current snapshot — the FII analytics
+// (current indicators, the monthly indicator history and the per-property data), the discovered
+// Tesouro Direto current curves and per-title rate history, and the six datasets of each verified
+// off-exchange fund. A fund the screener did not cover is absent from the plan (kept only in the
+// universe's surfaced status). The price, dividend and renames series ride the ledger era's 2018
+// window; the FII indicator history keeps its full series from September 2016 and the FII properties
+// pin a quarter end. The index datasets are a later slice and deliberately absent here.
 class SnapshotPlanner(private val batchSize: Int = DEFAULT_BATCH_SIZE) {
 
     fun plan(universe: SnapshotUniverse, today: LocalDate): List<SnapshotChunk> = buildList {
@@ -34,16 +36,45 @@ class SnapshotPlanner(private val batchSize: Int = DEFAULT_BATCH_SIZE) {
         add(SnapshotChunk(dataset = RENAMES_DATASET, endpoint = RENAMES_ENDPOINT, params = windowParams(today)))
         for (endpoint in CORE_FUNDAMENTALS) {
             addAll(
-                fundamentalsChunks(
+                batchedChunks(
                     universe.stocks,
+                    fundamentalsDataset(endpoint),
                     endpoint,
                     mapOf(MODE_PARAM to HISTORY_MODE, START_DATE_PARAM to HISTORY_FLOOR),
                 ),
             )
         }
         for (endpoint in EXTENDED_FUNDAMENTALS) {
-            addAll(fundamentalsChunks(universe.stocks, endpoint, mapOf(MODE_PARAM to CURRENT_MODE)))
+            addAll(
+                batchedChunks(
+                    universe.stocks,
+                    fundamentalsDataset(endpoint),
+                    endpoint,
+                    mapOf(MODE_PARAM to CURRENT_MODE),
+                ),
+            )
         }
+        // The FII analytics for the discovered FII universe. The current indicators take the symbols
+        // alone; the indicator history pins its full series from 2016-09-01 through the run day (the
+        // endpoint defaults to only the last 12 months); the properties pin the most recent quarter
+        // end, the documented reference-date domain.
+        addAll(batchedChunks(universe.fiis, FII_INDICATORS_DATASET, FII_INDICATORS_ENDPOINT, emptyMap()))
+        addAll(
+            batchedChunks(
+                universe.fiis,
+                FII_INDICATOR_HISTORY_DATASET,
+                FII_INDICATOR_HISTORY_ENDPOINT,
+                mapOf(START_DATE_PARAM to FII_HISTORY_START_DATE, END_DATE_PARAM to today.toString()),
+            ),
+        )
+        addAll(
+            batchedChunks(
+                universe.fiis,
+                FII_PROPERTIES_DATASET,
+                FII_PROPERTIES_ENDPOINT,
+                mapOf(REFERENCE_DATE_PARAM to propertiesReferenceDate(today).toString()),
+            ),
+        )
         addAll(treasuryChunks(universe))
         for (fund in universe.archivedFunds) {
             addAll(fundChunks(fund))
@@ -132,20 +163,15 @@ class SnapshotPlanner(private val batchSize: Int = DEFAULT_BATCH_SIZE) {
         )
     }
 
-    // One fundamentals endpoint over the stock universe, batched 20 symbols per request. The fixed
-    // params carry the mode and, for the core statements, the open-ended 2009 window floor — no
-    // `endDate` rides them, so the chunk key stays identical across runs and a re-run resumes
-    // instead of re-fetching the full history.
-    private fun fundamentalsChunks(
+    // One dataset's symbol-batched chunks carrying only the dataset's own fixed params and no
+    // default window — the shape the fundamentals and FII analytics endpoints take.
+    private fun batchedChunks(
         symbols: List<String>,
+        dataset: String,
         endpoint: String,
         fixedParams: Map<String, String>,
     ): List<SnapshotChunk> = symbols.chunked(batchSize).map { batch ->
-        SnapshotChunk(
-            dataset = fundamentalsDataset(endpoint),
-            endpoint = endpoint,
-            params = symbolParam(batch) + fixedParams,
-        )
+        SnapshotChunk(dataset = dataset, endpoint = endpoint, params = symbolParam(batch) + fixedParams)
     }
 
     private fun symbolParam(batch: List<String>) = mapOf(SYMBOLS_PARAM to batch.joinToString(separator = ","))
@@ -156,6 +182,15 @@ class SnapshotPlanner(private val batchSize: Int = DEFAULT_BATCH_SIZE) {
     )
 
     private fun fundamentalsDataset(endpoint: String) = FUNDAMENTALS_DATASET_PREFIX + endpoint.substringAfterLast('/')
+
+    // FII property reports are quarterly CVM informs keyed to a quarter end ("Fim do trimestre"), so
+    // the reference date is pinned to the most recent quarter end on or before the run day rather
+    // than an arbitrary calendar day the endpoint does not define.
+    private fun propertiesReferenceDate(today: LocalDate): LocalDate {
+        val quarterEnds = QUARTER_ENDS.map { (month, day) -> LocalDate(today.year, month, day) }
+        return quarterEnds.lastOrNull { it <= today }
+            ?: LocalDate(today.year - 1, QUARTER_ENDS.last().first, QUARTER_ENDS.last().second)
+    }
 
     companion object {
         const val DEFAULT_BATCH_SIZE = 20
@@ -177,6 +212,12 @@ class SnapshotPlanner(private val batchSize: Int = DEFAULT_BATCH_SIZE) {
         const val FII_DIVIDENDS_ENDPOINT = "api/v2/fii/dividends"
         const val RENAMES_DATASET = "ticker-renames"
         const val RENAMES_ENDPOINT = "api/v2/tickers/renames"
+        const val FII_INDICATORS_DATASET = "fii-indicators"
+        const val FII_INDICATORS_ENDPOINT = "api/v2/fii/indicators"
+        const val FII_INDICATOR_HISTORY_DATASET = "fii-indicator-history"
+        const val FII_INDICATOR_HISTORY_ENDPOINT = "api/v2/fii/indicators/history"
+        const val FII_PROPERTIES_DATASET = "fii-properties"
+        const val FII_PROPERTIES_ENDPOINT = "api/v2/fii/properties"
 
         const val TREASURY_LIST_DATASET = "treasury-list"
         const val TREASURY_LIST_ENDPOINT = "api/v2/treasury/list"
@@ -203,9 +244,11 @@ class SnapshotPlanner(private val batchSize: Int = DEFAULT_BATCH_SIZE) {
         const val POSITIONS_PARAM = "positions"
         const val START_DATE_PARAM = "startDate"
         const val END_DATE_PARAM = "endDate"
+        const val REFERENCE_DATE_PARAM = "referenceDate"
         const val LIMIT_PARAM = "limit"
         const val INTERVAL_PARAM = "interval"
         const val INCLUDE_RAW_PARAM = "includeRaw"
+        const val FII_HISTORY_START_DATE = "2016-09-01"
         const val DAILY_INTERVAL = "1d"
         const val INCLUDE_RAW_TRUE = "true"
         const val FUNDAMENTALS_DATASET_PREFIX = "fundamentals/"
@@ -219,6 +262,9 @@ class SnapshotPlanner(private val batchSize: Int = DEFAULT_BATCH_SIZE) {
             INCLUDE_RAW_PARAM to INCLUDE_RAW_TRUE,
         )
         private val RAW_PARAMS = mapOf(INCLUDE_RAW_PARAM to INCLUDE_RAW_TRUE)
+
+        // The quarter-end month/day pairs a property reference date snaps to (Mar/Jun/Sep/Dec ends).
+        private val QUARTER_ENDS = listOf(3 to 31, 6 to 30, 9 to 30, 12 to 31)
 
         // The core statements carry their full history since 2009; the extended fundamentals are a
         // current snapshot only, so the archive holds deep financials without bloat.
