@@ -2,6 +2,7 @@ package dev.agner.portfolio.gateway.cotahist
 
 import dev.agner.portfolio.gateway.clientWith
 import dev.agner.portfolio.usecase.catalog.gateway.CotahistFetchException
+import dev.agner.portfolio.usecase.commons.BusinessTelemetry
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
@@ -13,6 +14,8 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlinx.coroutines.flow.toList
 import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.net.SocketTimeoutException
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
@@ -142,6 +145,71 @@ class CotahistGatewayTest : StringSpec({
         )
 
         shouldThrow<CotahistFetchException> { gateway.fetchYear(2020).toList() }
+    }
+
+    "classifies a server error by its numeric status" {
+        val gateway = CotahistGateway(
+            clientWith { respondError(HttpStatusCode.InternalServerError) },
+            parser,
+            clock,
+            HOST,
+        )
+
+        shouldThrow<CotahistFetchException> { gateway.fetchTradingDay() }.errorType shouldBe "500"
+    }
+
+    "classifies an exhausted lookback as a not-published artifact" {
+        val gateway = CotahistGateway(clientWith { respondError(HttpStatusCode.NotFound) }, parser, clock, HOST)
+
+        shouldThrow<CotahistFetchException> { gateway.fetchTradingDay() }.errorType shouldBe
+            BusinessTelemetry.ERROR_TYPE_NOT_PUBLISHED
+    }
+
+    "classifies an unreadable daily file as an invalid payload" {
+        val gateway = CotahistGateway(
+            clientWith { respond("not a zip".toByteArray(), HttpStatusCode.OK, zipHeaders()) },
+            parser,
+            clock,
+            HOST,
+        )
+
+        shouldThrow<CotahistFetchException> { gateway.fetchTradingDay() }.errorType shouldBe
+            BusinessTelemetry.ERROR_TYPE_INVALID_PAYLOAD
+    }
+
+    "classifies a transport failure as a connection failure" {
+        val gateway = CotahistGateway(
+            clientWith { throw IOException("connection refused") },
+            parser,
+            clock,
+            HOST,
+        )
+
+        shouldThrow<CotahistFetchException> { gateway.fetchTradingDay() }.errorType shouldBe
+            BusinessTelemetry.ERROR_TYPE_CONNECTION
+    }
+
+    "classifies a timeout as a timeout" {
+        val gateway = CotahistGateway(
+            clientWith { throw SocketTimeoutException("read timed out") },
+            parser,
+            clock,
+            HOST,
+        )
+
+        shouldThrow<CotahistFetchException> { gateway.fetchTradingDay() }.errorType shouldBe
+            BusinessTelemetry.ERROR_TYPE_TIMEOUT
+    }
+
+    "classifies an annual server error by its numeric status" {
+        val gateway = CotahistGateway(
+            clientWith { respondError(HttpStatusCode.BadGateway) },
+            parser,
+            clock,
+            HOST,
+        )
+
+        shouldThrow<CotahistFetchException> { gateway.fetchYear(2020).toList() }.errorType shouldBe "502"
     }
 
     "surfaces an annual file with no quote records" {

@@ -2,8 +2,9 @@ package dev.agner.portfolio.usecase.corporateaction
 
 import dev.agner.portfolio.usecase.catalog.CatalogService
 import dev.agner.portfolio.usecase.catalog.model.AssetKind
+import dev.agner.portfolio.usecase.commons.BusinessAttributes
+import dev.agner.portfolio.usecase.commons.BusinessTelemetry
 import dev.agner.portfolio.usecase.commons.EventLevel
-import dev.agner.portfolio.usecase.commons.TelemetryAttributes
 import dev.agner.portfolio.usecase.commons.event
 import dev.agner.portfolio.usecase.commons.logger
 import dev.agner.portfolio.usecase.commons.now
@@ -117,13 +118,13 @@ class CorporateActionSyncService(
             ),
         )
         log.event(
-            "brapi.sync",
-            TelemetryAttributes.BRAPI_TICKER_COUNT to report.tickerCount,
-            TelemetryAttributes.BRAPI_FETCHED to report.fetched,
-            TelemetryAttributes.BRAPI_APPLIED to report.applied,
-            TelemetryAttributes.BRAPI_PARKED to report.parked,
-            TelemetryAttributes.BRAPI_INCOME to report.income,
-            TelemetryAttributes.BRAPI_FAILED_COUNT to failedTickers.size,
+            BusinessTelemetry.BRAPI_SYNC,
+            BusinessAttributes.BRAPI_TICKER_COUNT to report.tickerCount,
+            BusinessAttributes.BRAPI_FETCHED to report.fetched,
+            BusinessAttributes.BRAPI_APPLIED to report.applied,
+            BusinessAttributes.BRAPI_PARKED to report.parked,
+            BusinessAttributes.BRAPI_INCOME to report.income,
+            BusinessAttributes.BRAPI_FAILED_COUNT to failedTickers.size,
             level = if (failedTickers.isEmpty()) EventLevel.INFO else EventLevel.WARN,
         )
         return report
@@ -173,10 +174,10 @@ class CorporateActionSyncService(
                 .merge(fetchRecovering(endpoint, batch.subList(middle, batch.size), call, flatten))
         } else {
             log.event(
-                "brapi.batch_failed",
-                TelemetryAttributes.BRAPI_ENDPOINT to endpoint,
-                TelemetryAttributes.BRAPI_TICKERS to batch.joinToString(","),
-                TelemetryAttributes.BRAPI_REASON to e.reason,
+                BusinessTelemetry.BRAPI_BATCH_FAILED,
+                BusinessAttributes.BRAPI_ENDPOINT to endpoint,
+                BusinessAttributes.BRAPI_TICKERS to batch.joinToString(","),
+                BusinessAttributes.BRAPI_REASON to e.reason,
                 level = EventLevel.WARN,
             )
             Batches(failed = batch)

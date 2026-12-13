@@ -82,7 +82,7 @@ class TickerRefreshService(
     private suspend fun fetchDaily(): DailyFeed = try {
         DailyFeed(rows = source.fetchTradingDay())
     } catch (e: CotahistFetchException) {
-        DailyFeed(rows = emptyList(), failure = TickerRefreshFailure.Source(DAILY_SOURCE, e.reason()))
+        DailyFeed(rows = emptyList(), failure = TickerRefreshFailure.Source(DAILY_SOURCE, e.reason))
     }
 
     // One annual file per year, from the ledger's earliest trade through the current year: B3
@@ -93,7 +93,7 @@ class TickerRefreshService(
     } catch (e: CotahistFetchException) {
         YearLoad(
             closes = MonthlyCloses(count = 0, latestDate = null),
-            failure = TickerRefreshFailure.Source(annualSource(year), e.reason()),
+            failure = TickerRefreshFailure.Source(annualSource(year), e.reason),
         )
     }
 
@@ -119,8 +119,6 @@ class TickerRefreshService(
 
         return UnclassifiedTicker(ticker, reason)
     }
-
-    private fun Throwable.reason(): String = message?.takeIf { it.isNotBlank() } ?: javaClass.simpleName
 
     private data class DailyFeed(
         val rows: List<CotahistRow>,

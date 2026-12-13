@@ -1,8 +1,10 @@
 package dev.agner.portfolio.gateway.cotahist
 
+import dev.agner.portfolio.gateway.configuration.transportErrorType
 import dev.agner.portfolio.usecase.catalog.gateway.CotahistFetchException
 import dev.agner.portfolio.usecase.catalog.gateway.ICotahistSource
 import dev.agner.portfolio.usecase.catalog.model.CotahistRow
+import dev.agner.portfolio.usecase.commons.BusinessTelemetry
 import dev.agner.portfolio.usecase.commons.yesterday
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.timeout
@@ -63,7 +65,10 @@ class CotahistGateway(
             return parseDaily(response, date)
         }
 
-        throw CotahistFetchException("No COTAHIST daily file was published in the last $MAX_LOOKBACK_DAYS days")
+        throw CotahistFetchException(
+            "No COTAHIST daily file was published in the last $MAX_LOOKBACK_DAYS days",
+            BusinessTelemetry.ERROR_TYPE_NOT_PUBLISHED,
+        )
     }
 
     // A year's file is far larger than a daily one, so it is decompressed and read line by line
@@ -89,7 +94,11 @@ class CotahistGateway(
         } catch (e: CotahistFetchException) {
             throw e
         } catch (e: Exception) {
-            throw CotahistFetchException("Could not parse the COTAHIST annual file for $year", e)
+            throw CotahistFetchException(
+                "Could not parse the COTAHIST annual file for $year",
+                BusinessTelemetry.ERROR_TYPE_INVALID_PAYLOAD,
+                e,
+            )
         }
     }.flowOn(Dispatchers.IO)
 
@@ -105,7 +114,7 @@ class CotahistGateway(
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        throw CotahistFetchException("Could not download $path", e)
+        throw CotahistFetchException("Could not download $path", e.transportErrorType(), e)
     }
 
     private suspend fun parseDaily(response: HttpResponse, date: LocalDate): List<CotahistRow> = try {
@@ -117,7 +126,11 @@ class CotahistGateway(
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        throw CotahistFetchException("Could not parse the COTAHIST daily file for $date", e)
+        throw CotahistFetchException(
+            "Could not parse the COTAHIST daily file for $date",
+            BusinessTelemetry.ERROR_TYPE_INVALID_PAYLOAD,
+            e,
+        )
     }
 
     private inline fun <T> withZipLines(input: InputStream, block: (Sequence<String>) -> T): T =
@@ -129,6 +142,7 @@ class CotahistGateway(
 
     private fun statusFailure(description: String, response: HttpResponse) = CotahistFetchException(
         "$description answered HTTP ${response.status.value}",
+        BusinessTelemetry.errorTypeForStatus(response.status.value),
     )
 
     private companion object {

@@ -11,6 +11,7 @@ import dev.agner.portfolio.usecase.catalog.model.TickerRefreshFailure
 import dev.agner.portfolio.usecase.catalog.model.UnclassifiedReason
 import dev.agner.portfolio.usecase.catalog.model.UnclassifiedTicker
 import dev.agner.portfolio.usecase.catalogEntry
+import dev.agner.portfolio.usecase.commons.BusinessTelemetry
 import dev.agner.portfolio.usecase.cotahistRow
 import dev.agner.portfolio.usecase.listedasset.model.Position
 import dev.agner.portfolio.usecase.listedasset.repository.IPositionRepository
@@ -195,7 +196,7 @@ class TickerRefreshServiceTest : StringSpec({
     }
 
     "reports the latest annual close as asOf when the daily file fails" {
-        coEvery { source.fetchTradingDay() } throws CotahistFetchException("daily file missing")
+        coEvery { source.fetchTradingDay() } throws cotahistFailure("daily file missing")
         coEvery { trades.fetchAll() } returns listOf(buy(ticker = "PETR4", date = "2026-01-02"))
         coEvery { positions.fetchAll() } returns emptyList()
         coEvery { quoteService.storeMonthlyCloses(any(), any()) } returns
@@ -219,7 +220,7 @@ class TickerRefreshServiceTest : StringSpec({
         coEvery { catalogService.fetchAll() } returns listOf(
             catalogEntry(ticker = "PETR4", assetKind = AssetKind.STOCK, assetClass = AssetClass.ACOES),
         )
-        every { source.fetchYear(2020) } throws CotahistFetchException("annual file missing")
+        every { source.fetchYear(2020) } throws cotahistFailure("annual file missing")
 
         val result = service.refresh()
 
@@ -231,7 +232,7 @@ class TickerRefreshServiceTest : StringSpec({
     }
 
     "a failed daily file is reported to the caller and does not zero the refresh silently" {
-        coEvery { source.fetchTradingDay() } throws CotahistFetchException("daily file missing")
+        coEvery { source.fetchTradingDay() } throws cotahistFailure("daily file missing")
         coEvery { trades.fetchAll() } returns emptyList()
         coEvery { positions.fetchAll() } returns emptyList()
         coEvery { catalogService.fetchAll() } returns emptyList()
@@ -253,3 +254,6 @@ private fun position(ticker: String, quantity: String) = Position(
     quantity = BigDecimal(quantity),
     averagePrice = BigDecimal("10"),
 )
+
+private fun cotahistFailure(reason: String) =
+    CotahistFetchException(reason, BusinessTelemetry.ERROR_TYPE_NOT_PUBLISHED)
