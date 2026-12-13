@@ -98,6 +98,69 @@ class BrapiSnapshotGatewayTest : StringSpec({
         payload.bytes.contentEquals(expected) shouldBe true
     }
 
+    "pins the current FII indicators request and returns the stored bytes unchanged" {
+        val requests = mutableListOf<HttpRequestData>()
+        val expected = fixtureBytes("brapi/fii-indicators.json")
+        val gateway = gateway { request ->
+            requests += request
+            respond(expected, HttpStatusCode.OK, jsonHeaders())
+        }
+
+        val payload = gateway.fetchRaw("api/v2/fii/indicators", mapOf("symbols" to "HGLG11,MXRF11"))
+
+        val request = requests.single()
+        request.url.encodedPath shouldBe "/api/v2/fii/indicators"
+        request.url.parameters["symbols"] shouldBe "HGLG11,MXRF11"
+        request.headers[HttpHeaders.Authorization] shouldBe "Bearer $TOKEN"
+        payload.status shouldBe 200
+        payload.bytes.contentEquals(expected) shouldBe true
+    }
+
+    "pins the FII indicator history window and returns the stored bytes unchanged" {
+        val requests = mutableListOf<HttpRequestData>()
+        val expected = fixtureBytes("brapi/fii-indicator-history.json")
+        val gateway = gateway { request ->
+            requests += request
+            respond(expected, HttpStatusCode.OK, jsonHeaders())
+        }
+
+        val params = mapOf(
+            "symbols" to "HGLG11,MXRF11",
+            "startDate" to "2016-09-01",
+            "endDate" to "2026-12-13",
+        )
+        val payload = gateway.fetchRaw("api/v2/fii/indicators/history", params)
+
+        val request = requests.single()
+        request.url.encodedPath shouldBe "/api/v2/fii/indicators/history"
+        request.url.parameters["symbols"] shouldBe "HGLG11,MXRF11"
+        request.url.parameters["startDate"] shouldBe "2016-09-01"
+        request.url.parameters["endDate"] shouldBe "2026-12-13"
+        request.headers[HttpHeaders.Authorization] shouldBe "Bearer $TOKEN"
+        payload.status shouldBe 200
+        payload.bytes.contentEquals(expected) shouldBe true
+    }
+
+    "pins the FII properties reference date and returns the stored bytes unchanged" {
+        val requests = mutableListOf<HttpRequestData>()
+        val expected = fixtureBytes("brapi/fii-properties.json")
+        val gateway = gateway { request ->
+            requests += request
+            respond(expected, HttpStatusCode.OK, jsonHeaders())
+        }
+
+        val params = mapOf("symbols" to "HGLG11,MXRF11", "referenceDate" to "2026-09-30")
+        val payload = gateway.fetchRaw("api/v2/fii/properties", params)
+
+        val request = requests.single()
+        request.url.encodedPath shouldBe "/api/v2/fii/properties"
+        request.url.parameters["symbols"] shouldBe "HGLG11,MXRF11"
+        request.url.parameters["referenceDate"] shouldBe "2026-09-30"
+        request.headers[HttpHeaders.Authorization] shouldBe "Bearer $TOKEN"
+        payload.status shouldBe 200
+        payload.bytes.contentEquals(expected) shouldBe true
+    }
+
     "reads the token-free stock list without a bearer even when a token is configured" {
         val requests = mutableListOf<HttpRequestData>()
         val gateway = gateway { request ->

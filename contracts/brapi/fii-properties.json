@@ -1,0 +1,73 @@
+{
+  "fiis": [
+    {
+      "symbol": "HGLG11",
+      "cnpj": "11728688000147",
+      "referenceDate": "2026-09-30",
+      "version": 2,
+      "summary": {
+        "count": 2,
+        "totalArea": 151582.96,
+        "vacancyRate": 0.032785,
+        "averageVacancyRate": 0.03787,
+        "propertiesWithVacancy": 1
+      },
+      "properties": [
+        {
+          "name": "São José dos Campos",
+          "identifier": "322fab9c7769a894ed2736a77d73d9d1",
+          "address": "Rua Ambrósio Molina, 1090/1100, São José dos Campos, SP",
+          "propertyClass": "Imóveis para renda acabados",
+          "area": 72487.36,
+          "unitCount": 1,
+          "vacancyRate": 0.248282735086503,
+          "delinquencyRate": 0,
+          "revenueShare": 0.0241721159147739,
+          "leasedRate": null,
+          "soldRate": null,
+          "constructionProgressActual": null,
+          "constructionProgressExpected": null,
+          "constructionCostActual": null,
+          "constructionCostExpected": null,
+          "investedShare": null,
+          "confidential": false
+        },
+        {
+          "name": "Ribeirão Preto",
+          "identifier": "9b1f0e2c4d5a6b7c8d9e0f1a2b3c4d5e",
+          "address": "Av. Presidente Vargas, 2000, Ribeirão Preto, SP",
+          "propertyClass": "Imóveis para renda acabados",
+          "area": 79095.60,
+          "unitCount": 2,
+          "vacancyRate": 0,
+          "delinquencyRate": 0,
+          "revenueShare": 0.0189943627448112,
+          "leasedRate": 1.0,
+          "soldRate": null,
+          "constructionProgressActual": null,
+          "constructionProgressExpected": null,
+          "constructionCostActual": null,
+          "constructionCostExpected": null,
+          "investedShare": null,
+          "confidential": false
+        }
+      ]
+    },
+    {
+      "symbol": "MXRF11",
+      "cnpj": "09793577000103",
+      "referenceDate": "2026-09-30",
+      "version": 1,
+      "summary": {
+        "count": 0,
+        "totalArea": 0,
+        "vacancyRate": 0,
+        "averageVacancyRate": 0,
+        "propertiesWithVacancy": 0
+      },
+      "properties": []
+    }
+  ],
+  "requestedAt": "2026-12-13T00:00:00.000Z",
+  "took": 8
+}
