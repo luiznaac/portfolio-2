@@ -1,0 +1,57 @@
+package dev.agner.portfolio.gateway.snapshot
+
+import dev.agner.portfolio.usecase.snapshot.BrapiSnapshotService
+import dev.agner.portfolio.usecase.snapshot.gateway.IBrapiSnapshotSource
+import dev.agner.portfolio.usecase.snapshot.gateway.SnapshotPayload
+import dev.agner.portfolio.usecase.snapshot.model.SnapshotDiscovery
+import dev.agner.portfolio.usecase.snapshot.model.SnapshotUniverse
+import io.kotest.core.spec.style.StringSpec
+import io.kotest.matchers.shouldBe
+import kotlinx.coroutines.runBlocking
+import java.nio.file.Files
+import java.util.concurrent.atomic.AtomicInteger
+
+// The resume contract end to end across the service and the real file adapter: a second run against
+// the same `--out` skips every chunk the first run stored and issues no fetch at all.
+class SnapshotArchiveResumeTest : StringSpec({
+
+    "re-running against the same archive skips every complete chunk and fetches nothing" {
+        val root = Files.createTempDirectory("snapshot-resume")
+        try {
+            val universe = SnapshotUniverse(
+                stocks = listOf("PETR4", "VALE3"),
+                fiis = emptyList(),
+                indexes = SnapshotDiscovery.DEFAULT_INDEXES,
+                funds = emptyList(),
+            )
+
+            val firstSource = CountingSource(universe)
+            val first = runBlocking { BrapiSnapshotService(firstSource, FileArchiveStore(root)).run() }
+
+            first.chunksFetched shouldBe 2
+            first.chunksSkipped shouldBe 0
+            firstSource.calls.get() shouldBe 2
+
+            val secondSource = CountingSource(universe)
+            val second = runBlocking { BrapiSnapshotService(secondSource, FileArchiveStore(root)).run() }
+
+            second.chunksSkipped shouldBe 2
+            second.chunksFetched shouldBe 0
+            secondSource.calls.get() shouldBe 0
+        } finally {
+            root.toFile().deleteRecursively()
+        }
+    }
+})
+
+private class CountingSource(private val universe: SnapshotUniverse) : IBrapiSnapshotSource {
+
+    val calls = AtomicInteger()
+
+    override suspend fun discover(): SnapshotUniverse = universe
+
+    override suspend fun fetchRaw(endpoint: String, params: Map<String, String>): SnapshotPayload {
+        calls.incrementAndGet()
+        return SnapshotPayload(status = 200, bytes = """{"endpoint":"$endpoint"}""".toByteArray())
+    }
+}

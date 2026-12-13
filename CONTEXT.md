@@ -329,6 +329,11 @@ The explicit, owner-run one-off fetch of renames, stock and FII corporate action
 _UI:_ "Sincronizar brapi"
 _Avoid_: Import (no file, no staged rows), scheduler (it never runs on its own)
 
+**BRAPI Archive**:
+The one-off, owner-run raw capture of brapi's paid datasets, written as gzipped files under an explicit `--out` directory and indexed by a self-describing `manifest.json`, so the data outlives the lapsed subscription. It is produced by the `bin/snapshot` CLI and is deliberately inert: it writes no database rows and no ledger entries, only files the owner backs up. It is not the BRAPI Sync (that applies parsed rows to the book; the archive stores raw bytes for a later import) and not an Import (no file is brought in, no staged review). A **chunk** is one archived (endpoint, request-batch) unit, keyed by its dataset, endpoint and canonical params so a re-run resumes; the **universe** is the discovered set the run plans over — the stock list, the FII list, the fixed index codes and the named funds.
+_UI:_ none (an operator CLI)
+_Avoid_: Sync (that mutates the book), backup (the archive is raw data, not a database dump), Import
+
 ### Fixed income
 
 **Fixed-Income Product**:

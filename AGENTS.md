@@ -39,9 +39,11 @@ One image (repo-root `Dockerfile`, multi-stage) ships backend + frontend togethe
 
 ## User-facing surface declaration
 
-Surfaces: **HTTP + Browser**.
+Surfaces: **HTTP + Browser**; and a **CLI** (`bin/snapshot`, the one-off brapi raw archive — operator-only, inert).
 
 Run story: combined Docker image — `docker compose up --build` at the repo root (`mysql` + `app`), run in the acceptance session; `CHAMEIDOR_TOKEN` injected as the dev fixture via a gitignored `docker-compose.override.yml`; chameidor is not booted.
+
+CLI run story: `bin/snapshot --out <dir>` with `GATEWAYS_BRAPI_HOST` and `GATEWAYS_BRAPI_TOKEN`/`BRAPI_TOKEN` in the environment. It writes gzipped raw files and `manifest.json` under `--out` only — never the database or the ledger — so it cannot touch the book. Its acceptance is the Docker-free unit lane (`npm run be:unit`, which pins planning, resume, retry, failure recording, the report, the gateway request shape and the gzip/sha256 round-trip against a fake source and a temp-directory store) plus the real no-`--out` exit check; no HTTP or browser surface is involved.
 
 Runbook: [`docs/runbooks/acceptance.md`](docs/runbooks/acceptance.md).
 

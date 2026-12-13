@@ -37,6 +37,12 @@ dependencies {
     implementation(libs.snakeyaml)
     implementation(libs.logback.classic)
 
+    // The `bin/snapshot` CLI builds its own Ktor client and runs the snapshot service outside the
+    // Spring context, so it carries coroutines and the client engine on the application classpath.
+    implementation(libs.kotlinx.coroutines.core)
+    implementation(libs.ktor.client.core)
+    implementation(libs.ktor.client.cio)
+
     implementation(libs.opentelemetry.sdk)
     implementation(libs.opentelemetry.exporter.otlp)
     implementation(libs.opentelemetry.exporter.logging)
@@ -61,10 +67,24 @@ val migrateStartScripts = tasks.register<CreateStartScripts>("migrateStartScript
     classpath = tasks.named<CreateStartScripts>("startScripts").get().classpath
 }
 
+// A third start script, `bin/snapshot`, beside `bin/application` and `bin/migrate` — the one-off
+// brapi raw archive CLI (application/Snapshot.kt). It shares the module classpath and runs outside
+// the Spring context, like the migrator, because it needs no HTTP surface, database or ledger.
+val snapshotStartScripts = tasks.register<CreateStartScripts>("snapshotStartScripts") {
+    mainClass.set("dev.agner.portfolio.application.SnapshotKt")
+    applicationName = "snapshot"
+    outputDir = layout.buildDirectory.dir("snapshotScripts").get().asFile
+    classpath = tasks.named<CreateStartScripts>("startScripts").get().classpath
+}
+
 distributions {
     main {
         contents {
             from(migrateStartScripts) {
+                into("bin")
+                filePermissions { unix("rwxr-xr-x") }
+            }
+            from(snapshotStartScripts) {
                 into("bin")
                 filePermissions { unix("rwxr-xr-x") }
             }

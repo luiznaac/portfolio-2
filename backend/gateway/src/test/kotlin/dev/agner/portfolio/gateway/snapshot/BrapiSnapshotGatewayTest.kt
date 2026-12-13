@@ -1,0 +1,206 @@
+package dev.agner.portfolio.gateway.snapshot
+
+import dev.agner.portfolio.gateway.benchmark.jsonHeaders
+import dev.agner.portfolio.gateway.clientWith
+import dev.agner.portfolio.usecase.snapshot.SnapshotFetchException
+import dev.agner.portfolio.usecase.snapshot.model.SnapshotDiscovery
+import dev.agner.portfolio.usecase.snapshot.model.SnapshotFund
+import io.kotest.assertions.throwables.shouldThrow
+import io.kotest.core.spec.style.StringSpec
+import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
+import io.ktor.client.engine.mock.MockRequestHandleScope
+import io.ktor.client.engine.mock.MockRequestHandler
+import io.ktor.client.engine.mock.respond
+import io.ktor.client.engine.mock.respondError
+import io.ktor.client.request.HttpRequestData
+import io.ktor.client.request.HttpResponseData
+import io.ktor.http.ContentType
+import io.ktor.http.Headers
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import java.io.File
+import java.io.IOException
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneOffset
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+
+class BrapiSnapshotGatewayTest : StringSpec({
+
+    "discovers the stock, FII, index and fund universe" {
+        val requests = mutableListOf<HttpRequestData>()
+        val universe = gateway { request ->
+            requests += request
+            discoveryResponse(request)
+        }.discover()
+
+        universe.stocks shouldBe listOf("MXRF11", "PETR4", "VALE3")
+        universe.fiis shouldBe listOf("HGLG11", "MXRF11", "XPML11")
+        universe.indexes shouldBe SnapshotDiscovery.DEFAULT_INDEXES
+        universe.funds.map { it.cnpj } shouldBe listOf("22.963.439/0001-52", "33.755.733/0001-95")
+        universe.funds.all { it is SnapshotFund.Resolved } shouldBe true
+        (universe.funds.first() as SnapshotFund.Resolved).name shouldContain "TREND OURO"
+
+        val screener = requests.filter { it.url.encodedPath == "/api/v2/funds/screener" }
+        screener.map { it.url.parameters["search"] } shouldBe listOf("22.963.439", "33.755.733")
+        screener.forEach { it.url.parameters["assetType"] shouldBe "unlisted" }
+    }
+
+    "paginates the FII list and pins the bearer on its requests" {
+        val requests = mutableListOf<HttpRequestData>()
+        gateway { request ->
+            requests += request
+            discoveryResponse(request)
+        }.discover()
+
+        val fiiRequests = requests.filter { it.url.encodedPath == "/api/v2/fii/list" }
+        fiiRequests.map { it.url.parameters["page"] } shouldBe listOf("1", "2")
+        for (request in fiiRequests) {
+            request.url.parameters["limit"] shouldBe "1000"
+            request.headers[HttpHeaders.Authorization] shouldBe "Bearer $TOKEN"
+        }
+    }
+
+    "resolves an uncovered fund as a surfaced status, not an error" {
+        val discovery = SnapshotDiscovery(fundCnpjs = listOf("11.111.111/0001-11", "33.755.733/0001-95"))
+        val universe = gateway(discovery = discovery) { request ->
+            if (request.url.encodedPath == "/api/v2/funds/screener" &&
+                request.url.parameters["search"] == "11.111.111"
+            ) {
+                respond(fixtureText("brapi/funds-screener-empty.json"), HttpStatusCode.OK, jsonHeaders())
+            } else {
+                discoveryResponse(request)
+            }
+        }.discover()
+
+        universe.funds.first() shouldBe SnapshotFund.Unresolved(cnpj = "11.111.111/0001-11")
+        universe.uncoveredFunds.map { it.cnpj } shouldBe listOf("11.111.111/0001-11")
+    }
+
+    "pins the quote request URL, params and bearer and returns the raw bytes unchanged" {
+        val requests = mutableListOf<HttpRequestData>()
+        val expected = fixtureBytes("brapi/stocks-quote.json")
+        val gateway = gateway { request ->
+            requests += request
+            respond(expected, HttpStatusCode.OK, jsonHeaders())
+        }
+
+        val payload = gateway.fetchRaw("api/v2/stocks/quote", mapOf("symbols" to "PETR4,VALE3"))
+
+        val request = requests.single()
+        request.url.encodedPath shouldBe "/api/v2/stocks/quote"
+        request.url.parameters["symbols"] shouldBe "PETR4,VALE3"
+        request.headers[HttpHeaders.Authorization] shouldBe "Bearer $TOKEN"
+        payload.status shouldBe 200
+        payload.bytes.contentEquals(expected) shouldBe true
+    }
+
+    "reads the token-free stock list without a bearer even when a token is configured" {
+        val requests = mutableListOf<HttpRequestData>()
+        val gateway = gateway { request ->
+            requests += request
+            respond(fixtureText("brapi/quote-list.json"), HttpStatusCode.OK, jsonHeaders())
+        }
+
+        val payload = gateway.fetchRaw("api/quote/list", emptyMap())
+
+        payload.status shouldBe 200
+        requests.single().headers[HttpHeaders.Authorization] shouldBe null
+    }
+
+    "a 429 carries the Retry-After so the service can back off" {
+        val headers = Headers.build {
+            append(HttpHeaders.ContentType, ContentType.Application.Json.toString())
+            append(HttpHeaders.RetryAfter, "3")
+        }
+        val gateway = gateway { respond("", HttpStatusCode.TooManyRequests, headers) }
+
+        val error = shouldThrow<SnapshotFetchException> {
+            gateway.fetchRaw("api/v2/stocks/quote", mapOf("symbols" to "PETR4"))
+        }
+
+        error.status shouldBe 429
+        error.retryAfterSeconds shouldBe 3
+        error.retryable shouldBe true
+    }
+
+    "honours an HTTP-date Retry-After" {
+        val fixed = Instant.parse("2026-12-13T00:00:00Z")
+        val clock = Clock.fixed(fixed, ZoneOffset.UTC)
+        val retryAt = DateTimeFormatter.RFC_1123_DATE_TIME.format(
+            ZonedDateTime.ofInstant(fixed.plusSeconds(7), ZoneOffset.UTC),
+        )
+        val headers = Headers.build {
+            append(HttpHeaders.ContentType, ContentType.Application.Json.toString())
+            append(HttpHeaders.RetryAfter, retryAt)
+        }
+        val gateway = gateway(clock = clock) { respond("", HttpStatusCode.TooManyRequests, headers) }
+
+        val error = shouldThrow<SnapshotFetchException> {
+            gateway.fetchRaw("api/v2/stocks/quote", mapOf("symbols" to "PETR4"))
+        }
+
+        error.retryAfterSeconds shouldBe 7
+    }
+
+    "a 403 is a non-retryable failure" {
+        val gateway = gateway { respondError(HttpStatusCode.Forbidden) }
+
+        val error = shouldThrow<SnapshotFetchException> { gateway.fetchRaw("api/quote/list", emptyMap()) }
+
+        error.status shouldBe 403
+        error.retryable shouldBe false
+    }
+
+    "a transport failure is a retryable fetch failure" {
+        val gateway = gateway { throw IOException("connection reset") }
+
+        val error = shouldThrow<SnapshotFetchException> { gateway.fetchRaw("api/quote/list", emptyMap()) }
+
+        error.status shouldBe null
+        error.retryable shouldBe true
+    }
+})
+
+private const val HOST = "https://brapi.dev"
+private const val TOKEN = "secret"
+
+private fun gateway(
+    token: String = TOKEN,
+    discovery: SnapshotDiscovery = SnapshotDiscovery(),
+    clock: Clock = Clock.systemUTC(),
+    handler: MockRequestHandler,
+) = BrapiSnapshotGateway(clientWith(handler), HOST, token, discovery, clock)
+
+private fun MockRequestHandleScope.discoveryResponse(request: HttpRequestData): HttpResponseData {
+    val parameters = request.url.parameters
+    return when {
+        request.url.encodedPath == "/api/quote/list" ->
+            respond(fixtureText("brapi/quote-list.json"), HttpStatusCode.OK, jsonHeaders())
+
+        request.url.encodedPath == "/api/v2/fii/list" && parameters["page"] == "1" ->
+            respond(fixtureText("brapi/fii-list-1.json"), HttpStatusCode.OK, jsonHeaders())
+
+        request.url.encodedPath == "/api/v2/fii/list" ->
+            respond(fixtureText("brapi/fii-list-2.json"), HttpStatusCode.OK, jsonHeaders())
+
+        request.url.encodedPath == "/api/v2/funds/screener" && parameters["search"] == "22.963.439" ->
+            respond(fixtureText("brapi/funds-screener-22963439.json"), HttpStatusCode.OK, jsonHeaders())
+
+        request.url.encodedPath == "/api/v2/funds/screener" && parameters["search"] == "33.755.733" ->
+            respond(fixtureText("brapi/funds-screener-33755733.json"), HttpStatusCode.OK, jsonHeaders())
+
+        else -> respondError(HttpStatusCode.NotFound)
+    }
+}
+
+private fun fixtureFile(path: String): File = File(
+    System.getProperty("contractsDir")
+        ?: error("contractsDir system property is not set; see backend/build.gradle.kts"),
+).resolve(path)
+
+private fun fixtureText(path: String): String = fixtureFile(path).readText()
+
+private fun fixtureBytes(path: String): ByteArray = fixtureFile(path).readBytes()

@@ -1,0 +1,35 @@
+{
+  "results": [
+    {
+      "symbol": "PETR4",
+      "requestedSymbol": "PETR4",
+      "data": {
+        "shortName": "PETROBRAS PN",
+        "longName": "Petróleo Brasileiro S.A. - Petrobras",
+        "currency": "BRL",
+        "regularMarketPrice": 36.65,
+        "regularMarketDayHigh": 37.12,
+        "regularMarketDayLow": 36.4,
+        "regularMarketChange": -0.35,
+        "regularMarketChangePercent": -0.95,
+        "regularMarketTime": "2026-12-12T20:00:00.000Z"
+      }
+    },
+    {
+      "symbol": "VALE3",
+      "requestedSymbol": "VALE3",
+      "data": {
+        "shortName": "VALE ON",
+        "longName": "Vale S.A.",
+        "currency": "BRL",
+        "regularMarketPrice": 52.89,
+        "regularMarketDayHigh": 53.4,
+        "regularMarketDayLow": 52.5,
+        "regularMarketChange": -0.66,
+        "regularMarketChangePercent": -1.23,
+        "regularMarketTime": "2026-12-12T20:00:00.000Z"
+      }
+    }
+  ],
+  "requestedAt": "2026-12-13T00:00:00.000Z"
+}

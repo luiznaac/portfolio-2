@@ -1,0 +1,16 @@
+{
+  "fiis": [
+    {
+      "symbol": "XPML11",
+      "name": "XP MALLS FII",
+      "cnpj": "28757546000100",
+      "segmentoAtuacao": "Shoppings",
+      "price": 110.37,
+      "navPerShare": 108.160446,
+      "priceToNav": 1.0204285
+    }
+  ],
+  "pagination": { "page": 2, "limit": 1000, "totalItems": 3, "totalPages": 2, "hasNextPage": false },
+  "requestedAt": "2026-12-13T00:00:00.000Z",
+  "took": 3
+}
