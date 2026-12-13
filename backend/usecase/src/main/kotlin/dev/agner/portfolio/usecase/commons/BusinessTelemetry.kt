@@ -36,6 +36,19 @@ object BusinessTelemetry {
     const val UNIT_EVENTS = "{event}"
     const val UNIT_ROWS = "{row}"
 
+    // Bounded attribute values the catalog fixes: an outcome, a benchmark mode and a data source.
+    const val OUTCOME_SUCCESS = "success"
+    const val OUTCOME_PARTIAL = "partial"
+
+    const val MODE_REFRESH = "refresh"
+    const val MODE_BACKFILL = "backfill"
+
+    const val SOURCE_COTAHIST_DAILY = "cotahist-daily"
+    const val SOURCE_COTAHIST_ANNUAL = "cotahist-annual"
+    const val SOURCE_BACEN_SGS = "bacen-sgs"
+    const val SOURCE_BRAPI = "brapi"
+    const val SOURCE_YAHOO = "yahoo"
+
     // The bounded `error.type` vocabulary. A response's numeric status is its error type; the
     // remaining values name the failure when no usable response arrived.
     const val ERROR_TYPE_TIMEOUT = "timeout"

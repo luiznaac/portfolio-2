@@ -9,6 +9,8 @@ import dev.agner.portfolio.usecase.catalog.model.TickerRefreshResult
 import dev.agner.portfolio.usecase.catalog.model.UnclassifiedReason
 import dev.agner.portfolio.usecase.catalog.model.UnclassifiedTicker
 import dev.agner.portfolio.usecase.catalog.model.effectiveAssetClass
+import dev.agner.portfolio.usecase.commons.BusinessTelemetry
+import dev.agner.portfolio.usecase.commons.IngestTelemetry
 import dev.agner.portfolio.usecase.commons.mapToSet
 import dev.agner.portfolio.usecase.commons.today
 import dev.agner.portfolio.usecase.listedasset.model.Trade
@@ -33,6 +35,7 @@ class TickerRefreshService(
     private val positions: IPositionRepository,
     private val trades: ITradeRepository,
     private val aliases: TickerAliasResolver,
+    private val telemetry: IngestTelemetry,
     private val clock: Clock = Clock.systemDefaultZone(),
 ) {
 
@@ -70,10 +73,25 @@ class TickerRefreshService(
             classifyGap(ticker, catalogByTicker[ticker], latestTickers)
         }
 
+        // A COTAHIST source file that could not serve its window degrades the refresh to `partial`;
+        // a held ticker merely missing a quote is a data-quality note, not a source outage.
+        val sourceFileFailed = daily.failure != null || yearLoads.any { it.failure != null }
+        val quoteCount = dailyQuoteCount + yearLoads.sumOf { it.closes.count }
+        val asOf = daily.rows.maxOfOrNull { it.date } ?: yearLoads.mapNotNull { it.closes.latestDate }.maxOrNull()
+
+        telemetry.catalogRefreshed(
+            clean = !sourceFileFailed,
+            catalogRows = catalogCount,
+            quoteRows = quoteCount,
+            asOf = asOf,
+            unpriced = tickerFailures.size,
+            unclassified = unclassified.size,
+        )
+
         return TickerRefreshResult(
             catalog = catalogCount,
-            quotes = dailyQuoteCount + yearLoads.sumOf { it.closes.count },
-            asOf = daily.rows.maxOfOrNull { it.date } ?: yearLoads.mapNotNull { it.closes.latestDate }.maxOrNull(),
+            quotes = quoteCount,
+            asOf = asOf,
             failed = failed,
             unclassified = unclassified,
         )
@@ -82,6 +100,7 @@ class TickerRefreshService(
     private suspend fun fetchDaily(): DailyFeed = try {
         DailyFeed(rows = source.fetchTradingDay())
     } catch (e: CotahistFetchException) {
+        telemetry.sourceFailed(source = BusinessTelemetry.SOURCE_COTAHIST_DAILY, errorType = e.errorType)
         DailyFeed(rows = emptyList(), failure = TickerRefreshFailure.Source(DAILY_SOURCE, e.reason))
     }
 
@@ -91,6 +110,11 @@ class TickerRefreshService(
     private suspend fun loadYear(year: Int, ledgerTickers: Set<String>): YearLoad = try {
         YearLoad(closes = quoteService.storeMonthlyCloses(source.fetchYear(year), ledgerTickers))
     } catch (e: CotahistFetchException) {
+        telemetry.sourceFailed(
+            source = BusinessTelemetry.SOURCE_COTAHIST_ANNUAL,
+            errorType = e.errorType,
+            year = year,
+        )
         YearLoad(
             closes = MonthlyCloses(count = 0, latestDate = null),
             failure = TickerRefreshFailure.Source(annualSource(year), e.reason),

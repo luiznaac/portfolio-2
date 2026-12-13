@@ -1,5 +1,8 @@
 package dev.agner.portfolio.usecase.performance.benchmark
 
+import dev.agner.portfolio.usecase.commons.BusinessTelemetry
+import dev.agner.portfolio.usecase.commons.IngestTelemetry
+import dev.agner.portfolio.usecase.commons.SourceFetchException
 import dev.agner.portfolio.usecase.commons.dayBefore
 import dev.agner.portfolio.usecase.commons.nextDay
 import dev.agner.portfolio.usecase.commons.today
@@ -10,6 +13,7 @@ import dev.agner.portfolio.usecase.performance.model.BenchmarkBackfillReport
 import dev.agner.portfolio.usecase.performance.model.BenchmarkStatus
 import dev.agner.portfolio.usecase.performance.model.BenchmarkStatusReport
 import dev.agner.portfolio.usecase.performance.repository.IBenchmarkCloseRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.daysUntil
@@ -26,6 +30,7 @@ import java.time.Clock
 class BenchmarkSeriesStore(
     private val repository: IBenchmarkCloseRepository,
     sources: List<IBenchmarkSeriesSource>,
+    private val telemetry: IngestTelemetry,
     private val clock: Clock,
 ) : IBenchmarkGateway {
 
@@ -35,23 +40,23 @@ class BenchmarkSeriesStore(
         index: BenchmarkIndex,
         from: LocalDate,
         to: LocalDate,
-    ): List<BenchmarkObservation> {
-        if (from > to) return emptyList()
-
-        val stored = repository.fetch(index, from, to).associate { it.date to it.level }
-        val points = fillFromChain(index, from, to, stored)
-
-        return points.entries.sortedBy { it.key }.map { BenchmarkObservation(it.key, it.value) }
-    }
+    ): List<BenchmarkObservation> = fillSeries(index, from, to, emitting = false).points
+        .entries.sortedBy { it.key }
+        .map { BenchmarkObservation(it.key, it.value) }
 
     // The manual data action: one pass over every index from the requested start to today. It has no
     // scheduler behind it — freshness is the lazy gap-fill above plus this call.
     suspend fun backfill(from: LocalDate): BenchmarkBackfillReport {
         val to = LocalDate.today(clock)
+        val runs = BenchmarkIndex.entries.map { index ->
+            fillFromChain(index, from, to, emptyMap(), emitting = true)
+        }
+
+        recordFailures(runs)
+        telemetry.benchmarkRefreshed(BusinessTelemetry.MODE_BACKFILL, runs.sumOf { it.fetched.size })
         return BenchmarkBackfillReport(
-            indexes = BenchmarkIndex.entries.map { index ->
-                val points = fetchSeries(index, from, to)
-                BenchmarkBackfillEntry(index = index, from = from, to = to, points = points.size)
+            indexes = BenchmarkIndex.entries.zip(runs) { index, filled ->
+                BenchmarkBackfillEntry(index = index, from = from, to = to, points = filled.points.size)
             },
         )
     }
@@ -70,23 +75,54 @@ class BenchmarkSeriesStore(
     // the series already holds; the one-off backfill seeds that.
     suspend fun refresh(): BenchmarkStatusReport {
         val to = LocalDate.today(clock)
-        for (index in BenchmarkIndex.entries) {
-            repository.fetchEarliest(index)?.let { earliest -> fetchSeries(index, earliest, to) }
-            refetch(
-                index = index,
-                from = to.minus(BenchmarkCadence.LEVEL_BASE_LOOKBACK_DAYS, DateTimeUnit.DAY),
-                to = to,
-            )
-        }
+        val runs = BenchmarkIndex.entries.map { index -> fillIndex(index, to) }
+
+        recordFailures(runs)
+        telemetry.benchmarkRefreshed(BusinessTelemetry.MODE_REFRESH, runs.sumOf { it.fetched.size })
         return status()
+    }
+
+    // One index's explicit pass: fill the stored span's holes, then force the trailing re-check.
+    private suspend fun fillIndex(index: BenchmarkIndex, to: LocalDate): Filled {
+        val span = repository.fetchEarliest(index)
+            ?.let { earliest -> fillSeries(index, earliest, to, emitting = true) }
+            ?: Filled.EMPTY
+        val trailing = refetch(
+            index = index,
+            from = to.minus(BenchmarkCadence.LEVEL_BASE_LOOKBACK_DAYS, DateTimeUnit.DAY),
+            to = to,
+        )
+        return span + trailing
+    }
+
+    // One record per failing provider source in the run, never one per index or per walk.
+    private fun recordFailures(runs: List<Filled>) {
+        val failures = runs.fold(emptyMap<String, String>()) { merged, run -> merged + run.failures }
+        for ((source, errorType) in failures) {
+            telemetry.sourceFailed(source = source, errorType = errorType)
+        }
+    }
+
+    private suspend fun fillSeries(
+        index: BenchmarkIndex,
+        from: LocalDate,
+        to: LocalDate,
+        emitting: Boolean,
+    ): Filled {
+        if (from > to) return Filled.EMPTY
+
+        val stored = repository.fetch(index, from, to).associate { it.date to it.level }
+        return fillFromChain(index, from, to, stored, emitting)
     }
 
     // The forced pass: the chain is asked for the whole window with no stored points to short-circuit
     // it, and each source fills only what the previous one left missing (the ordered chain's rule).
-    private suspend fun refetch(index: BenchmarkIndex, from: LocalDate, to: LocalDate) {
-        if (from > to) return
-        fillFromChain(index, from, to, emptyMap())
-    }
+    private suspend fun refetch(index: BenchmarkIndex, from: LocalDate, to: LocalDate): Filled =
+        if (from > to) {
+            Filled.EMPTY
+        } else {
+            fillFromChain(index, from, to, emptyMap(), emitting = true)
+        }
 
     // The ordered chain's one walk: each source fills the windows the previous ones left missing.
     private suspend fun fillFromChain(
@@ -94,9 +130,12 @@ class BenchmarkSeriesStore(
         from: LocalDate,
         to: LocalDate,
         stored: Map<LocalDate, BigDecimal>,
-    ): Map<LocalDate, BigDecimal> = orderedSources
+        emitting: Boolean,
+    ): Filled = orderedSources
         .filter { index in it.indexes }
-        .fold(stored) { known, source -> fill(index, known, from, to, source) }
+        .fold(Filled(stored, emptySet())) { known, source ->
+            known + fill(index, known.points, from, to, source, emitting)
+        }
 
     private suspend fun fill(
         index: BenchmarkIndex,
@@ -104,17 +143,48 @@ class BenchmarkSeriesStore(
         from: LocalDate,
         to: LocalDate,
         source: IBenchmarkSeriesSource,
-    ): Map<LocalDate, BigDecimal> {
+        emitting: Boolean,
+    ): Filled {
         val windows = missingWindows(index, known.keys, from, to)
-        if (windows.isEmpty()) return known
+        if (windows.isEmpty()) return Filled(known, emptySet())
 
-        val fetched = windows.flatMap { window ->
-            source.fetchSeries(index, window.from, window.to).filter { it.date in window }
+        val fetched = try {
+            windows.flatMap { window ->
+                source.fetchSeries(index, window.from, window.to).filter { it.date in window }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: SourceFetchException) {
+            // A lazy read falls through to the next source as an empty response would, and stays
+            // silent; an explicit run carries the failure to its boundary, which records it once.
+            return if (emitting) {
+                Filled(known, emptySet(), mapOf(source.source.telemetrySource to e.errorType))
+            } else {
+                Filled(known, emptySet())
+            }
         }
-        if (fetched.isEmpty()) return known
+        if (fetched.isEmpty()) return Filled(known, emptySet())
 
         repository.upsertAll(fetched.map { BenchmarkClose(index, it.date, it.value, source.source) })
-        return known + fetched.associate { it.date to it.value }
+        return Filled(known + fetched.associate { it.date to it.value }, fetched.map { it.date }.toSet())
+    }
+
+    // The points a provider produced, the dates it served (a run counts a date once across its two
+    // walks) and the source failures it met (recorded once per run, not per index or walk).
+    private data class Filled(
+        val points: Map<LocalDate, BigDecimal>,
+        val fetched: Set<LocalDate>,
+        val failures: Map<String, String> = emptyMap(),
+    ) {
+        operator fun plus(other: Filled) = Filled(
+            points = points + other.points,
+            fetched = fetched + other.fetched,
+            failures = failures + other.failures,
+        )
+
+        companion object {
+            val EMPTY = Filled(emptyMap(), emptySet())
+        }
     }
 
     // A gap is missing only when it exceeds what a healthy series may skip: a weekend plus a holiday
@@ -166,3 +236,11 @@ class BenchmarkSeriesStore(
         operator fun contains(date: LocalDate) = date >= from && date <= to
     }
 }
+
+// The bounded `source` a failure record carries, distinct from the stored close's source label.
+private val BenchmarkSource.telemetrySource: String
+    get() = when (this) {
+        BenchmarkSource.SGS -> BusinessTelemetry.SOURCE_BACEN_SGS
+        BenchmarkSource.BRAPI -> BusinessTelemetry.SOURCE_BRAPI
+        BenchmarkSource.YAHOO -> BusinessTelemetry.SOURCE_YAHOO
+    }

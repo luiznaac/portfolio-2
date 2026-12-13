@@ -1,6 +1,7 @@
 package dev.agner.portfolio.usecase
 
 import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.LoggerContext
 import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.read.ListAppender
 import io.opentelemetry.api.metrics.Meter
@@ -8,6 +9,7 @@ import io.opentelemetry.sdk.OpenTelemetrySdk
 import io.opentelemetry.sdk.metrics.SdkMeterProvider
 import io.opentelemetry.sdk.metrics.data.MetricData
 import io.opentelemetry.sdk.testing.exporter.InMemoryMetricReader
+import org.slf4j.LoggerFactory
 
 /**
  * The shared telemetry test harness: one OTel SDK feeding an in-memory metric reader, plus a
@@ -28,6 +30,12 @@ class TelemetryFixture : AutoCloseable {
     fun metrics(): Collection<MetricData> = reader.collectAllMetrics()
 
     fun metric(name: String): MetricData = metrics().single { it.name == name }
+
+    /** Resolves [name]'s Logback logger and captures its records; the pair is logger to appender. */
+    fun capture(name: String): Pair<Logger, ListAppender<ILoggingEvent>> {
+        val log = (LoggerFactory.getILoggerFactory() as LoggerContext).getLogger(name)
+        return log to capture(log)
+    }
 
     /** Captures [log]'s records until [close]; the returned appender holds the live list. */
     fun capture(log: Logger): ListAppender<ILoggingEvent> {

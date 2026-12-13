@@ -1,5 +1,6 @@
 package dev.agner.portfolio.usecase.index
 
+import dev.agner.portfolio.usecase.commons.IngestTelemetry
 import dev.agner.portfolio.usecase.commons.logger
 import dev.agner.portfolio.usecase.commons.mapAsync
 import dev.agner.portfolio.usecase.commons.mapAsyncDeferred
@@ -22,20 +23,27 @@ import java.time.Clock
 class IndexValueService(
     private val repository: IIndexValueRepository,
     private val gateway: IIndexValueGateway,
+    private val telemetry: IngestTelemetry,
     private val clock: Clock,
 ) {
     suspend fun fetchAllBy(indexId: IndexId) = repository.fetchAllBy(indexId)
 
     suspend fun fetchAllBy(indexId: IndexId, from: LocalDate) = repository.fetchAllBy(indexId, from)
 
-    suspend fun hydrateIndexValues(indexId: IndexId) =
-        buildDates(indexId)
+    suspend fun hydrateIndexValues(indexId: IndexId): Int {
+        // A failed SGS window throws out of this pipeline and reaches the HTTP boundary as its one
+        // ERROR record; only a hydration that returns is a business success worth a signal.
+        val days = buildDates(indexId)
             .onEach { log.info("Fetching values for {} from {} to {}", indexId, it.first, it.second) }
             .mapAsync { gateway.getIndexValuesForDateRange(indexId, it.first, it.second) }
             .mapAsyncDeferred { it.map { idx -> idx.toCreation() } }
             .onEachAsyncDeferred { repository.saveAll(indexId, it) }
             .awaitAll()
             .sumOf { it.count() }
+
+        telemetry.indexHydrated(indexId.name, days)
+        return days
+    }
 
     private suspend fun buildDates(indexId: IndexId): List<Pair<LocalDate, LocalDate>> {
         val startDate = resolveStartDate(indexId)

@@ -1,5 +1,6 @@
 package dev.agner.portfolio.application.telemetry
 
+import dev.agner.portfolio.usecase.commons.IngestTelemetry
 import dev.agner.portfolio.usecase.health.HealthTelemetry
 import io.opentelemetry.api.OpenTelemetry
 import io.opentelemetry.api.metrics.Meter
@@ -43,6 +44,9 @@ class TelemetryConfig(
 
     @Bean
     fun healthTelemetry(meter: Meter): HealthTelemetry = HealthTelemetry(meter)
+
+    @Bean
+    fun ingestTelemetry(meter: Meter): IngestTelemetry = IngestTelemetry(meter)
 
     override fun destroy() {
         runtime.shutdown()

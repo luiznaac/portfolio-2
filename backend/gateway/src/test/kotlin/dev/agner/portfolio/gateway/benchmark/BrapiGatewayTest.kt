@@ -1,14 +1,18 @@
 package dev.agner.portfolio.gateway.benchmark
 
 import dev.agner.portfolio.gateway.clientWith
+import dev.agner.portfolio.usecase.commons.BusinessTelemetry
+import dev.agner.portfolio.usecase.commons.SourceFetchException
 import dev.agner.portfolio.usecase.performance.benchmark.BenchmarkIndex
 import dev.agner.portfolio.usecase.performance.benchmark.BenchmarkSource
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.engine.mock.respondError
 import io.ktor.http.HttpStatusCode
 import kotlinx.datetime.LocalDate
+import java.io.IOException
 import java.math.BigDecimal
 
 class BrapiGatewayTest : StringSpec({
@@ -58,11 +62,24 @@ class BrapiGatewayTest : StringSpec({
         requested.single().contains("token=") shouldBe false
     }
 
-    "an unavailable quote is an empty list so the chain can fall through" {
+    "a rejected quote raises a classified source failure so the store can continue the chain" {
         val gateway = BrapiGateway(clientWith { respondError(HttpStatusCode.TooManyRequests) }, HOST, "")
 
-        gateway.fetchSeries(BenchmarkIndex.IBOV, LocalDate.parse("2026-01-01"), LocalDate.parse("2026-01-31"))
-            .shouldBe(emptyList())
+        val failure = shouldThrow<SourceFetchException> {
+            gateway.fetchSeries(BenchmarkIndex.IBOV, LocalDate.parse("2026-01-01"), LocalDate.parse("2026-01-31"))
+        }
+
+        failure.errorType shouldBe "429"
+    }
+
+    "an unreachable provider is a classified connection failure" {
+        val gateway = BrapiGateway(clientWith { throw IOException("connection reset") }, HOST, "")
+
+        val failure = shouldThrow<SourceFetchException> {
+            gateway.fetchSeries(BenchmarkIndex.IBOV, LocalDate.parse("2026-01-01"), LocalDate.parse("2026-01-31"))
+        }
+
+        failure.errorType shouldBe BusinessTelemetry.ERROR_TYPE_CONNECTION
     }
 })
 
