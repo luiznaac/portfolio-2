@@ -1,0 +1,46 @@
+{
+  "stocks": [
+    {
+      "stock": "PETR4",
+      "name": "PETR4",
+      "close": 36.65,
+      "change": -0.95,
+      "volume": 27681100,
+      "market_cap": 483937892568,
+      "sector": "Energy Minerals",
+      "type": "stock",
+      "subType": "stock",
+      "logo": "https://icons.brapi.dev/icons/PETR4.svg"
+    },
+    {
+      "stock": "VALE3",
+      "name": "VALE3",
+      "close": 52.89,
+      "change": -1.23,
+      "volume": 18543200,
+      "market_cap": 229876543210,
+      "sector": "Non-Energy Minerals",
+      "type": "stock",
+      "subType": "stock",
+      "logo": "https://icons.brapi.dev/icons/VALE3.svg"
+    },
+    {
+      "stock": "MXRF11",
+      "name": "FII MAXI RENDA RL",
+      "close": 9.58,
+      "change": 0.21,
+      "volume": 3120000,
+      "market_cap": 4200000000,
+      "sector": "Real Estate",
+      "type": "fund",
+      "subType": "fii",
+      "logo": "https://icons.brapi.dev/icons/MXRF11.svg"
+    }
+  ],
+  "indexes": [
+    { "stock": "^BVSP", "name": "IBOVESPA" },
+    { "stock": "IFIX.SA", "name": "Índice de Fundos Imobiliários" }
+  ],
+  "requestedAt": "2026-12-13T00:00:00.000Z",
+  "took": 5
+}

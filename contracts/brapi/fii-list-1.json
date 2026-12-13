@@ -1,0 +1,25 @@
+{
+  "fiis": [
+    {
+      "symbol": "MXRF11",
+      "name": "FII MAXI RENDA RL",
+      "cnpj": "97521225000125",
+      "segmentoAtuacao": "Híbrido",
+      "price": 9.58,
+      "navPerShare": 9.409927,
+      "priceToNav": 1.0180738
+    },
+    {
+      "symbol": "HGLG11",
+      "name": "CSHG LOGISTICA FII",
+      "cnpj": "11954346000164",
+      "segmentoAtuacao": "Logística",
+      "price": 168.42,
+      "navPerShare": 171.48,
+      "priceToNav": 0.982
+    }
+  ],
+  "pagination": { "page": 1, "limit": 1000, "totalItems": 3, "totalPages": 2, "hasNextPage": true },
+  "requestedAt": "2026-12-13T00:00:00.000Z",
+  "took": 4
+}
