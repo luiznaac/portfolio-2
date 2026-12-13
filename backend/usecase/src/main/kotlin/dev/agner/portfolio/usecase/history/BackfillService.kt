@@ -1,6 +1,10 @@
 package dev.agner.portfolio.usecase.history
 
 import dev.agner.portfolio.usecase.catalog.model.normalizedTicker
+import dev.agner.portfolio.usecase.commons.BusinessAttributes
+import dev.agner.portfolio.usecase.commons.BusinessTelemetry
+import dev.agner.portfolio.usecase.commons.event
+import dev.agner.portfolio.usecase.commons.logger
 import dev.agner.portfolio.usecase.configuration.ITransactionTemplate
 import dev.agner.portfolio.usecase.history.model.BackfillReport
 import dev.agner.portfolio.usecase.institution.InstitutionService
@@ -34,33 +38,46 @@ class BackfillService(
     private val transaction: ITransactionTemplate,
 ) {
 
+    private val log = logger()
+
     // Absorbing and detecting share one transaction: a run either leaves the ledger and its
     // projections consistent or changes nothing. `custody` is the end-of-window Posição export;
     // an empty list runs the seed absorption alone.
-    suspend fun backfill(custody: List<CustodyPosition>): BackfillReport = transaction.execute {
-        val absorbed = absorb()
-        val replaced = gapService.reconcileAll()
+    suspend fun backfill(custody: List<CustodyPosition>): BackfillReport {
+        val report = transaction.execute {
+            val absorbed = absorb()
+            val replaced = gapService.reconcileAll()
 
-        // The projection the delta is measured against must already include the open GAPs, so the
-        // replay happens before detection rather than after it.
-        absorbed.tickers.forEach { positions.reproject(it) }
+            // The projection the delta is measured against must already include the open GAPs, so the
+            // replay happens before detection rather than after it.
+            absorbed.tickers.forEach { positions.reproject(it) }
 
-        // Every ledger ticker is replayed, not only the ones this run touched: the report's
-        // `positionsReprojected` is the evidence that the whole book was rebuilt, and a run that
-        // absorbed nothing would otherwise read as a no-op.
-        val ledgerTrades = trades.fetchAll()
-        val ledgerTickers = ledgerTrades.map { it.ticker }.toSet()
-        val created = custodySnapshot.openGaps(custody)
-        val touched = absorbed.tickers.toSet() + ledgerTickers + created.map { it.ticker }
-        touched.forEach { positions.reproject(it) }
+            // Every ledger ticker is replayed, not only the ones this run touched: the report's
+            // `positionsReprojected` is the evidence that the whole book was rebuilt, and a run that
+            // absorbed nothing would otherwise read as a no-op.
+            val ledgerTrades = trades.fetchAll()
+            val ledgerTickers = ledgerTrades.map { it.ticker }.toSet()
+            val created = custodySnapshot.openGaps(custody)
+            val touched = absorbed.tickers.toSet() + ledgerTickers + created.map { it.ticker }
+            touched.forEach { positions.reproject(it) }
 
-        BackfillReport(
-            absorbedSeeds = absorbed.absorbed,
-            adjustedSeeds = absorbed.adjusted,
-            gapsCreated = created.size,
-            gapsReplaced = replaced,
-            positionsReprojected = touched.size,
+            BackfillReport(
+                absorbedSeeds = absorbed.absorbed,
+                adjustedSeeds = absorbed.adjusted,
+                gapsCreated = created.size,
+                gapsReplaced = replaced,
+                positionsReprojected = touched.size,
+            )
+        }
+        log.event(
+            BusinessTelemetry.BACKFILL_COMPLETED,
+            BusinessAttributes.BACKFILL_ABSORBED to report.absorbedSeeds,
+            BusinessAttributes.BACKFILL_ADJUSTED to report.adjustedSeeds,
+            BusinessAttributes.BACKFILL_GAPS_CREATED to report.gapsCreated,
+            BusinessAttributes.BACKFILL_GAPS_REPLACED to report.gapsReplaced,
+            BusinessAttributes.BACKFILL_POSITIONS_REPROJECTED to report.positionsReprojected,
         )
+        return report
     }
 
     // The adoption write: one OPENING trade per seeded Position at its closing price, tagged with a

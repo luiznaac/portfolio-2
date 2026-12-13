@@ -1,11 +1,17 @@
 package dev.agner.portfolio.usecase.corporateaction
 
+import ch.qos.logback.classic.Level
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
 import dev.agner.portfolio.usecase.InlineTransaction
+import dev.agner.portfolio.usecase.TelemetryFixture
 import dev.agner.portfolio.usecase.actionCreation
 import dev.agner.portfolio.usecase.catalog.CatalogService
 import dev.agner.portfolio.usecase.catalog.model.AssetClass
 import dev.agner.portfolio.usecase.catalog.model.AssetKind
 import dev.agner.portfolio.usecase.catalog.model.CatalogEntry
+import dev.agner.portfolio.usecase.commons.BusinessAttributes
+import dev.agner.portfolio.usecase.commons.BusinessTelemetry
 import dev.agner.portfolio.usecase.corporateAction
 import dev.agner.portfolio.usecase.corporateaction.model.ConversionOutcomeInput
 import dev.agner.portfolio.usecase.corporateaction.model.CorporateActionCreation
@@ -29,7 +35,9 @@ import dev.agner.portfolio.usecase.tickeralias.repository.ITickerAliasRepository
 import dev.agner.portfolio.usecase.toModel
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
+import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
+import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.shouldBe
 import io.mockk.clearAllMocks
 import io.mockk.coEvery
@@ -37,6 +45,7 @@ import io.mockk.coVerify
 import io.mockk.mockk
 import io.mockk.slot
 import kotlinx.datetime.LocalDate
+import org.slf4j.LoggerFactory
 import java.math.BigDecimal
 
 class CorporateActionServiceTest : StringSpec({
@@ -457,12 +466,19 @@ class CorporateActionServiceTest : StringSpec({
         )
         val saved = slot<CorporateActionCreation>()
 
-        service.resolve(7, CorporateActionResolution(ratio = BigDecimal("2")))
+        val (event, metrics) = capturedResolve {
+            service.resolve(7, CorporateActionResolution(ratio = BigDecimal("2")))
+        }
 
         coVerify { repository.update(7, capture(saved), CorporateActionStatus.APPLIED) }
         saved.captured.ratio?.compareTo(BigDecimal("2")) shouldBe 0
         coVerify { attributions.save(Attribution("PETR4", 1, BigDecimal("120"))) }
         coVerify(exactly = 1) { positionService.reproject("PETR4") }
+        event.level shouldBe Level.INFO
+        event.mdcPropertyMap[BusinessAttributes.CORPORATEACTION_ID] shouldBe "7"
+        event.mdcPropertyMap[BusinessAttributes.CORPORATEACTION_KIND] shouldBe "split"
+        event.mdcPropertyMap[BusinessAttributes.CORPORATEACTION_OUTCOME] shouldBe "applied"
+        metrics shouldNotContain BusinessTelemetry.CORPORATEACTION_RESOLVED
     }
 
     "resolving a zero-cost bonus applies the factor with a zero declared value" {
@@ -743,7 +759,9 @@ class CorporateActionServiceTest : StringSpec({
             outcome.captured.toModel(status = CorporateActionStatus.APPLIED, id = 8)
         }
 
-        converting.resolve(7, CorporateActionResolution(targetTicker = "CPLE5"))
+        val (convertedEvent, _) = capturedResolve {
+            converting.resolve(7, CorporateActionResolution(targetTicker = "CPLE5"))
+        }
 
         // The source's R$ 1.000 cost is carried across the two granted units, R$ 500 each.
         survivor.captured.kind shouldBe CorporateActionKind.CONVERSION
@@ -768,6 +786,8 @@ class CorporateActionServiceTest : StringSpec({
         coVerify { repository.delete(8) }
         coVerify(exactly = 1) { positionService.reproject("CPLE3") }
         coVerify(exactly = 1) { positionService.reproject("CPLE7") }
+        convertedEvent.mdcPropertyMap[BusinessAttributes.CORPORATEACTION_KIND] shouldBe "conversion"
+        convertedEvent.mdcPropertyMap[BusinessAttributes.CORPORATEACTION_OUTCOME] shouldBe "converted"
     }
 
     "a conversion preserves units of the survivor already held and keeps its own cost" {
@@ -927,7 +947,9 @@ class CorporateActionServiceTest : StringSpec({
             saved.captured.toModel(status = CorporateActionStatus.APPLIED, id = 7)
         }
 
-        service.resolve(7, CorporateActionResolution(applyAsCredit = true))
+        val (creditEvent, _) = capturedResolve {
+            service.resolve(7, CorporateActionResolution(applyAsCredit = true))
+        }
 
         saved.captured.kind shouldBe CorporateActionKind.CREDIT
         saved.captured.ticker shouldBe "MXRF11"
@@ -936,6 +958,8 @@ class CorporateActionServiceTest : StringSpec({
         coVerify(exactly = 1) { positionService.reproject("MXRF11") }
         coVerify(exactly = 0) { repository.saveCashMovement(any()) }
         coVerify(exactly = 0) { attributions.save(any()) }
+        creditEvent.mdcPropertyMap[BusinessAttributes.CORPORATEACTION_KIND] shouldBe "credit"
+        creditEvent.mdcPropertyMap[BusinessAttributes.CORPORATEACTION_OUTCOME] shouldBe "credited"
     }
 
     "a paid subscription credit records its per-unit cost on the applied row" {
@@ -1048,10 +1072,14 @@ class CorporateActionServiceTest : StringSpec({
         coEvery { repository.update(7, any(), CorporateActionStatus.APPLIED) } returns
             corporateAction(CorporateActionKind.OTHER, id = 7, rawType = "CDB", status = CorporateActionStatus.APPLIED)
 
-        service.resolve(7, CorporateActionResolution())
+        val (acknowledgedEvent, _) = capturedResolve {
+            service.resolve(7, CorporateActionResolution())
+        }
 
         coVerify { repository.update(7, any(), CorporateActionStatus.APPLIED) }
         coVerify(exactly = 0) { positionService.reproject(any()) }
+        acknowledgedEvent.mdcPropertyMap[BusinessAttributes.CORPORATEACTION_KIND] shouldBe "other"
+        acknowledgedEvent.mdcPropertyMap[BusinessAttributes.CORPORATEACTION_OUTCOME] shouldBe "acknowledged"
     }
 
     "resolving a manual review kind records it as handled without ledger effects" {
@@ -1071,12 +1099,18 @@ class CorporateActionServiceTest : StringSpec({
     "resolving without the missing factor is rejected and nothing is written" {
         coEvery { repository.fetchById(7) } returns
             action(creation = split(ratio = null), status = CorporateActionStatus.NEEDS_REVIEW)
+        val fixture = TelemetryFixture()
+        val events = fixture.capture(LoggerFactory.getLogger(CorporateActionService::class.java) as Logger)
+        try {
+            shouldThrow<InvalidCorporateActionResolutionException> {
+                service.resolve(7, CorporateActionResolution())
+            }
 
-        shouldThrow<InvalidCorporateActionResolutionException> {
-            service.resolve(7, CorporateActionResolution())
+            coVerify(exactly = 0) { repository.update(any(), any(), any()) }
+            events.list.filter { it.message == BusinessTelemetry.CORPORATEACTION_RESOLVED }.shouldBeEmpty()
+        } finally {
+            fixture.close()
         }
-
-        coVerify(exactly = 0) { repository.update(any(), any(), any()) }
     }
 
     "resolving an already applied event is rejected" {
@@ -1616,6 +1650,20 @@ private fun allotment(ratio: String?) = actionCreation(
 )
 
 private fun review(kind: CorporateActionKind) = actionCreation(kind)
+
+// One resolve driven through the shared harness: the emitted event and the metric names the run
+// recorded, so a log-only event can prove it adds no series.
+private suspend fun capturedResolve(block: suspend () -> Unit): Pair<ILoggingEvent, List<String>> {
+    val fixture = TelemetryFixture()
+    val events = fixture.capture(LoggerFactory.getLogger(CorporateActionService::class.java) as Logger)
+    try {
+        block()
+        return events.list.single { it.message == BusinessTelemetry.CORPORATEACTION_RESOLVED } to
+            fixture.metrics().map { it.name }
+    } finally {
+        fixture.close()
+    }
+}
 
 private fun action(
     creation: CorporateActionCreation,

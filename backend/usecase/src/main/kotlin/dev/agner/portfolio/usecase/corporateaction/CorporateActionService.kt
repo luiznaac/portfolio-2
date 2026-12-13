@@ -2,6 +2,10 @@ package dev.agner.portfolio.usecase.corporateaction
 
 import dev.agner.portfolio.usecase.catalog.CatalogService
 import dev.agner.portfolio.usecase.catalog.model.normalizedTicker
+import dev.agner.portfolio.usecase.commons.BusinessAttributes
+import dev.agner.portfolio.usecase.commons.BusinessTelemetry
+import dev.agner.portfolio.usecase.commons.event
+import dev.agner.portfolio.usecase.commons.logger
 import dev.agner.portfolio.usecase.configuration.ITransactionTemplate
 import dev.agner.portfolio.usecase.corporateaction.model.ConversionOutcomeInput
 import dev.agner.portfolio.usecase.corporateaction.model.CorporateAction
@@ -44,6 +48,8 @@ class CorporateActionService(
     private val rightsAllotments: RightsAllotmentService,
     private val transaction: ITransactionTemplate,
 ) {
+
+    private val log = logger()
 
     // The log read presents each event under the paper's canonical ticker, so a rename does not
     // hide the old code's history. The stored row keeps the code the export carried.
@@ -98,63 +104,86 @@ class CorporateActionService(
     // lacked and the engine then applies the event exactly as an import would; a kind the engine can
     // never compute (a rights issue, a merger) is the owner's acknowledgement that it was handled
     // outside the app, so it joins the applied history with no ledger effect.
-    suspend fun resolve(id: Int, resolution: CorporateActionResolution): CorporateAction =
-        transaction.execute {
-            val parked = repository.fetchById(id) ?: throw CorporateActionNotFoundException(id)
-            if (parked.status != CorporateActionStatus.NEEDS_REVIEW) {
-                throw InvalidCorporateActionResolutionException(id, "the event is already ${parked.status}")
-            }
-            if (resolution.applyAsCredit && resolution.targetTicker != null) {
-                throw InvalidCorporateActionResolutionException(
-                    id,
-                    "a restatement resolution cannot be both a same-ticker credit and a conversion",
-                )
-            }
-            // An unclassified restatement resolved with a source is a multi-outcome conversion: the
-            // parked row becomes the survivor and its sibling restatements (or the supplied outcomes)
-            // become the redeemable legs. The redeemed leg is then disposed by the ordinary RESGATE
-            // sale, realizing against the basis the conversion allocated to it.
-            if (isConversionPromotion(parked, resolution)) {
-                return@execute promoteConversion(id, parked, resolution)
-            }
-            // A grant-bearing restatement resolved as a credit stays on its own code: the stored grant
-            // is applied as a same-ticker quantity credit, never acknowledged away with no effect.
-            if (resolution.applyAsCredit) {
-                return@execute applyCredit(id, parked, resolution)
-            }
-            // A quantity-bearing restatement cannot be handled by the catch-all acknowledgement: the
-            // owner must either credit the same code or supply the conversion origin. Without the
-            // guard the row would join the applied history with no ledger effect — the defect this
-            // event kind exists to close.
-            if (isQuantityBearingRestatement(parked)) {
-                throw InvalidCorporateActionResolutionException(
-                    id,
-                    "a quantity-bearing restatement needs a credit or a conversion decision",
-                )
-            }
-            val creation = resolution.mergedWith(parked)
-            // A computable kind still needs its missing column; an incomplete decision is rejected
-            // rather than silently acknowledging an event the position replay cannot apply.
-            if (creation.needsReview() && !creation.kind.requiresReview) {
-                throw InvalidCorporateActionResolutionException(
-                    id,
-                    "the event still lacks the data the engine needs",
-                )
-            }
-            val settled = creation.withComputedGrant()
-            // An incorporation needs a source position to convert; without one there is no cost basis
-            // to carry, so the owner must enter the source holding first rather than guess.
-            if (settled.kind == CorporateActionKind.INCORPORATION && settled.ratio.positiveOrNull() == null) {
-                throw InvalidCorporateActionResolutionException(
-                    id,
-                    "ticker ${settled.targetTicker} has no position before the event",
-                )
-            }
-            val resolved = repository.update(id, settled, CorporateActionStatus.APPLIED)
-                ?: throw CorporateActionNotFoundException(id)
-            if (settled.kind.requiresReview) return@execute resolved
-            settle(resolved)
+    suspend fun resolve(id: Int, resolution: CorporateActionResolution): CorporateAction {
+        val resolved = transaction.execute { resolveLocked(id, resolution) }
+        log.event(
+            BusinessTelemetry.CORPORATEACTION_RESOLVED,
+            BusinessAttributes.CORPORATEACTION_ID to resolved.action.id,
+            BusinessAttributes.CORPORATEACTION_KIND to resolved.action.kind.token(),
+            BusinessAttributes.CORPORATEACTION_OUTCOME to resolved.outcome.token,
+        )
+        return resolved.action
+    }
+
+    // The resolution itself, inside the transaction; the caller logs the committed outcome.
+    private suspend fun resolveLocked(
+        id: Int,
+        resolution: CorporateActionResolution,
+    ): ResolvedCorporateAction {
+        val parked = repository.fetchById(id) ?: throw CorporateActionNotFoundException(id)
+        if (parked.status != CorporateActionStatus.NEEDS_REVIEW) {
+            throw InvalidCorporateActionResolutionException(id, "the event is already ${parked.status}")
         }
+        if (resolution.applyAsCredit && resolution.targetTicker != null) {
+            throw InvalidCorporateActionResolutionException(
+                id,
+                "a restatement resolution cannot be both a same-ticker credit and a conversion",
+            )
+        }
+        // An unclassified restatement resolved with a source is a multi-outcome conversion: the
+        // parked row becomes the survivor and its sibling restatements (or the supplied outcomes)
+        // become the redeemable legs. The redeemed leg is then disposed by the ordinary RESGATE
+        // sale, realizing against the basis the conversion allocated to it.
+        if (isConversionPromotion(parked, resolution)) {
+            return ResolvedCorporateAction(
+                promoteConversion(id, parked, resolution),
+                ResolveOutcome.CONVERTED,
+            )
+        }
+        // A grant-bearing restatement resolved as a credit stays on its own code: the stored grant
+        // is applied as a same-ticker quantity credit, never acknowledged away with no effect.
+        if (resolution.applyAsCredit) {
+            return ResolvedCorporateAction(
+                applyCredit(id, parked, resolution),
+                ResolveOutcome.CREDITED,
+            )
+        }
+        // A quantity-bearing restatement cannot be handled by the catch-all acknowledgement: the
+        // owner must either credit the same code or supply the conversion origin. Without the
+        // guard the row would join the applied history with no ledger effect — the defect this
+        // event kind exists to close.
+        if (isQuantityBearingRestatement(parked)) {
+            throw InvalidCorporateActionResolutionException(
+                id,
+                "a quantity-bearing restatement needs a credit or a conversion decision",
+            )
+        }
+        val creation = resolution.mergedWith(parked)
+        // A computable kind still needs its missing column; an incomplete decision is rejected
+        // rather than silently acknowledging an event the position replay cannot apply.
+        if (creation.needsReview() && !creation.kind.requiresReview) {
+            throw InvalidCorporateActionResolutionException(
+                id,
+                "the event still lacks the data the engine needs",
+            )
+        }
+        val settled = creation.withComputedGrant()
+        // An incorporation needs a source position to convert; without one there is no cost basis
+        // to carry, so the owner must enter the source holding first rather than guess.
+        if (settled.kind == CorporateActionKind.INCORPORATION && settled.ratio.positiveOrNull() == null) {
+            throw InvalidCorporateActionResolutionException(
+                id,
+                "ticker ${settled.targetTicker} has no position before the event",
+            )
+        }
+        val resolved = repository.update(id, settled, CorporateActionStatus.APPLIED)
+            ?: throw CorporateActionNotFoundException(id)
+        return if (settled.kind.requiresReview) {
+            ResolvedCorporateAction(resolved, ResolveOutcome.ACKNOWLEDGED)
+        } else {
+            ResolvedCorporateAction(settle(resolved), ResolveOutcome.APPLIED)
+        }
+    }
 
     // A restatement under a new code, resolved with the source it converted from, is promoted to a
     // multi-outcome conversion. The parked row is the survivor; the supplied outcomes (or, when none
@@ -781,3 +810,17 @@ private fun CorporateAction.enrichedWith(creation: CorporateActionCreation) = Co
 
 private fun BigDecimal?.positiveOrNull(): BigDecimal? = this?.takeIf { it.signum() > 0 }
 private fun BigDecimal?.nonNegativeOrNull(): BigDecimal? = this?.takeIf { it.signum() >= 0 }
+
+// One committed resolution: the row the caller receives and the branch the owner's decision took,
+// labelled with the catalog's bounded outcome vocabulary.
+private data class ResolvedCorporateAction(val action: CorporateAction, val outcome: ResolveOutcome)
+
+// The four branches a resolve decision can take, each mapped to the catalog's log-only vocabulary.
+private enum class ResolveOutcome(val token: String) {
+    APPLIED(BusinessTelemetry.CORPORATEACTION_OUTCOME_APPLIED),
+    CREDITED(BusinessTelemetry.CORPORATEACTION_OUTCOME_CREDITED),
+    CONVERTED(BusinessTelemetry.CORPORATEACTION_OUTCOME_CONVERTED),
+    ACKNOWLEDGED(BusinessTelemetry.CORPORATEACTION_OUTCOME_ACKNOWLEDGED),
+}
+
+private fun CorporateActionKind.token() = name.lowercase()
