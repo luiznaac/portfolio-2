@@ -3,6 +3,7 @@ package dev.agner.portfolio.usecase.import
 import dev.agner.portfolio.usecase.configuration.ITransactionTemplate
 import dev.agner.portfolio.usecase.corporateaction.CorporateActionService
 import dev.agner.portfolio.usecase.import.model.Import
+import dev.agner.portfolio.usecase.import.model.ImportApplyResult
 import dev.agner.portfolio.usecase.import.model.ImportDestination
 import dev.agner.portfolio.usecase.import.model.ImportDestinationObject
 import dev.agner.portfolio.usecase.import.model.ImportSource
@@ -23,6 +24,7 @@ class MovementsImportService(
     private val incomeService: IncomeService,
     private val corporateActionService: CorporateActionService,
     private val transaction: ITransactionTemplate,
+    private val telemetry: ImportTelemetry,
 ) {
 
     suspend fun import(
@@ -30,19 +32,25 @@ class MovementsImportService(
         fileHash: String,
         routing: MovementsRouting,
         original: ByteArray? = null,
-    ): MovementsImportResult = transaction.execute {
-        val trades = applyTrades(fileName, fileHash, routing, original)
-        val incomes = incomeService.reconcile(routing.incomes)
-        val actions = corporateActionService.importEvents(
-            routing.corporateActions.map { it.copy(fileHash = fileHash) },
-        )
-        MovementsImportResult(
-            trades = trades.absorbed,
-            incomes = incomes.size,
-            corporateActions = actions,
-            tradeImport = trades.tradeImport,
-            reuploaded = trades.reuploaded,
-        )
+    ): MovementsImportResult {
+        val (result, tradeApply) = transaction.execute {
+            val trades = applyTrades(fileName, fileHash, routing, original)
+            val incomes = incomeService.reconcile(routing.incomes)
+            val actions = corporateActionService.importEvents(
+                routing.corporateActions.map { it.copy(fileHash = fileHash) },
+            )
+            MovementsImportResult(
+                trades = trades.absorbed,
+                incomes = incomes.size,
+                corporateActions = actions,
+                tradeImport = trades.tradeImport,
+                reuploaded = trades.reuploaded,
+            ) to trades.applyResult
+        }
+        // The trade apply lands inside this file's one transaction, so its signal waits until that
+        // transaction has committed — a rolled-back file counts no rows it did not land.
+        tradeApply?.let(telemetry::record)
+        return result
     }
 
     // A re-import of the same file finds its own Import by hash. APPLIED means its trades are
@@ -57,7 +65,7 @@ class MovementsImportService(
         original: ByteArray?,
     ): TradeOutcome {
         if (routing.trades.isEmpty()) {
-            return TradeOutcome(absorbed = 0, tradeImport = null, reuploaded = false)
+            return TradeOutcome(absorbed = 0, tradeImport = null, reuploaded = false, applyResult = null)
         }
         // Malformed rows stage but apply skips them, so they do not count as absorbed trades.
         val validTrades = routing.trades.count { it.error == null }
@@ -71,26 +79,24 @@ class MovementsImportService(
         )
         val fileImport = staged.record
         val reuploaded = !staged.created
-        val absorbed = when (fileImport.status) {
-            ImportStatus.APPLIED, ImportStatus.FAILED -> 0
+        val (absorbed, applyResult) = when (fileImport.status) {
+            ImportStatus.APPLIED, ImportStatus.FAILED -> 0 to null
             ImportStatus.STAGED -> {
                 imports.review(fileImport.id)
-                imports.apply(fileImport.id)
-                validTrades
+                validTrades to imports.applyBatch(fileImport.id)
             }
-            ImportStatus.REVIEWED -> {
-                imports.apply(fileImport.id)
-                validTrades
-            }
+            ImportStatus.REVIEWED -> validTrades to imports.applyBatch(fileImport.id)
         }
-        return TradeOutcome(absorbed, fileImport, reuploaded)
+        return TradeOutcome(absorbed, fileImport, reuploaded, applyResult)
     }
 }
 
 // What the trade leg of one upload did: the count it absorbed plus the import record the page reads
-// to explain an all-zero repeat.
+// to explain an all-zero repeat, and the apply result whose signal the orchestrator emits after its
+// transaction commits (null when the leg staged nothing or the file was already applied).
 private data class TradeOutcome(
     val absorbed: Int,
     val tradeImport: Import?,
     val reuploaded: Boolean,
+    val applyResult: ImportApplyResult?,
 )

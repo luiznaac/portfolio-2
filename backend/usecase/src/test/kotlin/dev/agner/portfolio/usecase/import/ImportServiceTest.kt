@@ -34,8 +34,11 @@ import io.kotest.matchers.shouldBe
 import io.mockk.clearAllMocks
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.coVerifyOrder
+import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
+import io.mockk.verify
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import java.math.BigDecimal
@@ -48,6 +51,7 @@ class ImportServiceTest : StringSpec({
     val custodySnapshot = mockk<CustodySnapshotService>(relaxed = true)
     val brokerAssetAliasService = mockk<BrokerAssetAliasService>(relaxed = true)
     val transaction = CountingTransaction()
+    val telemetry = mockk<ImportTelemetry>(relaxed = true)
     val service = ImportService(
         repository,
         tradeService,
@@ -56,6 +60,7 @@ class ImportServiceTest : StringSpec({
         custodySnapshot,
         brokerAssetAliasService,
         transaction,
+        telemetry,
     )
 
     beforeTest {
@@ -434,6 +439,7 @@ class ImportServiceTest : StringSpec({
         shouldThrow<InvalidImportStateException> { service.apply(1) }
 
         coVerify(exactly = 0) { tradeService.reconcile(any()) }
+        verify(exactly = 0) { telemetry.record(any()) }
     }
 
     "apply should refuse a record whose destination has no pipeline" {
@@ -444,6 +450,7 @@ class ImportServiceTest : StringSpec({
 
         coVerify(exactly = 0) { tradeService.reconcile(any()) }
         coVerify(exactly = 0) { repository.updateStatus(any(), any()) }
+        verify(exactly = 0) { telemetry.record(any()) }
     }
 
     "apply should record a custody snapshot and mark its rows applied" {
@@ -512,6 +519,52 @@ class ImportServiceTest : StringSpec({
         service.apply(1)
 
         transaction.count shouldBe 1
+    }
+
+    "apply should record the outcome telemetry once the batch persists" {
+        coEvery { repository.fetchById(1) } returns reviewedImport
+        coEvery { repository.fetchRows(1) } returns listOf(row, errorRow)
+        coEvery { institutionService.create(any()) } returns institution
+        coEvery { repository.updateStatus(1, ImportStatus.APPLIED) } returns appliedImport
+
+        val result = service.apply(1)!!
+
+        verify(exactly = 1) { telemetry.record(result) }
+        coVerifyOrder {
+            repository.updateStatus(1, ImportStatus.APPLIED)
+            telemetry.record(result)
+        }
+    }
+
+    "apply should emit the signal only after the batch's transaction commits" {
+        val order = mutableListOf<String>()
+        val committing = object : ITransactionTemplate {
+            override suspend fun <T> execute(block: suspend () -> T): T {
+                val result = block()
+                order += "commit"
+                return result
+            }
+        }
+        val committingTelemetry = mockk<ImportTelemetry>(relaxed = true)
+        every { committingTelemetry.record(any()) } answers { order += "record" }
+        val committingService = ImportService(
+            repository,
+            tradeService,
+            institutionService,
+            catalogService,
+            custodySnapshot,
+            brokerAssetAliasService,
+            committing,
+            committingTelemetry,
+        )
+        coEvery { repository.fetchById(1) } returns reviewedImport
+        coEvery { repository.fetchRows(1) } returns listOf(row)
+        coEvery { institutionService.create(any()) } returns institution
+        coEvery { repository.updateStatus(1, ImportStatus.APPLIED) } returns appliedImport
+
+        committingService.apply(1)
+
+        order shouldBe listOf("commit", "record")
     }
 
     "fetchAll should forward the status and source filters to the repository" {
@@ -768,6 +821,7 @@ class ImportServiceTest : StringSpec({
             custodySnapshot,
             brokerService,
             transaction,
+            telemetry,
         )
         coEvery { repository.fetchByHash(HASH) } returns null
         coEvery { repository.fetchByHash("second-file") } returns null
