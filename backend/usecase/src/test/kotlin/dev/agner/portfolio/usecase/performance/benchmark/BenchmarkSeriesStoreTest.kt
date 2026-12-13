@@ -1,13 +1,25 @@
 package dev.agner.portfolio.usecase.performance.benchmark
 
+import ch.qos.logback.classic.Level
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
+import dev.agner.portfolio.usecase.TelemetryFixture
+import dev.agner.portfolio.usecase.commons.BusinessAttributes
+import dev.agner.portfolio.usecase.commons.BusinessTelemetry
+import dev.agner.portfolio.usecase.commons.IngestTelemetry
+import dev.agner.portfolio.usecase.commons.SourceFetchException
+import dev.agner.portfolio.usecase.commons.TelemetryAttributes
 import dev.agner.portfolio.usecase.performance.gateway.IBenchmarkSeriesSource
 import dev.agner.portfolio.usecase.performance.repository.IBenchmarkCloseRepository
 import io.kotest.core.spec.style.StringSpec
+import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
+import io.opentelemetry.api.common.AttributeKey
+import io.opentelemetry.api.metrics.MeterProvider
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import java.math.BigDecimal
@@ -314,18 +326,159 @@ class BenchmarkSeriesStoreTest : StringSpec({
         source.calls.isNotEmpty() shouldBe true
         status.indexes.first { it.index == BenchmarkIndex.IBOV }.lastFetchedAt shouldNotBe null
     }
+
+    "a backfill emits one backfill counter and its INFO event with the points fetched" {
+        withTelemetry { telemetry, events, fixture ->
+            val source = FakeSource(
+                indexes = BenchmarkIndex.entries.toSet(),
+                points = listOf(BenchmarkObservation(LocalDate.parse("2026-02-27"), BigDecimal("1"))),
+            )
+
+            store(FakeCloseRepository(emptyList()), source, telemetry = telemetry)
+                .backfill(LocalDate.parse("2018-01-01"))
+
+            val counter = fixture.metric(BusinessTelemetry.BENCHMARK_REFRESHED).longSumData.points.single()
+            counter.value shouldBe 1
+            counter.attributes.get(modeKey) shouldBe BusinessTelemetry.MODE_BACKFILL
+
+            val event = events.list.single()
+            event.level shouldBe Level.INFO
+            event.message shouldBe BusinessTelemetry.BENCHMARK_REFRESHED
+            event.mdcPropertyMap[BusinessAttributes.MODE] shouldBe BusinessTelemetry.MODE_BACKFILL
+            event.mdcPropertyMap[BusinessAttributes.BENCHMARK_POINTS] shouldBe "3"
+        }
+    }
+
+    "a refresh emits the refresh mode and its INFO event" {
+        withTelemetry { telemetry, events, fixture ->
+            val source = FakeSource(
+                indexes = BenchmarkIndex.entries.toSet(),
+                points = listOf(BenchmarkObservation(LocalDate.parse("2026-02-27"), BigDecimal("1"))),
+            )
+
+            store(FakeCloseRepository(emptyList()), source, telemetry = telemetry).refresh()
+
+            val counter = fixture.metric(BusinessTelemetry.BENCHMARK_REFRESHED).longSumData.points.single()
+            counter.value shouldBe 1
+            counter.attributes.get(modeKey) shouldBe BusinessTelemetry.MODE_REFRESH
+
+            val event = events.list.single()
+            event.message shouldBe BusinessTelemetry.BENCHMARK_REFRESHED
+            event.mdcPropertyMap[BusinessAttributes.MODE] shouldBe BusinessTelemetry.MODE_REFRESH
+            event.mdcPropertyMap[BusinessAttributes.BENCHMARK_POINTS] shouldBe "3"
+        }
+    }
+
+    "a failing provider is recorded once and the ordered chain still fills from the next source" {
+        withTelemetry { telemetry, events, fixture ->
+            val repository = FakeCloseRepository(emptyList())
+            val brapi = FakeSource(
+                source = BenchmarkSource.BRAPI,
+                order = 10,
+                failure = SourceFetchException("brapi answered HTTP 429", "429"),
+            )
+            val yahoo = FakeSource(
+                source = BenchmarkSource.YAHOO,
+                order = 20,
+                points = listOf(BenchmarkObservation(LocalDate.parse("2026-02-27"), BigDecimal("100"))),
+            )
+
+            store(repository, brapi, yahoo, telemetry = telemetry).refresh()
+
+            val failed = fixture.metric(BusinessTelemetry.DATA_SOURCE_FAILED).longSumData.points.single()
+            failed.value shouldBe 1
+            failed.attributes.get(sourceKey) shouldBe BusinessTelemetry.SOURCE_BRAPI
+
+            val warning = events.list.single { it.level == Level.WARN }
+            warning.message shouldBe BusinessTelemetry.DATA_SOURCE_FAILED
+            warning.mdcPropertyMap[BusinessAttributes.SOURCE] shouldBe BusinessTelemetry.SOURCE_BRAPI
+            warning.mdcPropertyMap[TelemetryAttributes.ERROR_TYPE] shouldBe "429"
+
+            yahoo.calls.isNotEmpty() shouldBe true
+            repository.all().map { it.date } shouldContain LocalDate.parse("2026-02-27")
+            fixture.metric(BusinessTelemetry.BENCHMARK_REFRESHED).longSumData.points.single()
+                .attributes.get(modeKey) shouldBe BusinessTelemetry.MODE_REFRESH
+        }
+    }
+
+    "one SGS outage is one source failure per refresh even across two indexes and two walks" {
+        withTelemetry { telemetry, events, fixture ->
+            val repository = FakeCloseRepository(listOf(ipcaClose("2025-12-01", "0.40")))
+            val sgs = FakeSource(
+                source = BenchmarkSource.SGS,
+                order = 10,
+                indexes = setOf(BenchmarkIndex.CDI, BenchmarkIndex.IPCA),
+                failure = SourceFetchException("BCB SGS answered HTTP 503", "503"),
+            )
+
+            store(repository, sgs, telemetry = telemetry).refresh()
+
+            val failed = fixture.metric(BusinessTelemetry.DATA_SOURCE_FAILED).longSumData.points.single()
+            failed.value shouldBe 1
+            failed.attributes.get(sourceKey) shouldBe BusinessTelemetry.SOURCE_BACEN_SGS
+
+            val warning = events.list.single { it.level == Level.WARN }
+            warning.message shouldBe BusinessTelemetry.DATA_SOURCE_FAILED
+            warning.mdcPropertyMap[BusinessAttributes.SOURCE] shouldBe BusinessTelemetry.SOURCE_BACEN_SGS
+            warning.mdcPropertyMap[TelemetryAttributes.ERROR_TYPE] shouldBe "503"
+
+            fixture.metric(BusinessTelemetry.BENCHMARK_REFRESHED).longSumData.points.single()
+                .attributes.get(modeKey) shouldBe BusinessTelemetry.MODE_REFRESH
+        }
+    }
+
+    "the lazy read-time gap fill emits nothing when a provider fails" {
+        withTelemetry { telemetry, events, fixture ->
+            val brapi = FakeSource(
+                source = BenchmarkSource.BRAPI,
+                order = 10,
+                failure = SourceFetchException("brapi answered HTTP 429", "429"),
+            )
+            val yahoo = FakeSource(
+                source = BenchmarkSource.YAHOO,
+                order = 20,
+                points = listOf(BenchmarkObservation(LocalDate.parse("2026-01-02"), BigDecimal("100"))),
+            )
+
+            val series = store(FakeCloseRepository(emptyList()), brapi, yahoo, telemetry = telemetry)
+                .fetchSeries(BenchmarkIndex.IBOV, januaryStart, januaryEnd)
+
+            series.map { it.date } shouldBe listOf(LocalDate.parse("2026-01-02"))
+            fixture.metrics().map { it.name } shouldNotContain BusinessTelemetry.DATA_SOURCE_FAILED
+            fixture.metrics().map { it.name } shouldNotContain BusinessTelemetry.BENCHMARK_REFRESHED
+            events.list.shouldBeEmpty()
+        }
+    }
 })
+
+private val modeKey = AttributeKey.stringKey(BusinessAttributes.MODE)
+private val sourceKey = AttributeKey.stringKey(BusinessAttributes.SOURCE)
 
 private val januaryStart = LocalDate.parse("2026-01-01")
 private val januaryEnd = LocalDate.parse("2026-01-31")
 
 private val testClock = Clock.fixed(Instant.parse("2026-03-01T12:00:00Z"), ZoneOffset.UTC)
 
+private val noopTelemetry = IngestTelemetry(MeterProvider.noop().meterBuilder("test").build())
+
+private suspend fun <T> withTelemetry(
+    block: suspend (IngestTelemetry, ListAppender<ILoggingEvent>, TelemetryFixture) -> T,
+): T {
+    val fixture = TelemetryFixture()
+    try {
+        val (logger, appender) = fixture.capture("benchmark-telemetry-test")
+        return block(IngestTelemetry(fixture.meter, logger), appender, fixture)
+    } finally {
+        fixture.close()
+    }
+}
+
 private fun store(
     repository: IBenchmarkCloseRepository,
     vararg sources: IBenchmarkSeriesSource,
+    telemetry: IngestTelemetry = noopTelemetry,
     clock: Clock = testClock,
-) = BenchmarkSeriesStore(repository, sources.toList(), clock)
+) = BenchmarkSeriesStore(repository, sources.toList(), telemetry, clock)
 
 private fun close(date: String, level: String) = BenchmarkClose(
     index = BenchmarkIndex.IBOV,
@@ -385,6 +538,7 @@ private class FakeSource(
     override val order: Int = 10,
     override val indexes: Set<BenchmarkIndex> = setOf(BenchmarkIndex.IBOV),
     private val points: List<BenchmarkObservation> = emptyList(),
+    private val failure: SourceFetchException? = null,
 ) : IBenchmarkSeriesSource {
 
     val calls = mutableListOf<ClosedRange<LocalDate>>()
@@ -395,6 +549,7 @@ private class FakeSource(
         to: LocalDate,
     ): List<BenchmarkObservation> {
         calls += from..to
+        failure?.let { throw it }
         return points
     }
 }

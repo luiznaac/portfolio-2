@@ -1,5 +1,6 @@
 package dev.agner.portfolio.application.telemetry
 
+import dev.agner.portfolio.usecase.commons.IngestTelemetry
 import dev.agner.portfolio.usecase.health.HealthTelemetry
 import dev.agner.portfolio.usecase.import.ImportTelemetry
 import io.opentelemetry.api.OpenTelemetry
@@ -44,6 +45,9 @@ class TelemetryConfig(
 
     @Bean
     fun healthTelemetry(meter: Meter): HealthTelemetry = HealthTelemetry(meter)
+
+    @Bean
+    fun ingestTelemetry(meter: Meter): IngestTelemetry = IngestTelemetry(meter)
 
     @Bean
     fun importTelemetry(meter: Meter): ImportTelemetry = ImportTelemetry(meter)

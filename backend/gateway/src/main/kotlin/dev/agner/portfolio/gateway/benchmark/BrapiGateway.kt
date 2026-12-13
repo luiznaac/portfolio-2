@@ -1,7 +1,6 @@
 package dev.agner.portfolio.gateway.benchmark
 
 import com.fasterxml.jackson.annotation.JsonProperty
-import dev.agner.portfolio.usecase.commons.logger
 import dev.agner.portfolio.usecase.performance.benchmark.BenchmarkIndex
 import dev.agner.portfolio.usecase.performance.benchmark.BenchmarkObservation
 import dev.agner.portfolio.usecase.performance.benchmark.BenchmarkSource
@@ -29,23 +28,22 @@ class BrapiGateway(
     override val order = 10
     override val indexes = setOf(BenchmarkIndex.IBOV)
 
-    private val log = logger()
-
     override suspend fun fetchSeries(
         index: BenchmarkIndex,
         from: LocalDate,
         to: LocalDate,
-    ): List<BenchmarkObservation> = client.get(host) {
-        url {
-            appendPathSegments("api", "quote", "^BVSP")
-            parameter("range", if (token.isNotBlank()) "max" else "3mo")
-            parameter("interval", "1d")
-            if (token.isNotBlank()) parameter("token", token)
-        }
-    }.benchmarkObservationsOrEmpty<BrapiResponse>(
-        ProviderWindow(source, index, from, to),
-        log,
-    ) { it.toObservations() }
+    ): List<BenchmarkObservation> = fetchBenchmarkWindow("brapi quote history") {
+        client.get(host) {
+            url {
+                appendPathSegments("api", "quote", "^BVSP")
+                parameter("range", if (token.isNotBlank()) "max" else "3mo")
+                parameter("interval", "1d")
+                if (token.isNotBlank()) parameter("token", token)
+            }
+        }.benchmarkObservationsOrFail<BrapiResponse>(
+            ProviderWindow(source, index, from, to),
+        ) { it.toObservations() }
+    }
 }
 
 private data class BrapiResponse(val results: List<BrapiResult>? = null)

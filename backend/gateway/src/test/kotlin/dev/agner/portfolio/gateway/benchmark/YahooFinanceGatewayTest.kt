@@ -1,8 +1,10 @@
 package dev.agner.portfolio.gateway.benchmark
 
 import dev.agner.portfolio.gateway.clientWith
+import dev.agner.portfolio.usecase.commons.SourceFetchException
 import dev.agner.portfolio.usecase.performance.benchmark.BenchmarkIndex
 import dev.agner.portfolio.usecase.performance.benchmark.BenchmarkSource
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
 import io.ktor.client.engine.mock.respond
@@ -48,11 +50,14 @@ class YahooFinanceGatewayTest : StringSpec({
         gateway.order shouldBe 20
     }
 
-    "an unavailable chart is an empty list" {
+    "an unavailable chart raises a classified source failure, not an empty success" {
         val gateway = YahooFinanceGateway(clientWith { respondError(HttpStatusCode.NotFound) }, HOST)
 
-        gateway.fetchSeries(BenchmarkIndex.IBOV, LocalDate.parse("2026-01-01"), LocalDate.parse("2026-01-31"))
-            .shouldBe(emptyList())
+        val failure = shouldThrow<SourceFetchException> {
+            gateway.fetchSeries(BenchmarkIndex.IBOV, LocalDate.parse("2026-01-01"), LocalDate.parse("2026-01-31"))
+        }
+
+        failure.errorType shouldBe "404"
     }
 
     "a chart with no result is an empty list" {

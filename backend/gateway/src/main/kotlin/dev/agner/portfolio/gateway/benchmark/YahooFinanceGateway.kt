@@ -1,6 +1,5 @@
 package dev.agner.portfolio.gateway.benchmark
 
-import dev.agner.portfolio.usecase.commons.logger
 import dev.agner.portfolio.usecase.performance.benchmark.BenchmarkIndex
 import dev.agner.portfolio.usecase.performance.benchmark.BenchmarkObservation
 import dev.agner.portfolio.usecase.performance.benchmark.BenchmarkSource
@@ -22,8 +21,8 @@ import java.math.BigDecimal
 import kotlin.time.ExperimentalTime
 
 // Yahoo Finance's chart API for `^BVSP`, the fallback behind brapi. It serves the whole history, so
-// it carries the years brapi's free plan cannot reach. A failed chart is an empty list, not an
-// exception, so the store keeps whatever it already has.
+// it carries the years brapi's free plan cannot reach. A failed chart is a classified source
+// failure, so the store records it once and lets the chain keep whatever it already has.
 @Service
 class YahooFinanceGateway(
     private val client: HttpClient,
@@ -34,24 +33,23 @@ class YahooFinanceGateway(
     override val order = 20
     override val indexes = setOf(BenchmarkIndex.IBOV)
 
-    private val log = logger()
-
     override suspend fun fetchSeries(
         index: BenchmarkIndex,
         from: LocalDate,
         to: LocalDate,
-    ): List<BenchmarkObservation> = client.get(host) {
-        header(HttpHeaders.UserAgent, "Mozilla/5.0 (compatible; portfolio-2)")
-        url {
-            appendPathSegments("v8", "finance", "chart", "^BVSP")
-            parameter("period1", from.startOfDayEpochSeconds())
-            parameter("period2", to.exclusiveEndEpochSeconds())
-            parameter("interval", "1d")
-        }
-    }.benchmarkObservationsOrEmpty<YahooChartResponse>(
-        ProviderWindow(source, index, from, to),
-        log,
-    ) { it.toObservations() }
+    ): List<BenchmarkObservation> = fetchBenchmarkWindow("yahoo chart") {
+        client.get(host) {
+            header(HttpHeaders.UserAgent, "Mozilla/5.0 (compatible; portfolio-2)")
+            url {
+                appendPathSegments("v8", "finance", "chart", "^BVSP")
+                parameter("period1", from.startOfDayEpochSeconds())
+                parameter("period2", to.exclusiveEndEpochSeconds())
+                parameter("interval", "1d")
+            }
+        }.benchmarkObservationsOrFail<YahooChartResponse>(
+            ProviderWindow(source, index, from, to),
+        ) { it.toObservations() }
+    }
 }
 
 private data class YahooChartResponse(val chart: YahooChart? = null)

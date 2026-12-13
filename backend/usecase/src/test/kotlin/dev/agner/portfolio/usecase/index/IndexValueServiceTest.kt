@@ -1,18 +1,30 @@
 package dev.agner.portfolio.usecase.index
 
+import ch.qos.logback.classic.Level
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
+import dev.agner.portfolio.usecase.TelemetryFixture
+import dev.agner.portfolio.usecase.commons.BusinessAttributes
+import dev.agner.portfolio.usecase.commons.BusinessTelemetry
+import dev.agner.portfolio.usecase.commons.IngestTelemetry
+import dev.agner.portfolio.usecase.commons.SourceFetchException
 import dev.agner.portfolio.usecase.index.gateway.IIndexValueGateway
 import dev.agner.portfolio.usecase.index.model.IndexId.CDI
 import dev.agner.portfolio.usecase.index.model.IndexValue
 import dev.agner.portfolio.usecase.index.model.IndexValueCreation
 import dev.agner.portfolio.usecase.index.model.TheirIndexValue
 import dev.agner.portfolio.usecase.index.repository.IIndexValueRepository
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
+import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.shouldBe
 import io.mockk.clearAllMocks
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.opentelemetry.api.common.AttributeKey
 import kotlinx.datetime.LocalDate
 import java.math.BigDecimal
 import java.time.Clock
@@ -23,12 +35,22 @@ class IndexValueServiceTest : StringSpec({
     val repository = mockk<IIndexValueRepository>(relaxed = true)
     val gateway = mockk<IIndexValueGateway>(relaxed = true)
     val clock = mockk<Clock>()
-    val service = IndexValueService(repository, gateway, clock)
+
+    lateinit var fixture: TelemetryFixture
+    lateinit var events: ListAppender<ILoggingEvent>
+    lateinit var service: IndexValueService
 
     beforeTest {
         clearAllMocks()
         every { clock.zone } returns ZoneId.systemDefault()
+
+        fixture = TelemetryFixture()
+        val (logger, appender) = fixture.capture("index-telemetry-test")
+        events = appender
+        service = IndexValueService(repository, gateway, IngestTelemetry(fixture.meter, logger), clock)
     }
+
+    afterTest { fixture.close() }
 
     "fetchAllIndexValuesBy should call repository" {
         val indexValues = listOf(IndexValue(date = LocalDate.parse("2025-01-03"), observation = BigDecimal("12.50")))
@@ -130,7 +152,45 @@ class IndexValueServiceTest : StringSpec({
         coVerify(exactly = 0) { gateway.getIndexValuesForDateRange(any(), any(), any()) }
         coVerify(exactly = 0) { repository.saveAll(any(), any()) }
     }
+
+    "a successful hydration emits one index.hydrated counter and INFO event with the day count" {
+        coEvery { repository.fetchLastBy(any()) } returns null
+        every { clock.instant() } returns Instant.parse("2020-01-04T10:00:00Z")
+        val values = listOf(
+            TheirIndexValue(LocalDate.parse("2020-01-01"), BigDecimal("1.00")),
+            TheirIndexValue(LocalDate.parse("2020-01-02"), BigDecimal("2.00")),
+            TheirIndexValue(LocalDate.parse("2020-01-03"), BigDecimal("3.00")),
+        )
+        coEvery { gateway.getIndexValuesForDateRange(any(), any(), any()) } returns values
+        coEvery { repository.saveAll(any(), any()) } returns Unit
+
+        service.hydrateIndexValues(CDI)
+
+        val counter = fixture.metric(BusinessTelemetry.INDEX_HYDRATED).longSumData.points.single()
+        counter.value shouldBe 1
+        counter.attributes.get(indexIdKey) shouldBe CDI.name
+
+        val event = events.list.single()
+        event.level shouldBe Level.INFO
+        event.message shouldBe BusinessTelemetry.INDEX_HYDRATED
+        event.mdcPropertyMap[BusinessAttributes.INDEX_ID] shouldBe "CDI"
+        event.mdcPropertyMap[BusinessAttributes.INDEX_DAYS] shouldBe "3"
+    }
+
+    "an aborting SGS fetch raises to the boundary and emits no counter" {
+        coEvery { repository.fetchLastBy(any()) } returns null
+        every { clock.instant() } returns Instant.parse("2020-01-04T10:00:00Z")
+        coEvery { gateway.getIndexValuesForDateRange(any(), any(), any()) } throws
+            SourceFetchException("BCB SGS CDI series answered HTTP 503", "503")
+
+        shouldThrow<SourceFetchException> { service.hydrateIndexValues(CDI) }
+
+        fixture.metrics().map { it.name } shouldNotContain BusinessTelemetry.INDEX_HYDRATED
+        events.list.shouldBeEmpty()
+    }
 })
+
+private val indexIdKey = AttributeKey.stringKey(BusinessAttributes.INDEX_ID)
 
 private fun theirToCreation(their: TheirIndexValue) = IndexValueCreation(
     date = their.date,

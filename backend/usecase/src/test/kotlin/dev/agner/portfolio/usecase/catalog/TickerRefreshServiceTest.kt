@@ -1,5 +1,9 @@
 package dev.agner.portfolio.usecase.catalog
 
+import ch.qos.logback.classic.Level
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
+import dev.agner.portfolio.usecase.TelemetryFixture
 import dev.agner.portfolio.usecase.buy
 import dev.agner.portfolio.usecase.catalog.gateway.CotahistFetchException
 import dev.agner.portfolio.usecase.catalog.gateway.ICotahistSource
@@ -11,7 +15,10 @@ import dev.agner.portfolio.usecase.catalog.model.TickerRefreshFailure
 import dev.agner.portfolio.usecase.catalog.model.UnclassifiedReason
 import dev.agner.portfolio.usecase.catalog.model.UnclassifiedTicker
 import dev.agner.portfolio.usecase.catalogEntry
+import dev.agner.portfolio.usecase.commons.BusinessAttributes
 import dev.agner.portfolio.usecase.commons.BusinessTelemetry
+import dev.agner.portfolio.usecase.commons.IngestTelemetry
+import dev.agner.portfolio.usecase.commons.TelemetryAttributes
 import dev.agner.portfolio.usecase.cotahistRow
 import dev.agner.portfolio.usecase.listedasset.model.Position
 import dev.agner.portfolio.usecase.listedasset.repository.IPositionRepository
@@ -21,6 +28,7 @@ import dev.agner.portfolio.usecase.quotes.QuoteService
 import dev.agner.portfolio.usecase.rename
 import dev.agner.portfolio.usecase.tickerAliases
 import io.kotest.core.spec.style.StringSpec
+import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.shouldBe
 import io.mockk.clearAllMocks
 import io.mockk.coEvery
@@ -28,6 +36,7 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import io.opentelemetry.api.common.AttributeKey
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.datetime.LocalDate
 import java.math.BigDecimal
@@ -41,14 +50,35 @@ class TickerRefreshServiceTest : StringSpec({
     val source = mockk<ICotahistSource>(relaxed = true)
     val positions = mockk<IPositionRepository>(relaxed = true)
     val trades = mockk<ITradeRepository>(relaxed = true)
-    val service = TickerRefreshService(catalogService, quoteService, source, positions, trades, tickerAliases(), CLOCK)
+
+    lateinit var fixture: TelemetryFixture
+    lateinit var events: ListAppender<ILoggingEvent>
+    lateinit var telemetry: IngestTelemetry
+    lateinit var service: TickerRefreshService
 
     beforeTest {
         clearAllMocks()
         coEvery { quoteService.storeMonthlyCloses(any(), any()) } returns MonthlyCloses(0, null)
         coEvery { quoteService.storeDailyCloses(any()) } returns 0
         every { source.fetchYear(any()) } returns flowOf()
+
+        fixture = TelemetryFixture()
+        val (logger, appender) = fixture.capture("ticker-refresh-telemetry-test")
+        events = appender
+        telemetry = IngestTelemetry(fixture.meter, logger)
+        service = TickerRefreshService(
+            catalogService,
+            quoteService,
+            source,
+            positions,
+            trades,
+            tickerAliases(),
+            telemetry,
+            CLOCK,
+        )
     }
+
+    afterTest { fixture.close() }
 
     "one refresh updates catalog and quotes from the same daily file and reaches the ledger's years" {
         val dailyRows = listOf(
@@ -112,6 +142,7 @@ class TickerRefreshServiceTest : StringSpec({
             positions,
             trades,
             tickerAliases(rename("OLD3", "NEW3")),
+            telemetry,
             CLOCK,
         )
         coEvery { source.fetchTradingDay() } returns emptyList()
@@ -244,8 +275,76 @@ class TickerRefreshServiceTest : StringSpec({
         result.quotes shouldBe 0
         result.asOf shouldBe null
         coVerify(exactly = 0) { catalogService.refresh(any()) }
+
+        fixture.metric(BusinessTelemetry.CATALOG_REFRESHED).longSumData.points.single()
+            .attributes.get(outcomeKey) shouldBe BusinessTelemetry.OUTCOME_PARTIAL
+        val failed = fixture.metric(BusinessTelemetry.DATA_SOURCE_FAILED).longSumData.points.single()
+        failed.attributes.get(sourceKey) shouldBe BusinessTelemetry.SOURCE_COTAHIST_DAILY
+        events.list.single().also { event ->
+            event.level shouldBe Level.WARN
+            event.mdcPropertyMap[BusinessAttributes.COTAHIST_YEAR] shouldBe null
+        }
+    }
+
+    "a clean refresh emits one success counter and its INFO event with the row counts" {
+        val dailyRows = listOf(cotahistRow(ticker = "PETR4", date = "2026-10-21", closePrice = "48"))
+        coEvery { source.fetchTradingDay() } returns dailyRows
+        coEvery { trades.fetchAll() } returns emptyList()
+        coEvery { positions.fetchAll() } returns listOf(position("PETR4", "1"), position("ABS3", "1"))
+        coEvery { catalogService.refresh(dailyRows) } returns 1
+        coEvery { quoteService.storeDailyCloses(dailyRows) } returns 1
+        coEvery { quoteService.latestClose("PETR4") } returns BigDecimal("48")
+        coEvery { quoteService.latestClose("ABS3") } returns null
+        coEvery { catalogService.fetchAll() } returns listOf(
+            catalogEntry(ticker = "PETR4", assetKind = AssetKind.STOCK, assetClass = AssetClass.ACOES),
+            catalogEntry(ticker = "ABS3", bdiType = "99", assetKind = AssetKind.UNKNOWN, assetClass = null),
+        )
+
+        service.refresh()
+
+        val counter = fixture.metric(BusinessTelemetry.CATALOG_REFRESHED).longSumData.points.single()
+        counter.value shouldBe 1
+        counter.attributes.get(outcomeKey) shouldBe BusinessTelemetry.OUTCOME_SUCCESS
+        fixture.metrics().map { it.name } shouldNotContain BusinessTelemetry.DATA_SOURCE_FAILED
+
+        val event = events.list.single()
+        event.level shouldBe Level.INFO
+        event.message shouldBe BusinessTelemetry.CATALOG_REFRESHED
+        event.mdcPropertyMap[BusinessAttributes.CATALOG_ROWS] shouldBe "1"
+        event.mdcPropertyMap[BusinessAttributes.QUOTES_ROWS] shouldBe "1"
+        event.mdcPropertyMap[BusinessAttributes.QUOTES_AS_OF] shouldBe "2026-10-21"
+        event.mdcPropertyMap[BusinessAttributes.CATALOG_UNPRICED] shouldBe "1"
+        event.mdcPropertyMap[BusinessAttributes.CATALOG_UNCLASSIFIED] shouldBe "1"
+    }
+
+    "a failing annual file marks the refresh partial and records one source failure with its year" {
+        coEvery { source.fetchTradingDay() } returns emptyList()
+        coEvery { trades.fetchAll() } returns listOf(buy(ticker = "PETR4", date = "2020-01-02"))
+        coEvery { positions.fetchAll() } returns emptyList()
+        coEvery { catalogService.fetchAll() } returns emptyList()
+        every { source.fetchYear(2020) } throws cotahistFailure("annual file missing")
+
+        service.refresh()
+
+        val counter = fixture.metric(BusinessTelemetry.CATALOG_REFRESHED).longSumData.points.single()
+        counter.value shouldBe 1
+        counter.attributes.get(outcomeKey) shouldBe BusinessTelemetry.OUTCOME_PARTIAL
+
+        val failed = fixture.metric(BusinessTelemetry.DATA_SOURCE_FAILED).longSumData.points.single()
+        failed.value shouldBe 1
+        failed.attributes.get(sourceKey) shouldBe BusinessTelemetry.SOURCE_COTAHIST_ANNUAL
+
+        val event = events.list.single()
+        event.level shouldBe Level.WARN
+        event.message shouldBe BusinessTelemetry.DATA_SOURCE_FAILED
+        event.mdcPropertyMap[BusinessAttributes.SOURCE] shouldBe BusinessTelemetry.SOURCE_COTAHIST_ANNUAL
+        event.mdcPropertyMap[TelemetryAttributes.ERROR_TYPE] shouldBe BusinessTelemetry.ERROR_TYPE_NOT_PUBLISHED
+        event.mdcPropertyMap[BusinessAttributes.COTAHIST_YEAR] shouldBe "2020"
     }
 })
+
+private val outcomeKey = AttributeKey.stringKey(BusinessAttributes.OUTCOME)
+private val sourceKey = AttributeKey.stringKey(BusinessAttributes.SOURCE)
 
 private val CLOCK = Clock.fixed(Instant.parse("2026-10-22T10:00:00Z"), ZoneOffset.UTC)
 
