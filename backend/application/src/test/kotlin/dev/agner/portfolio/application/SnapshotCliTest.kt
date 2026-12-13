@@ -48,7 +48,7 @@ class SnapshotCliTest : StringSpec({
 
         printReport(report(), out)
 
-        out.toString() shouldContain "stocks=2 fiis=1 indexes=^BVSP,IFIX,IDIV,SMLL,IBXX funds=1/2"
+        out.toString() shouldContain "stocks=2 fiis=1 indexes=^BVSP,IFIX,IDIV,SMLL,IBXX treasury=2 funds=1/2"
         out.toString() shouldContain "22.963.439/0001-52 Trend Ouro"
         out.toString() shouldContain "33.755.733/0001-95 (uncovered)"
         out.toString() shouldContain "fetched=2 skipped=1 failed=0"
@@ -64,6 +64,7 @@ private fun report() = SnapshotReport(
             SnapshotFund.Resolved(cnpj = "22.963.439/0001-52", name = "Trend Ouro"),
             SnapshotFund.Unresolved(cnpj = "33.755.733/0001-95"),
         ),
+        treasurySymbols = listOf("tesouro-selic-01032031", "tesouro-ipca-15082040"),
     ),
     chunksPlanned = 3,
     chunksFetched = 2,

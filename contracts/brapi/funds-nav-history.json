@@ -1,0 +1,41 @@
+{
+  "history": [
+    {
+      "symbol": null,
+      "cnpj": "22963439000152",
+      "date": "2026-12-10T00:00:00.000Z",
+      "classOrSeries": null,
+      "totalAssets": 745112004.12,
+      "navPerShare": 5.0326492,
+      "rawNavPerShare": 5.0326492,
+      "equity": 742081239.94,
+      "dailyApplications": 128044.55,
+      "dailyRedemptions": 902110.31,
+      "totalInvestors": 74605,
+      "monthlyReturn": null
+    },
+    {
+      "symbol": null,
+      "cnpj": "22963439000152",
+      "date": "2026-12-09T00:00:00.000Z",
+      "classOrSeries": null,
+      "totalAssets": 745004112.87,
+      "navPerShare": 5.0345221,
+      "rawNavPerShare": 5.0345221,
+      "equity": 741990120.03,
+      "dailyApplications": 88014.1,
+      "dailyRedemptions": 512330.77,
+      "totalInvestors": 74603,
+      "monthlyReturn": null
+    }
+  ],
+  "pagination": {
+    "page": 1,
+    "limit": 1000,
+    "totalItems": 2,
+    "totalPages": 1,
+    "hasNextPage": false
+  },
+  "requestedAt": "2026-12-13T00:00:00.000Z",
+  "took": 300
+}

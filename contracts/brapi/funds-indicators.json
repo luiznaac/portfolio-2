@@ -1,0 +1,27 @@
+{
+  "funds": [
+    {
+      "symbol": null,
+      "cnpj": "22963439000152",
+      "name": "TREND OURO CLASSE DE INVESTIMENTO MULTIMERCADO",
+      "assetType": "fif",
+      "asOfDate": "2026-12-10T00:00:00.000Z",
+      "price": null,
+      "priceDate": null,
+      "navPerShare": 5.0326492,
+      "rawNavPerShare": 5.0326492,
+      "priceToNav": null,
+      "equity": 742081239.94,
+      "totalAssets": 745112004.12,
+      "totalInvestors": 74605,
+      "dailyApplications": 128044.55,
+      "dailyRedemptions": 902110.31,
+      "sharesOutstanding": null,
+      "monthlyReturn": -0.08,
+      "patrimonialMonthlyReturn": -0.0801,
+      "dividendYieldMonthly": null
+    }
+  ],
+  "requestedAt": "2026-12-13T00:00:00.000Z",
+  "took": 189
+}

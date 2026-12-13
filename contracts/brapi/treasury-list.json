@@ -1,0 +1,70 @@
+{
+  "results": [
+    {
+      "symbol": "tesouro-selic-01032031",
+      "bondType": "Tesouro Selic 2031",
+      "indexer": "selic",
+      "couponType": "zero",
+      "maturityDate": "2031-03-01",
+      "durationDays": 1552,
+      "baseDate": "2026-12-12",
+      "buyRate": 0.0451,
+      "sellRate": 0.0461,
+      "buyPrice": 17450.32,
+      "sellPrice": 17448.1,
+      "basePrice": 17449.21,
+      "rateInfo": {
+        "rateType": "spreadOverSelic",
+        "rateUnit": "% a.a.",
+        "description": "Spread sobre a taxa Selic"
+      }
+    },
+    {
+      "symbol": "tesouro-prefixado-01012029",
+      "bondType": "Tesouro Prefixado 2029",
+      "indexer": "prefixado",
+      "couponType": "zero",
+      "maturityDate": "2029-01-01",
+      "durationDays": 747,
+      "baseDate": "2026-12-12",
+      "buyRate": 0.1342,
+      "sellRate": 0.1351,
+      "buyPrice": 703.42,
+      "sellPrice": 699.18,
+      "basePrice": 701.3,
+      "rateInfo": {
+        "rateType": "nominalAnnualRate",
+        "rateUnit": "% a.a.",
+        "description": "Taxa nominal anual"
+      }
+    },
+    {
+      "symbol": "tesouro-ipca-15082040",
+      "bondType": "Tesouro IPCA+ 2040",
+      "indexer": "ipca",
+      "couponType": "semestral",
+      "maturityDate": "2040-08-15",
+      "durationDays": 5089,
+      "baseDate": "2026-12-12",
+      "buyRate": 0.0631,
+      "sellRate": 0.0642,
+      "buyPrice": 3560.11,
+      "sellPrice": 3520.87,
+      "basePrice": 3540.49,
+      "rateInfo": {
+        "rateType": "realAnnualRateOverIpca",
+        "rateUnit": "% a.a.",
+        "description": "Taxa real acima do IPCA"
+      }
+    }
+  ],
+  "pagination": {
+    "page": 1,
+    "limit": 100,
+    "totalItems": 3,
+    "totalPages": 1,
+    "hasNextPage": false
+  },
+  "requestedAt": "2026-12-13T00:00:00.000Z",
+  "took": 12
+}

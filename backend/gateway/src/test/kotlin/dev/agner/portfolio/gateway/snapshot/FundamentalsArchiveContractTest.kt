@@ -132,6 +132,7 @@ private fun fixtureBytes(path: String): ByteArray = when {
     path == "api/v2/tickers/renames" -> fixtureFile("ticker-renames.json").readBytes()
     path == "api/v2/fii/list" -> """{"fiis":[],"pagination":{"hasNextPage":false}}""".toByteArray()
     path == "api/v2/funds/screener" -> fixtureFile("funds-screener-empty.json").readBytes()
+    path == "api/v2/treasury/list" -> """{"results":[],"pagination":{"hasNextPage":false}}""".toByteArray()
     else -> error("no fixture for $path")
 }
 

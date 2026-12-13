@@ -1,0 +1,51 @@
+{
+  "funds": [
+    {
+      "symbol": null,
+      "cnpj": "22963439000152",
+      "name": "TREND OURO CLASSE DE INVESTIMENTO MULTIMERCADO",
+      "referenceDate": "2026-09-30T00:00:00.000Z",
+      "summary": {
+        "marketValue": 698112330.5,
+        "holdingsCount": 5,
+        "publicBondsValue": 512004100.0,
+        "fundHoldingsValue": 120330140.5,
+        "creditAssetsValue": 0,
+        "listedSecuritiesValue": 44000220.0,
+        "receivablesValue": 1800000.0,
+        "payablesValue": 22130.0
+      },
+      "publicBonds": [
+        {
+          "bucket": "publicBonds",
+          "assetType": "Título público federal",
+          "assetName": "LFT 03/2029",
+          "issuerName": null,
+          "issuerCnpj": null,
+          "isin": "BRSTNCLTN8K4",
+          "selicCode": "760199",
+          "quantity": 29310,
+          "marketValue": 512004100.0,
+          "costValue": null,
+          "maturityDate": "2029-03-01T00:00:00.000Z",
+          "confidential": false,
+          "details": {
+            "applicationType": "Operações Compromissadas",
+            "negotiationType": "Para negociação",
+            "issueDate": "2024-01-17T00:00:00.000Z",
+            "relatedIssuer": false,
+            "fundClassType": "CLASSES - FIF"
+          }
+        }
+      ],
+      "fundHoldings": [],
+      "creditAssets": [],
+      "listedSecurities": [],
+      "receivables": [],
+      "payables": [],
+      "confidentialSummary": null
+    }
+  ],
+  "requestedAt": "2026-12-13T00:00:00.000Z",
+  "took": 147
+}
