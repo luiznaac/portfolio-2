@@ -51,6 +51,7 @@ class BrapiSnapshotGateway(
             fiis = fetchFiiSymbols().distinct().sorted(),
             indexes = discovery.indexCodes,
             funds = discovery.fundCnpjs.map { resolveFund(it) },
+            treasurySymbols = fetchTreasurySymbols().distinct().sorted(),
         )
     }
 
@@ -79,17 +80,39 @@ class BrapiSnapshotGateway(
         return SnapshotPayload(status = response.status.value, bytes = response.bodyAsBytes())
     }
 
-    private suspend fun fetchFiiSymbols(): List<String> = buildList {
+    private suspend fun fetchFiiSymbols(): List<String> = fetchSymbolPages(
+        pageSize = FII_PAGE_SIZE,
+        maxPages = MAX_FII_PAGES,
+        fetch = { params -> decode<FiiListResponse>(FII_LIST_ENDPOINT, params, "fii/list") },
+        symbols = { it.fiis.orEmpty().map { fii -> fii.symbol } },
+        hasNext = { it.hasNextPage },
+    )
+
+    // The Tesouro Direto title list is the source of the per-title indicators and history codes; the
+    // archive itself fetches the current curves, so discovery only needs each title's `symbol`.
+    private suspend fun fetchTreasurySymbols(): List<String> = fetchSymbolPages(
+        pageSize = TREASURY_PAGE_SIZE,
+        maxPages = MAX_TREASURY_PAGES,
+        fetch = { params -> decode<TreasuryListResponse>(TREASURY_LIST_ENDPOINT, params, "treasury/list") },
+        symbols = { it.results.orEmpty().map { item -> item.symbol } },
+        hasNext = { it.hasNextPage },
+    )
+
+    // Drives a paginated symbol list to its last page, bounded by `maxPages` so a provider that never
+    // clears `hasNextPage` cannot loop forever. Shared by the FII list and the treasury title list.
+    private suspend fun <T> fetchSymbolPages(
+        pageSize: Int,
+        maxPages: Int,
+        fetch: suspend (Map<String, String>) -> T,
+        symbols: (T) -> List<String?>,
+        hasNext: (T) -> Boolean,
+    ): List<String> = buildList {
         var page = 1
         do {
-            val response = decode<FiiListResponse>(
-                endpoint = FII_LIST_ENDPOINT,
-                params = mapOf(PAGE_PARAM to page.toString(), LIMIT_PARAM to FII_PAGE_SIZE.toString()),
-                path = "fii/list",
-            )
-            addAll(response.fiis.orEmpty().mapNotNull { it.symbol })
+            val response = fetch(mapOf(PAGE_PARAM to page.toString(), LIMIT_PARAM to pageSize.toString()))
+            addAll(symbols(response).mapNotNull { it })
             page++
-        } while (response.hasNextPage && page <= MAX_FII_PAGES)
+        } while (hasNext(response) && page <= maxPages)
     }
 
     private suspend fun resolveFund(cnpj: String): SnapshotFund {
@@ -135,10 +158,13 @@ class BrapiSnapshotGateway(
         const val STOCK_LIST_ENDPOINT = "api/quote/list"
         const val FII_LIST_ENDPOINT = "api/v2/fii/list"
         const val FUNDS_SCREENER_ENDPOINT = "api/v2/funds/screener"
+        const val TREASURY_LIST_ENDPOINT = "api/v2/treasury/list"
         const val PAGE_PARAM = "page"
         const val LIMIT_PARAM = "limit"
         const val FII_PAGE_SIZE = 1000
         const val MAX_FII_PAGES = 100
+        const val TREASURY_PAGE_SIZE = 100
+        const val MAX_TREASURY_PAGES = 100
         const val ASSET_TYPE_PARAM = "assetType"
         const val SEARCH_PARAM = "search"
         const val UNLISTED_ASSET_TYPE = "unlisted"
@@ -160,3 +186,14 @@ private data class FiiPagination(val hasNextPage: Boolean? = null)
 private data class FundScreenerResponse(val results: List<FundScreenerResult>? = null)
 
 private data class FundScreenerResult(val name: String? = null)
+
+private data class TreasuryListResponse(
+    val results: List<TreasuryListEntry>? = null,
+    val pagination: TreasuryPagination? = null,
+) {
+    val hasNextPage: Boolean get() = pagination?.hasNextPage == true
+}
+
+private data class TreasuryListEntry(val symbol: String? = null)
+
+private data class TreasuryPagination(val hasNextPage: Boolean? = null)

@@ -54,7 +54,8 @@ internal fun printReport(report: SnapshotReport, out: Appendable) {
     out.appendLine(
         "snapshot: universe stocks=${universe.stocks.size} fiis=${universe.fiis.size} " +
             "indexes=${universe.indexes.joinToString(separator = ",")} " +
-            "funds=${universe.funds.count { it is SnapshotFund.Resolved }}/${universe.funds.size}",
+            "treasury=${universe.treasurySymbols.size} " +
+            "funds=${universe.archivedFunds.size}/${universe.funds.size}",
     )
     if (universe.funds.isNotEmpty()) {
         val funds = universe.funds.joinToString(separator = "; ") { fund ->

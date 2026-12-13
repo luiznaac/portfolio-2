@@ -1,0 +1,112 @@
+{
+  "funds": [
+    {
+      "symbol": null,
+      "cnpj": "22963439000152",
+      "name": "TREND OURO CLASSE DE INVESTIMENTO MULTIMERCADO",
+      "assetType": "fif",
+      "referenceDate": "2026-09-30T00:00:00.000Z",
+      "netAssets": 698112330.5,
+      "source": {
+        "name": "CVM",
+        "url": "https://cvm.gov.br",
+        "documentId": 1234567
+      },
+      "availableDates": ["2026-09-30", "2026-08-31"],
+      "view": "direct",
+      "summary": {
+        "holdingsCount": 2,
+        "top10WeightPercent": 78.4,
+        "confidentialWeightPercent": 0,
+        "confidentialUntil": null,
+        "assetClasses": [
+          {
+            "assetClass": "governmentBond",
+            "weightPercent": 73.3,
+            "marketValue": 512004100.0
+          },
+          {
+            "assetClass": "equity",
+            "weightPercent": 6.3,
+            "marketValue": 44000220.0
+          }
+        ],
+        "countries": [
+          {
+            "country": "BR",
+            "countryName": "Brasil",
+            "weightPercent": 79.6
+          }
+        ],
+        "countryCoveragePercent": 79.6,
+        "sectors": [
+          {
+            "sector": "Non-Energy Minerals",
+            "weightPercent": 6.3
+          }
+        ],
+        "sectorCoveragePercent": 6.3,
+        "oldestReferenceDate": "2026-09-30",
+        "resolvedPercent": null,
+        "unresolved": []
+      },
+      "lookThrough": {
+        "applied": false,
+        "funds": []
+      },
+      "tree": null,
+      "holdings": [
+        {
+          "rank": 1,
+          "symbol": null,
+          "cnpj": null,
+          "name": "LFT 03/2029",
+          "isin": "BRSTNCLTN8K4",
+          "assetClass": "governmentBond",
+          "assetType": "Título público federal",
+          "country": "BR",
+          "sector": null,
+          "weightPercent": 73.3,
+          "weightInParentPercent": null,
+          "marketValue": 512004100.0,
+          "quantity": 29310,
+          "maturityDate": "2029-03-01T00:00:00.000Z",
+          "via": null,
+          "paths": [],
+          "pathsCount": 1,
+          "node": null
+        },
+        {
+          "rank": 2,
+          "symbol": "VALE3",
+          "cnpj": null,
+          "name": "VALE ON N1",
+          "isin": "BRVALEACNOR0",
+          "assetClass": "equity",
+          "assetType": "Ação",
+          "country": "BR",
+          "sector": "Non-Energy Minerals",
+          "weightPercent": 6.3,
+          "weightInParentPercent": null,
+          "marketValue": 44000220.0,
+          "quantity": 830000,
+          "maturityDate": null,
+          "via": null,
+          "paths": [],
+          "pathsCount": 1,
+          "node": null
+        }
+      ],
+      "pagination": {
+        "page": 1,
+        "limit": 1000,
+        "totalItems": 2,
+        "totalPages": 1,
+        "hasNextPage": false
+      },
+      "issuerComposition": null
+    }
+  ],
+  "requestedAt": "2026-12-13T00:00:00.000Z",
+  "took": 268
+}

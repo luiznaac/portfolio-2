@@ -1,0 +1,108 @@
+{
+  "referenceDate": "2026-09-30",
+  "totalValue": 698112330.5,
+  "inputs": [
+    {
+      "symbol": null,
+      "cnpj": "22963439000152",
+      "kind": "localFund",
+      "id": "22963439000152",
+      "name": "TREND OURO CLASSE DE INVESTIMENTO MULTIMERCADO",
+      "weightPercent": 100,
+      "value": 698112330.5,
+      "referenceDate": "2026-09-30",
+      "resolvedPercent": 79.6,
+      "reason": null
+    }
+  ],
+  "coverage": {
+    "resolvedPercent": 79.6,
+    "oldestReferenceDate": "2026-09-30",
+    "unresolved": [
+      {
+        "id": null,
+        "kind": "singleAsset",
+        "symbol": null,
+        "name": "Caixa",
+        "reason": "notFound",
+        "weightPercent": 20.4,
+        "via": ["22963439000152"],
+        "viaCount": 1
+      }
+    ],
+    "otherUnresolved": {
+      "count": 0,
+      "weightPercent": 0
+    }
+  },
+  "companies": [
+    {
+      "rank": 1,
+      "id": "VALE3",
+      "name": "VALE ON N1",
+      "symbol": "VALE3",
+      "b3Symbols": ["VALE3"],
+      "isin": "BRVALEACNOR0",
+      "country": "BR",
+      "sector": "Non-Energy Minerals",
+      "weightPercent": 6.3,
+      "value": 44000220.0,
+      "paths": [
+        {
+          "input": "22963439000152",
+          "via": [],
+          "weightPercent": 6.3
+        }
+      ],
+      "pathsCount": 1
+    }
+  ],
+  "totals": {
+    "companiesCount": 1,
+    "companiesWeightPercent": 6.3,
+    "listedWeightPercent": 6.3,
+    "otherCompaniesWeightPercent": 0,
+    "notCompaniesWeightPercent": 93.7
+  },
+  "pagination": {
+    "page": 1,
+    "limit": 1000,
+    "totalItems": 1,
+    "totalPages": 1,
+    "hasNextPage": false
+  },
+  "countries": [
+    {
+      "country": "BR",
+      "countryName": "Brasil",
+      "weightPercent": 79.6
+    }
+  ],
+  "countryCoveragePercent": 79.6,
+  "sectors": [
+    {
+      "sector": "Non-Energy Minerals",
+      "weightPercent": 6.3
+    }
+  ],
+  "sectorCoveragePercent": 6.3,
+  "assetClasses": [
+    {
+      "assetClass": "equity",
+      "weightPercent": 6.3,
+      "value": 44000220.0
+    },
+    {
+      "assetClass": "fixedIncome",
+      "weightPercent": 73.3,
+      "value": 512004100.0
+    },
+    {
+      "assetClass": "cash",
+      "weightPercent": 20.4,
+      "value": 141078010.5
+    }
+  ],
+  "requestedAt": "2026-12-13T00:00:00.000Z",
+  "took": 312
+}

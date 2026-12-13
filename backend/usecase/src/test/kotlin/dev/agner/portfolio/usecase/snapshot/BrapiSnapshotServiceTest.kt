@@ -178,7 +178,7 @@ private fun universe(stockCount: Int) = SnapshotUniverse(
     stocks = (1..stockCount).map { "S$it" },
     fiis = emptyList(),
     indexes = SnapshotDiscovery.DEFAULT_INDEXES,
-    funds = listOf(SnapshotFund.Resolved(cnpj = SnapshotDiscovery.DEFAULT_FUNDS.first(), name = "Trend Ouro")),
+    funds = emptyList(),
 )
 
 // One chunk only — the stock list — so a retry test never has to disambiguate concurrency.
