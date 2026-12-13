@@ -86,6 +86,29 @@ class FileArchiveStoreTest : StringSpec({
         }
     }
 
+    "records the market-history window params in the manifest" {
+        withStore { root, store ->
+            val chunk = SnapshotChunk(
+                dataset = "stock-prices",
+                endpoint = "api/v2/stocks/historical",
+                params = mapOf(
+                    "symbols" to "PETR4",
+                    "startDate" to "2018-01-01",
+                    "endDate" to "2026-12-13",
+                    "interval" to "1d",
+                    "includeRaw" to "true",
+                ),
+            )
+
+            runBlocking { store.save(chunk, byteArrayOf(1)) }
+
+            val entry = manifest(root).chunks.single()
+            entry.dataset shouldBe "stock-prices"
+            entry.endpoint shouldBe "api/v2/stocks/historical"
+            entry.params shouldBe chunk.params
+        }
+    }
+
     "writes a self-describing manifest sorted by chunk key" {
         withStore { root, store ->
             val first = chunk(symbols = "PETR4")

@@ -6,6 +6,7 @@ import dev.agner.portfolio.usecase.snapshot.SnapshotFetchException
 import dev.agner.portfolio.usecase.snapshot.model.SnapshotDiscovery
 import dev.agner.portfolio.usecase.snapshot.model.SnapshotFund
 import io.kotest.assertions.throwables.shouldThrow
+import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
@@ -110,6 +111,73 @@ class BrapiSnapshotGatewayTest : StringSpec({
         requests.single().headers[HttpHeaders.Authorization] shouldBe null
     }
 
+    "pins each market-history request's URL, params and bearer against its committed fixture" {
+        val cases = listOf(
+            HistoryCase(
+                fixture = "brapi/stocks-historical.json",
+                endpoint = "api/v2/stocks/historical",
+                params = mapOf(
+                    "symbols" to "PETR4,VALE3",
+                    "startDate" to "2018-01-01",
+                    "endDate" to "2026-12-13",
+                    "interval" to "1d",
+                    "includeRaw" to "true",
+                ),
+            ),
+            HistoryCase(
+                fixture = "brapi/fii-historical.json",
+                endpoint = "api/v2/fii/historical",
+                params = mapOf(
+                    "symbols" to "MXRF11,HGLG11",
+                    "startDate" to "2018-01-01",
+                    "endDate" to "2026-12-13",
+                ),
+            ),
+            HistoryCase(
+                fixture = "brapi/stock-dividends.json",
+                endpoint = "api/v2/stocks/dividends",
+                params = mapOf(
+                    "symbols" to "PETR4",
+                    "startDate" to "2018-01-01",
+                    "endDate" to "2026-12-13",
+                    "includeRaw" to "true",
+                ),
+            ),
+            HistoryCase(
+                fixture = "brapi/fii-dividends.json",
+                endpoint = "api/v2/fii/dividends",
+                params = mapOf(
+                    "symbols" to "MXRF11",
+                    "startDate" to "2018-01-01",
+                    "endDate" to "2026-12-13",
+                ),
+            ),
+            HistoryCase(
+                fixture = "brapi/ticker-renames.json",
+                endpoint = "api/v2/tickers/renames",
+                params = mapOf("startDate" to "2018-01-01", "endDate" to "2026-12-13"),
+            ),
+        )
+
+        for (case in cases) {
+            val requests = mutableListOf<HttpRequestData>()
+            val expected = fixtureBytes(case.fixture)
+            val payload = gateway { request ->
+                requests += request
+                respond(expected, HttpStatusCode.OK, jsonHeaders())
+            }.fetchRaw(case.endpoint, case.params)
+
+            withClue(case.fixture) {
+                val request = requests.single()
+                request.url.encodedPath shouldBe "/${case.endpoint}"
+                case.params.forEach { (name, value) -> request.url.parameters[name] shouldBe value }
+                request.headers[HttpHeaders.Authorization] shouldBe "Bearer $TOKEN"
+                payload.status shouldBe 200
+                payload.bytes.contentEquals(expected) shouldBe true
+            }
+        }
+    }
+
     "a 429 carries the Retry-After so the service can back off" {
         val headers = Headers.build {
             append(HttpHeaders.ContentType, ContentType.Application.Json.toString())
@@ -195,6 +263,12 @@ private fun MockRequestHandleScope.discoveryResponse(request: HttpRequestData): 
         else -> respondError(HttpStatusCode.NotFound)
     }
 }
+
+private data class HistoryCase(
+    val fixture: String,
+    val endpoint: String,
+    val params: Map<String, String>,
+)
 
 private fun fixtureFile(path: String): File = File(
     System.getProperty("contractsDir")

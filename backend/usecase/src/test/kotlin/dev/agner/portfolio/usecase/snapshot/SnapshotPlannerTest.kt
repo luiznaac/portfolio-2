@@ -1,20 +1,41 @@
 package dev.agner.portfolio.usecase.snapshot
 
+import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.DAILY_INTERVAL
+import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.END_DATE_PARAM
+import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.FII_DIVIDENDS_DATASET
+import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.FII_DIVIDENDS_ENDPOINT
+import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.FII_PRICES_DATASET
+import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.FII_PRICES_ENDPOINT
+import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.HISTORY_START_DATE
+import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.INCLUDE_RAW_PARAM
+import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.INCLUDE_RAW_TRUE
+import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.INTERVAL_PARAM
 import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.QUOTES_DATASET
 import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.QUOTES_ENDPOINT
+import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.RENAMES_DATASET
+import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.RENAMES_ENDPOINT
+import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.START_DATE_PARAM
+import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.STOCK_DIVIDENDS_DATASET
+import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.STOCK_DIVIDENDS_ENDPOINT
 import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.STOCK_LIST_DATASET
 import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.STOCK_LIST_ENDPOINT
+import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.STOCK_PRICES_DATASET
+import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.STOCK_PRICES_ENDPOINT
 import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.SYMBOLS_PARAM
+import dev.agner.portfolio.usecase.snapshot.model.SnapshotChunk
 import dev.agner.portfolio.usecase.snapshot.model.SnapshotDiscovery
 import dev.agner.portfolio.usecase.snapshot.model.SnapshotFund
 import dev.agner.portfolio.usecase.snapshot.model.SnapshotUniverse
 import io.kotest.core.spec.style.StringSpec
+import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
+import kotlinx.datetime.LocalDate
 
 class SnapshotPlannerTest : StringSpec({
 
     "plans the token-free stock list as one unparameterised chunk" {
-        val chunks = SnapshotPlanner().plan(universe())
+        val chunks = SnapshotPlanner().plan(universe(), TODAY)
 
         chunks.first().dataset shouldBe STOCK_LIST_DATASET
         chunks.first().endpoint shouldBe STOCK_LIST_ENDPOINT
@@ -22,7 +43,7 @@ class SnapshotPlannerTest : StringSpec({
     }
 
     "batches the quote symbols twenty per request" {
-        val chunks = SnapshotPlanner().plan(universe(stockCount = 21, fiis = listOf("MXRF11", "HGLG11")))
+        val chunks = SnapshotPlanner().plan(universe(stockCount = 21, fiis = listOf("MXRF11", "HGLG11")), TODAY)
 
         val quotes = chunks.filter { it.dataset == QUOTES_DATASET }
         quotes.size shouldBe 2
@@ -34,6 +55,7 @@ class SnapshotPlannerTest : StringSpec({
     "deduplicates a symbol that appears in both the stock and the FII lists" {
         val chunks = SnapshotPlanner().plan(
             universe(stockCount = 3, fiis = listOf("S1", "MXRF11")),
+            TODAY,
         )
 
         val symbols = chunks.filter { it.dataset == QUOTES_DATASET }
@@ -42,20 +64,95 @@ class SnapshotPlannerTest : StringSpec({
     }
 
     "keeps the index codes out of the quote batches" {
-        val chunks = SnapshotPlanner().plan(universe())
+        val chunks = SnapshotPlanner().plan(universe(), TODAY)
 
         val symbols = chunks.filter { it.dataset == QUOTES_DATASET }
             .flatMap { it.params[SYMBOLS_PARAM]!!.split(",") }
         SnapshotDiscovery.DEFAULT_INDEXES.any { it in symbols } shouldBe false
     }
 
-    "identical universes yield identical chunk keys" {
-        val first = SnapshotPlanner().plan(universe())
-        val second = SnapshotPlanner().plan(universe())
+    "plans daily stock prices with adjusted prices over the 2018 window, batched twenty" {
+        val chunks = SnapshotPlanner().plan(universe(stockCount = 21), TODAY)
+
+        val prices = chunks.filter { it.dataset == STOCK_PRICES_DATASET }
+        prices shouldHaveSize 2
+        prices.forEach { chunk ->
+            chunk.endpoint shouldBe STOCK_PRICES_ENDPOINT
+            chunk.params[START_DATE_PARAM] shouldBe HISTORY_START_DATE
+            chunk.params[END_DATE_PARAM] shouldBe "2026-12-13"
+            chunk.params[INTERVAL_PARAM] shouldBe DAILY_INTERVAL
+            chunk.params[INCLUDE_RAW_PARAM] shouldBe INCLUDE_RAW_TRUE
+        }
+        prices.first().params[SYMBOLS_PARAM]!!.split(",") shouldHaveSize 20
+        prices.last().params[SYMBOLS_PARAM]!!.split(",") shouldHaveSize 1
+    }
+
+    "plans daily FII prices over the same date window, batched twenty" {
+        val chunks = SnapshotPlanner().plan(universe(fiis = (1..21).map { "F$it" }), TODAY)
+
+        val prices = chunks.filter { it.dataset == FII_PRICES_DATASET }
+        prices shouldHaveSize 2
+        prices.forEach { chunk ->
+            chunk.endpoint shouldBe FII_PRICES_ENDPOINT
+            chunk.params[START_DATE_PARAM] shouldBe HISTORY_START_DATE
+            chunk.params[END_DATE_PARAM] shouldBe "2026-12-13"
+            chunk.params.keys shouldBe setOf(SYMBOLS_PARAM, START_DATE_PARAM, END_DATE_PARAM)
+        }
+        prices.first().params[SYMBOLS_PARAM]!!.split(",") shouldHaveSize 20
+        prices.last().params[SYMBOLS_PARAM]!!.split(",") shouldHaveSize 1
+    }
+
+    "plans stock dividends over the 2018 window with raw rates, batched twenty" {
+        val chunks = SnapshotPlanner().plan(universe(stockCount = 21), TODAY)
+
+        val dividends = chunks.filter { it.dataset == STOCK_DIVIDENDS_DATASET }
+        dividends shouldHaveSize 2
+        dividends.forEach { chunk ->
+            chunk.endpoint shouldBe STOCK_DIVIDENDS_ENDPOINT
+            chunk.params[START_DATE_PARAM] shouldBe HISTORY_START_DATE
+            chunk.params[END_DATE_PARAM] shouldBe "2026-12-13"
+            chunk.params[INCLUDE_RAW_PARAM] shouldBe INCLUDE_RAW_TRUE
+        }
+        dividends.first().params[SYMBOLS_PARAM]!!.split(",") shouldHaveSize 20
+        dividends.last().params[SYMBOLS_PARAM]!!.split(",") shouldHaveSize 1
+    }
+
+    "plans FII dividends over the 2018 window without a raw flag, batched twenty" {
+        val chunks = SnapshotPlanner().plan(universe(fiis = (1..21).map { "F$it" }), TODAY)
+
+        val dividends = chunks.filter { it.dataset == FII_DIVIDENDS_DATASET }
+        dividends shouldHaveSize 2
+        dividends.forEach { chunk ->
+            chunk.endpoint shouldBe FII_DIVIDENDS_ENDPOINT
+            chunk.params[START_DATE_PARAM] shouldBe HISTORY_START_DATE
+            chunk.params[END_DATE_PARAM] shouldBe "2026-12-13"
+            chunk.params.keys shouldBe setOf(SYMBOLS_PARAM, START_DATE_PARAM, END_DATE_PARAM)
+        }
+        dividends.first().params[SYMBOLS_PARAM]!!.split(",") shouldHaveSize 20
+        dividends.last().params[SYMBOLS_PARAM]!!.split(",") shouldHaveSize 1
+    }
+
+    "plans one renames chunk bounded at 2018-01-01 through today" {
+        val renames = SnapshotPlanner().plan(universe(), TODAY).filter { it.dataset == RENAMES_DATASET }
+
+        renames shouldHaveSize 1
+        renames.single().endpoint shouldBe RENAMES_ENDPOINT
+        renames.single().params shouldBe mapOf(START_DATE_PARAM to HISTORY_START_DATE, END_DATE_PARAM to "2026-12-13")
+    }
+
+    "records the run date in every window so a same-day re-run keys identically" {
+        val first = SnapshotPlanner().plan(universe(), TODAY)
+        val second = SnapshotPlanner().plan(universe(), TODAY)
+        val nextDay = SnapshotPlanner().plan(universe(), LocalDate(2026, 12, 14))
 
         first.map { it.key } shouldBe second.map { it.key }
+        windowed(first).map { it.key } shouldNotBe windowed(nextDay).map { it.key }
     }
 })
+
+private val TODAY = LocalDate(2026, 12, 13)
+
+private fun windowed(chunks: List<SnapshotChunk>) = chunks.filter { it.params.containsKey(END_DATE_PARAM) }
 
 private fun universe(
     stockCount: Int = 21,
