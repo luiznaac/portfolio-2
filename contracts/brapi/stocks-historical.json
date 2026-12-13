@@ -1,0 +1,57 @@
+{
+  "results": [
+    {
+      "symbol": "PETR4",
+      "requestedSymbol": "PETR4",
+      "historicalDataPrice": [
+        {
+          "date": 1515196800,
+          "open": 19.53,
+          "high": 19.85,
+          "low": 19.4,
+          "close": 19.7,
+          "volume": 20163400,
+          "adjustedClose": 18.92,
+          "rawOpen": 19.53,
+          "rawHigh": 19.85,
+          "rawLow": 19.4,
+          "rawClose": 19.7
+        },
+        {
+          "date": 1515456000,
+          "open": 19.72,
+          "high": 20.1,
+          "low": 19.66,
+          "close": 20.03,
+          "volume": 23041800,
+          "adjustedClose": 19.24,
+          "rawOpen": 19.72,
+          "rawHigh": 20.1,
+          "rawLow": 19.66,
+          "rawClose": 20.03
+        }
+      ]
+    },
+    {
+      "symbol": "VALE3",
+      "requestedSymbol": "VALE3",
+      "historicalDataPrice": [
+        {
+          "date": 1515196800,
+          "open": 36.1,
+          "high": 36.7,
+          "low": 35.85,
+          "close": 36.44,
+          "volume": 18455200,
+          "adjustedClose": 33.87,
+          "rawOpen": 36.1,
+          "rawHigh": 36.7,
+          "rawLow": 35.85,
+          "rawClose": 36.44
+        }
+      ]
+    }
+  ],
+  "requestedAt": "2026-12-13T00:00:00.000Z",
+  "took": 14
+}

@@ -9,6 +9,9 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.runBlocking
 import java.nio.file.Files
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneOffset
 import java.util.concurrent.atomic.AtomicInteger
 
 // The resume contract end to end across the service and the real file adapter: a second run against
@@ -26,16 +29,17 @@ class SnapshotArchiveResumeTest : StringSpec({
             )
 
             val firstSource = CountingSource(universe)
-            val first = runBlocking { BrapiSnapshotService(firstSource, FileArchiveStore(root)).run() }
+            val first = runBlocking { BrapiSnapshotService(firstSource, FileArchiveStore(root), clock = CLOCK).run() }
 
-            first.chunksFetched shouldBe 2
+            first.chunksPlanned shouldBe 5
+            first.chunksFetched shouldBe 5
             first.chunksSkipped shouldBe 0
-            firstSource.calls.get() shouldBe 2
+            firstSource.calls.get() shouldBe 5
 
             val secondSource = CountingSource(universe)
-            val second = runBlocking { BrapiSnapshotService(secondSource, FileArchiveStore(root)).run() }
+            val second = runBlocking { BrapiSnapshotService(secondSource, FileArchiveStore(root), clock = CLOCK).run() }
 
-            second.chunksSkipped shouldBe 2
+            second.chunksSkipped shouldBe 5
             second.chunksFetched shouldBe 0
             secondSource.calls.get() shouldBe 0
         } finally {
@@ -43,6 +47,8 @@ class SnapshotArchiveResumeTest : StringSpec({
         }
     }
 })
+
+private val CLOCK: Clock = Clock.fixed(Instant.parse("2026-12-13T10:00:00Z"), ZoneOffset.UTC)
 
 private class CountingSource(private val universe: SnapshotUniverse) : IBrapiSnapshotSource {
 
