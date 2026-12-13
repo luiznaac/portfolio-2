@@ -1,0 +1,20 @@
+{
+  "results": [
+    {
+      "symbol": "PETR4",
+      "sources": [
+        {
+          "source": "REFINO E GÁS NATURAL",
+          "percentage": 0.4812,
+          "revenue": 255920000000
+        },
+        {
+          "source": "EXPLORAÇÃO E PRODUÇÃO",
+          "percentage": 0.3357,
+          "revenue": 178540000000
+        }
+      ]
+    }
+  ],
+  "requestedAt": "2026-12-13T00:00:00.000Z"
+}

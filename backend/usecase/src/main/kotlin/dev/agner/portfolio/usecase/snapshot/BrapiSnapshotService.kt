@@ -1,5 +1,6 @@
 package dev.agner.portfolio.usecase.snapshot
 
+import dev.agner.portfolio.usecase.commons.today
 import dev.agner.portfolio.usecase.snapshot.archive.IArchiveStore
 import dev.agner.portfolio.usecase.snapshot.gateway.IBrapiSnapshotSource
 import dev.agner.portfolio.usecase.snapshot.model.SnapshotChunk
@@ -11,6 +12,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.datetime.LocalDate
+import java.time.Clock
 import kotlin.time.TimeSource
 
 // The snapshot orchestrator: it discovers the universe, plans the chunks, then fetches and stores
@@ -25,12 +28,13 @@ class BrapiSnapshotService(
     private val concurrency: Int = DEFAULT_CONCURRENCY,
     private val maxAttempts: Int = DEFAULT_MAX_ATTEMPTS,
     private val sleeper: suspend (Long) -> Unit = { delay(it) },
+    private val clock: Clock = Clock.systemUTC(),
 ) {
 
     suspend fun run(): SnapshotReport {
         val mark = TimeSource.Monotonic.markNow()
         val universe = retry { source.discover() }
-        val chunks = planner.plan(universe)
+        val chunks = planner.plan(universe, LocalDate.today(clock))
         val outcomes = processAll(chunks)
         val fetched = outcomes.filterIsInstance<ChunkOutcome.Fetched>()
 

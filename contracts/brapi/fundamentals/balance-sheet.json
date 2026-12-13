@@ -1,0 +1,19 @@
+{
+  "results": [
+    {
+      "symbol": "PETR4",
+      "periods": [
+        {
+          "period": "2024",
+          "type": "annual",
+          "totalAssets": 1335850000000,
+          "totalLiabilities": 856410000000,
+          "totalEquity": 479440000000,
+          "cash": 51230000000,
+          "debt": 291430000000
+        }
+      ]
+    }
+  ],
+  "requestedAt": "2026-12-13T00:00:00.000Z"
+}

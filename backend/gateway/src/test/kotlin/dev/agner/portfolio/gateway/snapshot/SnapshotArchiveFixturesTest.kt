@@ -63,11 +63,28 @@ class SnapshotArchiveFixturesTest : StringSpec({
     }
 })
 
-// One fixture per endpoint: the six fund datasets, the three Tesouro Direto endpoints, and the two
-// walking-skeleton ones the same run also plans.
+// One fixture per endpoint: the funds and Tesouro Direto endpoints under review, plus the
+// walking-skeleton, market-history and fundamentals endpoints the same run also plans.
 private val fixtures: Map<String, ByteArray> = mapOf(
     "api/quote/list" to fixtureBytes("brapi/quote-list.json"),
     "api/v2/stocks/quote" to fixtureBytes("brapi/stocks-quote.json"),
+    "api/v2/stocks/historical" to fixtureBytes("brapi/stocks-historical.json"),
+    "api/v2/fii/historical" to fixtureBytes("brapi/fii-historical.json"),
+    "api/v2/stocks/dividends" to fixtureBytes("brapi/stock-dividends.json"),
+    "api/v2/fii/dividends" to fixtureBytes("brapi/fii-dividends.json"),
+    "api/v2/tickers/renames" to fixtureBytes("brapi/ticker-renames.json"),
+    "api/v2/stocks/profile" to fixtureBytes("brapi/fundamentals/profile.json"),
+    "api/v2/stocks/statistics" to fixtureBytes("brapi/fundamentals/statistics.json"),
+    "api/v2/stocks/financial-data" to fixtureBytes("brapi/fundamentals/financial-data.json"),
+    "api/v2/stocks/balance-sheet" to fixtureBytes("brapi/fundamentals/balance-sheet.json"),
+    "api/v2/stocks/income-statement" to fixtureBytes("brapi/fundamentals/income-statement.json"),
+    "api/v2/stocks/cash-flow" to fixtureBytes("brapi/fundamentals/cash-flow.json"),
+    "api/v2/stocks/shares" to fixtureBytes("brapi/fundamentals/shares.json"),
+    "api/v2/stocks/shareholders" to fixtureBytes("brapi/fundamentals/shareholders.json"),
+    "api/v2/stocks/ownership-network" to fixtureBytes("brapi/fundamentals/ownership-network.json"),
+    "api/v2/stocks/value-added" to fixtureBytes("brapi/fundamentals/value-added.json"),
+    "api/v2/stocks/insider-transactions" to fixtureBytes("brapi/fundamentals/insider-transactions.json"),
+    "api/v2/revenue-sources" to fixtureBytes("brapi/fundamentals/revenue-sources.json"),
     "api/v2/treasury/list" to fixtureBytes("brapi/treasury-list.json"),
     "api/v2/treasury/indicators" to fixtureBytes("brapi/treasury-indicators.json"),
     "api/v2/treasury/indicators/history" to fixtureBytes("brapi/treasury-history.json"),

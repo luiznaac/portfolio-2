@@ -1,0 +1,45 @@
+{
+  "results": [
+    {
+      "symbol": "MXRF11",
+      "requestedSymbol": "MXRF11",
+      "historicalDataPrice": [
+        {
+          "date": 1515196800,
+          "open": 9.12,
+          "high": 9.18,
+          "low": 9.05,
+          "close": 9.14,
+          "volume": 2841000,
+          "adjustedClose": 8.42
+        },
+        {
+          "date": 1515456000,
+          "open": 9.15,
+          "high": 9.2,
+          "low": 9.1,
+          "close": 9.17,
+          "volume": 3100200,
+          "adjustedClose": 8.45
+        }
+      ]
+    },
+    {
+      "symbol": "HGLG11",
+      "requestedSymbol": "HGLG11",
+      "historicalDataPrice": [
+        {
+          "date": 1515196800,
+          "open": 112.4,
+          "high": 113.2,
+          "low": 111.9,
+          "close": 112.85,
+          "volume": 402300,
+          "adjustedClose": 104.12
+        }
+      ]
+    }
+  ],
+  "requestedAt": "2026-12-13T00:00:00.000Z",
+  "took": 11
+}
