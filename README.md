@@ -29,7 +29,7 @@ npm run check            # canonical all-checks command
 
 ## How it fits
 
-portfolio-2 registers its recurring consolidation and reporting jobs with [chameidor](https://github.com/luiznaac/chameidor), a sibling scheduler, over the `IScheduleGateway` seam instead of running its own cron loop. The backend serves the HTTP API and the SPA consumes it; `contracts/` holds the wire fixtures both sides test against. Module, seam and entry-point navigation lives in [docs/code-map.md](docs/code-map.md).
+portfolio-2 registers its recurring consolidation and reporting jobs with [chameidor](https://github.com/luiznaac/chameidor), a sibling scheduler, over the `IScheduleGateway` seam instead of running its own cron loop. The backend serves the HTTP API and the SPA consumes it; `contracts/` holds the wire fixtures both sides test against. Module, seam and entry-point navigation lives in [docs/code-map.md](docs/code-map.md). `bin/snapshot` archives the paid brapi history into an external raw archive outside the repo — the `snapshot` seam in the [code map](docs/code-map.md), run per the [brapi archive runbook](docs/runbooks/brapi-archive.md).
 
 ## Limits
 
@@ -60,6 +60,7 @@ portfolio-2 registers its recurring consolidation and reporting jobs with [chame
 - [Acceptance runbook — reconstruct 2018→today](docs/runbooks/acceptance-reconstruct.md) — open it for the real-data go-live reconstruction acceptance.
 - [Acceptance runbook — report era Aug–Nov/26](docs/runbooks/acceptance-report-era.md) — open it for the editions, Aug handoff and monthly-close acceptance.
 - [Private real-data acceptance — owner-run go-live](docs/runbooks/private-acceptance.md) — open it for the owner-run real-data go-live on your own machine (reconstruction → monthly ritual, PII-safe).
+- [Runbook — brapi raw archive (`bin/snapshot`)](docs/runbooks/brapi-archive.md) — open it to archive the paid brapi history: env keys, the required `--out`, resume, sha256 re-verification, backup and the non-redistribution note.
 
 ## Related projects
 
