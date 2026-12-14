@@ -27,6 +27,7 @@ export const SNAPSHOT_FIXTURES = {
   "api/quote/list": "quote-list.json",
   "api/v2/stocks/quote": "stocks-quote.json",
   "api/v2/stocks/historical": "stocks-historical.json",
+  "api/v2/indexes/composition": "index-composition.json",
   "api/v2/fii/historical": "fii-historical.json",
   "api/v2/stocks/dividends": "stock-dividends.json",
   "api/v2/fii/dividends": "fii-dividends.json",
@@ -66,7 +67,7 @@ export function createBrapiSnapshotStub({ contractsDir = CONTRACTS } = {}) {
       return sendJson(response, 200, { status: "ok" });
     }
 
-    const file = discoveryFixture(path, url.searchParams) ?? SNAPSHOT_FIXTURES[path];
+    const file = resolveFixture(path, url.searchParams);
     if (file === undefined) {
       return sendJson(response, 404, { error: "not-found", path });
     }
@@ -96,6 +97,18 @@ function discoveryFixture(path, params) {
     return "funds-screener-empty.json";
   }
   return undefined;
+}
+
+// The plan's index history reuses the stock-history endpoint for the five index codes (its symbols
+// carry `^BVSP`), pinning a different committed fixture; every other chunk endpoint answers its
+// static fixture unchanged.
+function resolveFixture(path, params) {
+  const discovery = discoveryFixture(path, params);
+  if (discovery !== undefined) return discovery;
+  if (path === "api/v2/stocks/historical" && (params.get("symbols") ?? "").includes("^BVSP")) {
+    return "index-historical.json";
+  }
+  return SNAPSHOT_FIXTURES[path];
 }
 
 function sendJson(response, status, payload) {

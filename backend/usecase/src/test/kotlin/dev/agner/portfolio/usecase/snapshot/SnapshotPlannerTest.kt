@@ -30,6 +30,10 @@ import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.HISTORY_MO
 import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.HISTORY_START_DATE
 import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.INCLUDE_RAW_PARAM
 import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.INCLUDE_RAW_TRUE
+import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.INDEX_COMPOSITION_DATASET
+import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.INDEX_COMPOSITION_ENDPOINT
+import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.INDEX_COMPOSITION_LIMIT
+import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.INDEX_PRICES_DATASET
 import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.INTERVAL_PARAM
 import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.LIMIT_PARAM
 import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.MODE_PARAM
@@ -162,6 +166,39 @@ class SnapshotPlannerTest : StringSpec({
         }
         dividends.first().params[SYMBOLS_PARAM]!!.split(",") shouldHaveSize 20
         dividends.last().params[SYMBOLS_PARAM]!!.split(",") shouldHaveSize 1
+    }
+
+    "plans daily index history over the 2018 window with raw OHLC for the five index codes" {
+        val chunks = SnapshotPlanner().plan(universe(), TODAY).filter { it.dataset == INDEX_PRICES_DATASET }
+
+        chunks shouldHaveSize 1
+        val history = chunks.single()
+        history.endpoint shouldBe STOCK_PRICES_ENDPOINT
+        history.params[SYMBOLS_PARAM] shouldBe "^BVSP,IFIX,IDIV,SMLL,IBXX"
+        history.params[START_DATE_PARAM] shouldBe HISTORY_START_DATE
+        history.params[END_DATE_PARAM] shouldBe "2026-12-13"
+        history.params[INTERVAL_PARAM] shouldBe DAILY_INTERVAL
+        history.params[INCLUDE_RAW_PARAM] shouldBe INCLUDE_RAW_TRUE
+    }
+
+    "keeps the index codes out of the stock-price batches" {
+        val symbols = SnapshotPlanner().plan(universe(), TODAY)
+            .filter { it.dataset == STOCK_PRICES_DATASET }
+            .flatMap { it.params[SYMBOLS_PARAM]!!.split(",") }
+
+        SnapshotDiscovery.DEFAULT_INDEXES.any { it in symbols } shouldBe false
+    }
+
+    "plans one index composition chunk for the five codes, asking for a full holdings page" {
+        val chunks = SnapshotPlanner().plan(universe(), TODAY).filter { it.dataset == INDEX_COMPOSITION_DATASET }
+
+        chunks shouldHaveSize 1
+        val composition = chunks.single()
+        composition.endpoint shouldBe INDEX_COMPOSITION_ENDPOINT
+        composition.params shouldBe mapOf(
+            SYMBOLS_PARAM to "IBOV,IFIX,IDIV,SMLL,IBXX",
+            LIMIT_PARAM to INDEX_COMPOSITION_LIMIT,
+        )
     }
 
     "plans one renames chunk bounded at 2018-01-01 through today" {

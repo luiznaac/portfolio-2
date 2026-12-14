@@ -1,6 +1,6 @@
 # Runbook — brapi raw archive (`bin/snapshot`)
 
-The operator procedure for the one-off brapi raw archive ([issue #575](https://github.com/luiznaac/portfolio-2/issues/575), sub-issue of [#562](https://github.com/luiznaac/portfolio-2/issues/562)). `bin/snapshot` walks the full brapi plan — the stock/FII catalog and quote snapshot, the daily price and dividend series, the ticker renames, the two fundamentals families, the FII analytics, the Tesouro Direto curves and the two verified funds — and stores each endpoint's raw response as a gzipped file plus a self-describing `manifest.json` under the `--out` directory you name.
+The operator procedure for the one-off brapi raw archive ([issue #575](https://github.com/luiznaac/portfolio-2/issues/575), sub-issue of [#562](https://github.com/luiznaac/portfolio-2/issues/562)). `bin/snapshot` walks the full brapi plan — the stock/FII catalog and quote snapshot, the daily price and dividend series, the five index codes' daily history and composition, the ticker renames, the two fundamentals families, the FII analytics, the Tesouro Direto curves and the two verified funds — and stores each endpoint's raw response as a gzipped file plus a self-describing `manifest.json` under the `--out` directory you name.
 
 It is a CLI only: it reads no database and writes no ledger row, so it can never touch the book. The archive is an external, durable copy of the paid brapi history the app does not persist itself. The seam it crosses is the usecase [`snapshot`](../code-map.md) module (`BrapiSnapshotService` + `SnapshotPlanner`) over its two ports (`IBrapiSnapshotSource`, `IArchiveStore`); the CLI wiring is `backend/application/src/main/kotlin/dev/agner/portfolio/application/Snapshot.kt`.
 
@@ -50,9 +50,9 @@ Expected shape (counts depend on the fixture universe, not on the date):
 
 ```
 snapshot: universe stocks=3 fiis=3 indexes=^BVSP,IFIX,IDIV,SMLL,IBXX treasury=3 funds=2/2
-snapshot: chunks planned=37 fetched=37 skipped=0 failed=0 bytes=40314 duration=701ms
-report: planned=37 fetched=37 skipped=0 failed=0 bytes=40314
-archive: chunks=37 payload=40314B gzip=15207B
+snapshot: chunks planned=39 fetched=39 skipped=0 failed=0 bytes=48787 duration=687ms
+report: planned=39 fetched=39 skipped=0 failed=0 bytes=48787
+archive: chunks=39 payload=48787B gzip=16593B
 archive: VERIFIED
 ```
 
@@ -75,7 +75,7 @@ The live run takes far longer than the stub (the market-history, fundamentals an
 The archive is resumable and idempotent. Each chunk's key is a SHA-256 over its dataset, endpoint and canonical params, so a re-run against the same `--out` **skips every chunk a prior run already stored** and issues no fetch for it:
 
 ```
-snapshot: chunks planned=37 fetched=0 skipped=37 failed=0 bytes=0 duration=177ms
+snapshot: chunks planned=39 fetched=0 skipped=39 failed=0 bytes=0 duration=177ms
 ```
 
 - An interrupted run leaves the completed chunks recorded in `manifest.json`; re-run the same command and it continues from the gap.

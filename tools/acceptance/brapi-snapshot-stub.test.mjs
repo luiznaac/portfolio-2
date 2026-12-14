@@ -34,6 +34,14 @@ test("serves every planned chunk endpoint with its committed fixture bytes", asy
   });
 });
 
+test("serves the index history from the stock-history endpoint when the batch carries ^BVSP", async () => {
+  await withStub(async (base) => {
+    const response = await fetch(`${base}/api/v2/stocks/historical?symbols=%5EBVSP,IFIX,IDIV,SMLL,IBXX`);
+    assert.equal(response.status, 200);
+    assert.deepEqual(Buffer.from(await response.arrayBuffer()), fixture("index-historical.json"));
+  });
+});
+
 test("pages the FII list and clears hasNextPage on the last page", async () => {
   await withStub(async (base) => {
     const first = await (await fetch(`${base}/api/v2/fii/list?page=1&limit=1000`)).json();

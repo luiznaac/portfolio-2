@@ -71,6 +71,7 @@ class BrapiSnapshotServiceTest : StringSpec({
 
     "retries a transient failure up to the budget then succeeds" {
         val universe = singleChunkUniverse()
+        val planned = SnapshotPlanner().plan(universe, RUN_DATE)
         val delays = mutableListOf<Long>()
         val source = FakeSource(universe) { attempt, endpoint, _ ->
             if (endpoint == STOCK_LIST_ENDPOINT && attempt < 3) throw SnapshotFetchException("boom", status = 503)
@@ -81,7 +82,7 @@ class BrapiSnapshotServiceTest : StringSpec({
             service(source, FakeStore(), maxAttempts = 3, sleeper = { delays += it }).run()
         }
 
-        report.chunksFetched shouldBe 2
+        report.chunksFetched shouldBe planned.size
         source.attempts(STOCK_LIST_ENDPOINT) shouldBe 3
         delays shouldBe listOf(500L, 1_000L)
     }
@@ -105,6 +106,7 @@ class BrapiSnapshotServiceTest : StringSpec({
 
     "retries a transient discovery failure before planning" {
         val universe = singleChunkUniverse()
+        val planned = SnapshotPlanner().plan(universe, RUN_DATE)
         val delays = mutableListOf<Long>()
         val source = FakeSource(universe, discoverFailures = 1) { _, _, _ -> byteArrayOf(1) }
 
@@ -114,7 +116,7 @@ class BrapiSnapshotServiceTest : StringSpec({
 
         source.discoverCalls.get() shouldBe 2
         delays shouldBe listOf(1_000L)
-        report.chunksFetched shouldBe 2
+        report.chunksFetched shouldBe planned.size
     }
 
     "records a chunk that keeps failing after the budget and reports an unclean run" {
@@ -212,7 +214,8 @@ private fun universe(stockCount: Int) = SnapshotUniverse(
     funds = emptyList(),
 )
 
-// One chunk only — the stock list — so a retry test never has to disambiguate concurrency.
+// A minimal universe (no stocks, FIIs, funds or treasury): the plan is the stock list, the renames
+// chunk and the two index chunks, so a retry test can target one endpoint's retries.
 private fun singleChunkUniverse() = universe(stockCount = 0)
 
 private class FakeSource(
