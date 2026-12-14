@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.DeserializationFeature
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import dev.agner.portfolio.usecase.snapshot.SnapshotFetchException
+import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner
 import dev.agner.portfolio.usecase.snapshot.gateway.IBrapiSnapshotSource
 import dev.agner.portfolio.usecase.snapshot.gateway.SnapshotPayload
 import dev.agner.portfolio.usecase.snapshot.model.SnapshotDiscovery
@@ -43,9 +44,17 @@ class BrapiSnapshotGateway(
         .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
 
     override suspend fun discover(): SnapshotUniverse {
-        val stocks = decode<QuoteListResponse>(STOCK_LIST_ENDPOINT, emptyMap(), "quote/list")
+        val stocks = decode<QuoteListResponse>(
+            STOCK_LIST_ENDPOINT,
+            mapOf(SnapshotPlanner.TYPE_PARAM to SnapshotPlanner.STOCK_TYPE),
+            "quote/list",
+        )
             .stocks.orEmpty()
+            .filter { it.isCanonicalStock() }
             .mapNotNull { it.stock }
+        if (stocks.isEmpty()) {
+            throw SnapshotFetchException("brapi quote/list returned no canonical stocks")
+        }
         return SnapshotUniverse(
             stocks = stocks.distinct().sorted(),
             fiis = fetchFiiSymbols().distinct().sorted(),
@@ -78,6 +87,20 @@ class BrapiSnapshotGateway(
         }
         if (!response.status.isSuccess()) throw response.failure(endpoint)
         return SnapshotPayload(status = response.status.value, bytes = response.bodyAsBytes())
+    }
+
+    // brapi's `quote/list?type=stock` mixes canonical equities with fractional market codes
+    // (`PETR4F`), mislabeled BDR/ETF codes (`BSDG39`), units listed as stocks (`ONCO11`) and stray
+    // codes (`BRAX`); the stock-only endpoints reject those, so discovery keeps only canonical B3
+    // share and unit shapes.
+    private fun QuoteListStock.isCanonicalStock(): Boolean {
+        val symbol = stock ?: return false
+        return type == SnapshotPlanner.STOCK_TYPE &&
+            when (subType) {
+                "stock" -> CANONICAL_SHARE_CODE.matches(symbol)
+                "unit" -> CANONICAL_UNIT_CODE.matches(symbol)
+                else -> false
+            }
     }
 
     private suspend fun fetchFiiSymbols(): List<String> = fetchSymbolPages(
@@ -156,6 +179,8 @@ class BrapiSnapshotGateway(
 
     private companion object {
         const val STOCK_LIST_ENDPOINT = "api/quote/list"
+        val CANONICAL_SHARE_CODE = Regex("^[A-Z0-9]{4}[3-9]B?$")
+        val CANONICAL_UNIT_CODE = Regex("^[A-Z]{4}11$")
         const val FII_LIST_ENDPOINT = "api/v2/fii/list"
         const val FUNDS_SCREENER_ENDPOINT = "api/v2/funds/screener"
         const val TREASURY_LIST_ENDPOINT = "api/v2/treasury/list"
@@ -173,7 +198,7 @@ class BrapiSnapshotGateway(
 
 private data class QuoteListResponse(val stocks: List<QuoteListStock>? = null)
 
-private data class QuoteListStock(val stock: String? = null)
+private data class QuoteListStock(val stock: String? = null, val type: String? = null, val subType: String? = null)
 
 private data class FiiListResponse(val fiis: List<FiiListEntry>? = null, val pagination: FiiPagination? = null) {
     val hasNextPage: Boolean get() = pagination?.hasNextPage == true

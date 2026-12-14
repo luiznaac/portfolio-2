@@ -1,6 +1,6 @@
 # Runbook — brapi raw archive (`bin/snapshot`)
 
-The operator procedure for the one-off brapi raw archive ([issue #575](https://github.com/luiznaac/portfolio-2/issues/575), sub-issue of [#562](https://github.com/luiznaac/portfolio-2/issues/562)). `bin/snapshot` walks the full brapi plan — the stock/FII catalog and quote snapshot, the daily price and dividend series, the five index codes' daily history and composition, the ticker renames, the two fundamentals families, the FII analytics, the Tesouro Direto curves and the two verified funds — and stores each endpoint's raw response as a gzipped file plus a self-describing `manifest.json` under the `--out` directory you name.
+The operator procedure for the one-off brapi raw archive ([issue #575](https://github.com/luiznaac/portfolio-2/issues/575), sub-issue of [#562](https://github.com/luiznaac/portfolio-2/issues/562)). `bin/snapshot` walks the full brapi plan — the stock/FII catalog and quote snapshot, the daily price and dividend series, the five index codes' daily history and the four composable ones' composition (IFIX has none), the ticker renames, the two fundamentals families, the FII analytics, the Tesouro Direto curves and the two verified funds — and stores each endpoint's raw response as a gzipped file plus a self-describing `manifest.json` under the `--out` directory you name.
 
 It is a CLI only: it reads no database and writes no ledger row, so it can never touch the book. The archive is an external, durable copy of the paid brapi history the app does not persist itself. The seam it crosses is the usecase [`snapshot`](../code-map.md) module (`BrapiSnapshotService` + `SnapshotPlanner`) over its two ports (`IBrapiSnapshotSource`, `IArchiveStore`); the CLI wiring is `backend/application/src/main/kotlin/dev/agner/portfolio/application/Snapshot.kt`.
 
@@ -49,10 +49,10 @@ node tools/acceptance/snapshot-archive.mjs \
 Expected shape (counts depend on the fixture universe, not on the date):
 
 ```
-snapshot: universe stocks=3 fiis=3 indexes=^BVSP,IFIX,IDIV,SMLL,IBXX treasury=3 funds=2/2
-snapshot: chunks planned=39 fetched=39 skipped=0 failed=0 bytes=48787 duration=687ms
-report: planned=39 fetched=39 skipped=0 failed=0 bytes=48787
-archive: chunks=39 payload=48787B gzip=16593B
+snapshot: universe stocks=2 fiis=3 indexes=^BVSP,IFIX,IDIV,SMLL,IBXX treasury=3 funds=2/2
+snapshot: chunks planned=41 fetched=41 skipped=0 failed=0 bytes=51059 duration=687ms
+report: planned=41 fetched=41 skipped=0 failed=0 bytes=51059
+archive: chunks=41 payload=51059B gzip=17479B
 archive: VERIFIED
 ```
 
@@ -70,12 +70,25 @@ node tools/acceptance/snapshot-archive.mjs --verify --out "$OUT" --report "$OUT/
 
 The live run takes far longer than the stub (the market-history, fundamentals and FII-analytics windows are large), so `tee` the report into the archive and verify afterwards.
 
+From the built Docker image, run it as a throwaway container against a durable bind mount, passing the token by environment (never on the command line):
+
+```bash
+docker compose build app
+read -rs -p "BRAPI token: " GATEWAYS_BRAPI_TOKEN; echo; export GATEWAYS_BRAPI_TOKEN
+docker compose run --rm --no-deps --user "$(id -u):$(id -g)" \
+  --entrypoint /opt/app/application-1.0/bin/snapshot \
+  -e GATEWAYS_BRAPI_TOKEN -e GATEWAYS_BRAPI_HOST=https://brapi.dev \
+  -v /path/outside/repo:/archive app --out /archive | tee /path/outside/repo/report.txt
+```
+
+Running as your uid keeps `manifest.json` readable by the host user (the container's root default leaves it mode `600` root-owned, which blocks `--verify`). A plan change (new or changed request shapes) keys new chunks, so run it into a fresh `--out` — the manifest keeps older `FAILED` entries, and `--verify` treats any `FAILED` entry as a problem.
+
 ## Resume
 
 The archive is resumable and idempotent. Each chunk's key is a SHA-256 over its dataset, endpoint and canonical params, so a re-run against the same `--out` **skips every chunk a prior run already stored** and issues no fetch for it:
 
 ```
-snapshot: chunks planned=39 fetched=0 skipped=39 failed=0 bytes=0 duration=177ms
+snapshot: chunks planned=41 fetched=0 skipped=41 failed=0 bytes=0 duration=204ms
 ```
 
 - An interrupted run leaves the completed chunks recorded in `manifest.json`; re-run the same command and it continues from the gap.

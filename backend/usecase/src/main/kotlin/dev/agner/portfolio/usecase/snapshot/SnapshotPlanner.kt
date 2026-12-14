@@ -8,8 +8,9 @@ import kotlinx.datetime.LocalDate
 
 // The dataset plan for the snapshot. Pure and deterministic: the same universe and run date always
 // yield the same ordered chunks, so a re-run addresses exactly the chunks a prior run wrote. The plan
-// covers the token-free stock list, the stock quote snapshot, the daily price and dividend series for
-// stocks and FIIs, the five index codes' daily history and their composition, the ticker renames, the
+// covers the token-free stock list per asset type, the stock quote snapshot, the daily price and
+// dividend series for stocks and FIIs, the five index codes' daily history and the four composable
+// ones' composition (IFIX has none), the ticker renames, the
 // fundamentals families — the core statements as a full history since the 2009 floor, the extended
 // fundamentals as a current snapshot — the FII analytics (current indicators, the monthly indicator
 // history and the per-property data), the discovered Tesouro Direto current curves and per-title rate
@@ -20,7 +21,15 @@ import kotlinx.datetime.LocalDate
 class SnapshotPlanner(private val batchSize: Int = DEFAULT_BATCH_SIZE) {
 
     fun plan(universe: SnapshotUniverse, today: LocalDate): List<SnapshotChunk> = buildList {
-        add(SnapshotChunk(dataset = STOCK_LIST_DATASET, endpoint = STOCK_LIST_ENDPOINT))
+        for (type in STOCK_LIST_TYPES) {
+            add(
+                SnapshotChunk(
+                    dataset = STOCK_LIST_DATASET,
+                    endpoint = STOCK_LIST_ENDPOINT,
+                    params = mapOf(TYPE_PARAM to type),
+                ),
+            )
+        }
         for (batch in universe.quoteSymbols.chunked(batchSize)) {
             add(SnapshotChunk(dataset = QUOTES_DATASET, endpoint = QUOTES_ENDPOINT, params = symbolParam(batch)))
         }
@@ -86,18 +95,21 @@ class SnapshotPlanner(private val batchSize: Int = DEFAULT_BATCH_SIZE) {
         }
     }
 
-    // The five index codes' composition in one raw request (well under brapi's 20-symbol cap),
-    // asking for a full holdings page so a single file captures each index's portfolio. brapi's
-    // composition endpoint addresses ^BVSP by its B3 index code IBOV (the history endpoint keeps the
-    // `^BVSP` ticker); the other four codes already match. Skipped when discovery found no indexes.
+    // The composable index codes' composition in one raw request (well under brapi's 20-symbol cap),
+    // asking for a full holdings page so a single file captures each index's portfolio. brapi has no
+    // composition for IFIX ("Índice sem composição"), so it is skipped while its history stays
+    // archived; brapi's composition endpoint addresses ^BVSP by its B3 index code IBOV (the history
+    // endpoint keeps the `^BVSP` ticker); the other codes already match. Skipped when discovery found
+    // no composable index.
     private fun indexCompositionChunks(indexes: List<String>): List<SnapshotChunk> {
-        if (indexes.isEmpty()) return emptyList()
+        val composable = indexes.filter { it in COMPOSABLE_INDEX_CODES }
+        if (composable.isEmpty()) return emptyList()
         return listOf(
             SnapshotChunk(
                 dataset = INDEX_COMPOSITION_DATASET,
                 endpoint = INDEX_COMPOSITION_ENDPOINT,
                 params = mapOf(
-                    SYMBOLS_PARAM to indexes.joinToString(separator = ",") { compositionCode(it) },
+                    SYMBOLS_PARAM to composable.joinToString(separator = ",") { compositionCode(it) },
                     LIMIT_PARAM to INDEX_COMPOSITION_LIMIT,
                 ),
             ),
@@ -159,14 +171,14 @@ class SnapshotPlanner(private val batchSize: Int = DEFAULT_BATCH_SIZE) {
             SnapshotChunk(
                 dataset = FUND_HOLDINGS_DATASET,
                 endpoint = FUND_HOLDINGS_ENDPOINT,
-                params = cnpjs + (LIMIT_PARAM to PAGE_LIMIT),
+                params = cnpjs + (LIMIT_PARAM to FUND_PAGE_LIMIT),
             ),
             SnapshotChunk(
                 dataset = FUND_EXPOSURE_DATASET,
                 endpoint = FUND_EXPOSURE_ENDPOINT,
                 params = mapOf(
                     POSITIONS_PARAM to "${fund.cnpjDigits}:$EXPOSURE_WEIGHT",
-                    LIMIT_PARAM to PAGE_LIMIT,
+                    LIMIT_PARAM to FUND_PAGE_LIMIT,
                 ),
             ),
         )
@@ -220,8 +232,12 @@ class SnapshotPlanner(private val batchSize: Int = DEFAULT_BATCH_SIZE) {
     companion object {
         const val DEFAULT_BATCH_SIZE = 20
         const val PAGE_LIMIT = "1000"
+        const val FUND_PAGE_LIMIT = "500"
         const val HISTORY_START_DATE = "2018-01-01"
-        const val EXPOSURE_WEIGHT = "100%"
+        const val EXPOSURE_WEIGHT = "10000"
+        const val STOCK_TYPE = "stock"
+        val STOCK_LIST_TYPES: List<String> = listOf(STOCK_TYPE, "fund", "bdr")
+        val COMPOSABLE_INDEX_CODES: List<String> = listOf("^BVSP", "IDIV", "SMLL", "IBXX")
 
         const val STOCK_LIST_DATASET = "stock-list"
         const val STOCK_LIST_ENDPOINT = "api/quote/list"
@@ -272,6 +288,7 @@ class SnapshotPlanner(private val batchSize: Int = DEFAULT_BATCH_SIZE) {
         const val FUND_EXPOSURE_ENDPOINT = "api/v2/funds/exposure"
 
         const val SYMBOLS_PARAM = "symbols"
+        const val TYPE_PARAM = "type"
         const val CNPJS_PARAM = "cnpjs"
         const val POSITIONS_PARAM = "positions"
         const val START_DATE_PARAM = "startDate"
