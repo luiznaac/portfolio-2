@@ -1,0 +1,51 @@
+{
+  "history": [
+    {
+      "symbol": "HGLG11",
+      "referenceDate": "2026-11-01 00:00:00+00",
+      "price": 154.10,
+      "navPerShare": 151.80,
+      "priceToNav": 1.0151,
+      "dividendYield12m": 0.0905,
+      "dividendYield1m": 0.0079,
+      "monthlyReturn": 0.0106,
+      "totalInvestors": 144870,
+      "sharesOutstanding": 36000000,
+      "equity": 5464800000,
+      "totalAssets": 5590000000,
+      "segmentType": "logistica"
+    },
+    {
+      "symbol": "HGLG11",
+      "referenceDate": "2026-10-01 00:00:00+00",
+      "price": 152.80,
+      "navPerShare": 151.20,
+      "priceToNav": 1.0106,
+      "dividendYield12m": 0.0898,
+      "dividendYield1m": 0.0081,
+      "monthlyReturn": 0.0094,
+      "totalInvestors": 144510,
+      "sharesOutstanding": 36000000,
+      "equity": 5443200000,
+      "totalAssets": 5570000000,
+      "segmentType": "logistica"
+    },
+    {
+      "symbol": "MXRF11",
+      "referenceDate": "2026-11-01 00:00:00+00",
+      "price": 9.46,
+      "navPerShare": 9.42,
+      "priceToNav": 1.0042,
+      "dividendYield12m": 0.1253,
+      "dividendYield1m": 0.0107,
+      "monthlyReturn": 0.0107,
+      "totalInvestors": 1339326,
+      "sharesOutstanding": 460269540,
+      "equity": 4337401000,
+      "totalAssets": 4386052600,
+      "segmentType": "papel"
+    }
+  ],
+  "requestedAt": "2026-12-13T00:00:00.000Z",
+  "took": 12
+}

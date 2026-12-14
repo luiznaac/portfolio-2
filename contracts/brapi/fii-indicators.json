@@ -1,0 +1,36 @@
+{
+  "fiis": [
+    {
+      "symbol": "HGLG11",
+      "asOfDate": "2026-12-12",
+      "price": 155.30,
+      "navPerShare": 152.10,
+      "priceToNav": 1.0210,
+      "dividendYield12m": 0.0912,
+      "dividendYield1m": 0.0075,
+      "monthlyReturn": 0.0120,
+      "totalInvestors": 145230,
+      "sharesOutstanding": 36000000,
+      "equity": 5475600000,
+      "totalAssets": 5600000000,
+      "segmentType": "logistica"
+    },
+    {
+      "symbol": "MXRF11",
+      "asOfDate": "2026-12-12",
+      "price": 9.42,
+      "navPerShare": 9.41,
+      "priceToNav": 1.0011,
+      "dividendYield12m": 0.1238,
+      "dividendYield1m": 0.0093,
+      "monthlyReturn": 0.0079,
+      "totalInvestors": 1357621,
+      "sharesOutstanding": 460269540,
+      "equity": 4331102700,
+      "totalAssets": 4375755000,
+      "segmentType": "papel"
+    }
+  ],
+  "requestedAt": "2026-12-13T00:00:00.000Z",
+  "took": 11
+}
