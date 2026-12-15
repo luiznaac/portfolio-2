@@ -67,10 +67,10 @@ class SnapshotArchiveResumeTest : StringSpec({
             val firstSource = CountingSource(universe)
             val first = runBlocking { BrapiSnapshotService(firstSource, FileArchiveStore(root), clock = CLOCK).run() }
 
-            first.chunksPlanned shouldBe 10
-            first.chunksFetched shouldBe 10
+            first.chunksPlanned shouldBe 12
+            first.chunksFetched shouldBe 12
             first.chunksSkipped shouldBe 0
-            firstSource.calls.get() shouldBe 10
+            firstSource.calls.get() shouldBe 12
 
             val manifest = manifest(root)
             manifest.chunks.map { it.dataset } shouldContainAll
@@ -80,7 +80,7 @@ class SnapshotArchiveResumeTest : StringSpec({
             val secondSource = CountingSource(universe)
             val second = runBlocking { BrapiSnapshotService(secondSource, FileArchiveStore(root), clock = CLOCK).run() }
 
-            second.chunksSkipped shouldBe 10
+            second.chunksSkipped shouldBe 12
             second.chunksFetched shouldBe 0
             secondSource.calls.get() shouldBe 0
         } finally {

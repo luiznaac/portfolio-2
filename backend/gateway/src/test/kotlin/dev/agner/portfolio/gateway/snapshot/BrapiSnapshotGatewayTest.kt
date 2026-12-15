@@ -38,7 +38,7 @@ class BrapiSnapshotGatewayTest : StringSpec({
             discoveryResponse(request)
         }.discover()
 
-        universe.stocks shouldBe listOf("MXRF11", "PETR4", "VALE3")
+        universe.stocks shouldBe listOf("PETR4", "VALE3")
         universe.fiis shouldBe listOf("HGLG11", "MXRF11", "XPML11")
         universe.indexes shouldBe SnapshotDiscovery.DEFAULT_INDEXES
         universe.funds.map { it.cnpj } shouldBe listOf("22.963.439/0001-52", "33.755.733/0001-95")
@@ -50,6 +50,11 @@ class BrapiSnapshotGatewayTest : StringSpec({
             "tesouro-selic-01032031",
         )
 
+        val stockList = requests.filter { it.url.encodedPath == "/api/quote/list" }
+        stockList shouldHaveSize 1
+        stockList.single().url.parameters["type"] shouldBe "stock"
+        stockList.single().headers[HttpHeaders.Authorization] shouldBe null
+
         val screener = requests.filter { it.url.encodedPath == "/api/v2/funds/screener" }
         screener.map { it.url.parameters["search"] } shouldBe listOf("22.963.439", "33.755.733")
         screener.forEach { it.url.parameters["assetType"] shouldBe "unlisted" }
@@ -58,6 +63,50 @@ class BrapiSnapshotGatewayTest : StringSpec({
         treasury shouldHaveSize 1
         treasury.single().headers[HttpHeaders.Authorization] shouldBe "Bearer $TOKEN"
         treasury.single().url.parameters["limit"] shouldBe "100"
+    }
+
+    "drops fractional and stray codes from the discovered stock universe" {
+        val quoteList = """
+            {"stocks":[
+              {"stock":"PETR4","type":"stock","subType":"stock"},
+              {"stock":"PETR4F","type":"stock","subType":"stock"},
+              {"stock":"SANB11","type":"stock","subType":"unit"},
+              {"stock":"EQMA3B","type":"stock","subType":"stock"},
+              {"stock":"ONCO11","type":"stock","subType":"stock"},
+              {"stock":"BRAX","type":"stock","subType":"stock"},
+              {"stock":"BSDG39","type":"stock","subType":"stock"},
+              {"stock":"RAIZ55","type":"stock","subType":"stock"},
+              {"stock":"AZUL97","type":"stock","subType":"unit"},
+              {"stock":"MXRF11","type":"fund","subType":"fii"}
+            ]}
+        """.trimIndent()
+        val universe = gateway { request ->
+            if (request.url.encodedPath == "/api/quote/list") {
+                respond(quoteList, HttpStatusCode.OK, jsonHeaders())
+            } else {
+                discoveryResponse(request)
+            }
+        }.discover()
+
+        universe.stocks shouldBe listOf("EQMA3B", "PETR4", "SANB11")
+    }
+
+    "fails discovery loudly when no stock in the quote list is canonical" {
+        val quoteList = """
+            {"stocks":[
+              {"stock":"PETR4F","type":"stock","subType":"stock"},
+              {"stock":"MXRF11","type":"fund","subType":"fii"}
+            ]}
+        """.trimIndent()
+        val gateway = gateway { request ->
+            if (request.url.encodedPath == "/api/quote/list") {
+                respond(quoteList, HttpStatusCode.OK, jsonHeaders())
+            } else {
+                discoveryResponse(request)
+            }
+        }
+
+        shouldThrow<SnapshotFetchException> { gateway.discover() }
     }
 
     "paginates the FII list and pins the bearer on its requests" {
@@ -253,7 +302,7 @@ class BrapiSnapshotGatewayTest : StringSpec({
             ),
             EndpointCase(
                 endpoint = "api/v2/indexes/composition",
-                params = mapOf("symbols" to "IBOV,IFIX,IDIV,SMLL,IBXX", "limit" to "500"),
+                params = mapOf("symbols" to "IBOV,IDIV,SMLL,IBXX", "limit" to "500"),
                 fixture = "brapi/index-composition.json",
             ),
         )
@@ -305,12 +354,12 @@ class BrapiSnapshotGatewayTest : StringSpec({
             ),
             EndpointCase(
                 "api/v2/funds/holdings",
-                mapOf("cnpjs" to cnpj, "limit" to "1000"),
+                mapOf("cnpjs" to cnpj, "limit" to "500"),
                 "brapi/funds-holdings.json",
             ),
             EndpointCase(
                 "api/v2/funds/exposure",
-                mapOf("positions" to "$cnpj:100%", "limit" to "1000"),
+                mapOf("positions" to "$cnpj:10000", "limit" to "500"),
                 "brapi/funds-exposure.json",
             ),
         )

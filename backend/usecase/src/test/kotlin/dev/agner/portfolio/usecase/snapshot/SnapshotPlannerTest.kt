@@ -23,6 +23,7 @@ import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.FUND_HOLDI
 import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.FUND_INDICATORS_DATASET
 import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.FUND_NAV_DATASET
 import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.FUND_NAV_ENDPOINT
+import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.FUND_PAGE_LIMIT
 import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.FUND_PORTFOLIO_DATASET
 import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.FUND_PROFILE_DATASET
 import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.HISTORY_FLOOR
@@ -58,6 +59,7 @@ import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.TREASURY_I
 import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.TREASURY_INDICATORS_ENDPOINT
 import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.TREASURY_LIST_DATASET
 import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.TREASURY_LIST_ENDPOINT
+import dev.agner.portfolio.usecase.snapshot.SnapshotPlanner.Companion.TYPE_PARAM
 import dev.agner.portfolio.usecase.snapshot.model.SnapshotChunk
 import dev.agner.portfolio.usecase.snapshot.model.SnapshotDiscovery
 import dev.agner.portfolio.usecase.snapshot.model.SnapshotFund
@@ -70,12 +72,13 @@ import kotlinx.datetime.LocalDate
 
 class SnapshotPlannerTest : StringSpec({
 
-    "plans the token-free stock list as one unparameterised chunk" {
+    "plans the token-free stock list per asset type so the whole catalog fits under the page cap" {
         val chunks = SnapshotPlanner().plan(universe(), TODAY)
 
-        chunks.first().dataset shouldBe STOCK_LIST_DATASET
-        chunks.first().endpoint shouldBe STOCK_LIST_ENDPOINT
-        chunks.first().params shouldBe emptyMap()
+        val lists = chunks.filter { it.dataset == STOCK_LIST_DATASET }
+        lists shouldHaveSize 3
+        lists.forEach { it.endpoint shouldBe STOCK_LIST_ENDPOINT }
+        lists.map { it.params[TYPE_PARAM] } shouldBe listOf("stock", "fund", "bdr")
     }
 
     "batches the quote symbols twenty per request" {
@@ -189,16 +192,30 @@ class SnapshotPlannerTest : StringSpec({
         SnapshotDiscovery.DEFAULT_INDEXES.any { it in symbols } shouldBe false
     }
 
-    "plans one index composition chunk for the five codes, asking for a full holdings page" {
+    "plans one index composition chunk for the four composable codes, since IFIX has none" {
         val chunks = SnapshotPlanner().plan(universe(), TODAY).filter { it.dataset == INDEX_COMPOSITION_DATASET }
 
         chunks shouldHaveSize 1
         val composition = chunks.single()
         composition.endpoint shouldBe INDEX_COMPOSITION_ENDPOINT
         composition.params shouldBe mapOf(
-            SYMBOLS_PARAM to "IBOV,IFIX,IDIV,SMLL,IBXX",
+            SYMBOLS_PARAM to "IBOV,IDIV,SMLL,IBXX",
             LIMIT_PARAM to INDEX_COMPOSITION_LIMIT,
         )
+    }
+
+    "plans no index composition chunk when no index has a composition" {
+        val chunks = SnapshotPlanner().plan(
+            SnapshotUniverse(
+                stocks = listOf("S1"),
+                fiis = emptyList(),
+                indexes = listOf("IFIX"),
+                funds = emptyList(),
+            ),
+            TODAY,
+        ).filter { it.dataset == INDEX_COMPOSITION_DATASET }
+
+        chunks shouldHaveSize 0
     }
 
     "plans one renames chunk bounded at 2018-01-01 through today" {
@@ -360,7 +377,7 @@ class SnapshotPlannerTest : StringSpec({
 
         chunks.filter { it.dataset == FUND_PROFILE_DATASET }.single().params[CNPJS_PARAM] shouldBe "22963439000152"
         chunks.filter { it.dataset == FUND_HOLDINGS_DATASET }.single().params[CNPJS_PARAM] shouldBe "22963439000152"
-        chunks.filter { it.dataset == FUND_HOLDINGS_DATASET }.single().params[LIMIT_PARAM] shouldBe PAGE_LIMIT
+        chunks.filter { it.dataset == FUND_HOLDINGS_DATASET }.single().params[LIMIT_PARAM] shouldBe FUND_PAGE_LIMIT
         chunks.filter { it.dataset == FUND_NAV_DATASET }.single().let {
             it.endpoint shouldBe FUND_NAV_ENDPOINT
             it.params[CNPJS_PARAM] shouldBe "22963439000152"
@@ -368,7 +385,8 @@ class SnapshotPlannerTest : StringSpec({
         }
         chunks.filter { it.dataset == FUND_EXPOSURE_DATASET }.single().let {
             it.endpoint shouldBe FUND_EXPOSURE_ENDPOINT
-            it.params[POSITIONS_PARAM] shouldBe "22963439000152:100%"
+            it.params[POSITIONS_PARAM] shouldBe "22963439000152:10000"
+            it.params[LIMIT_PARAM] shouldBe FUND_PAGE_LIMIT
         }
     }
 

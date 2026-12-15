@@ -74,7 +74,7 @@ class BrapiSnapshotServiceTest : StringSpec({
         val planned = SnapshotPlanner().plan(universe, RUN_DATE)
         val delays = mutableListOf<Long>()
         val source = FakeSource(universe) { attempt, endpoint, _ ->
-            if (endpoint == STOCK_LIST_ENDPOINT && attempt < 3) throw SnapshotFetchException("boom", status = 503)
+            if (endpoint == RENAMES_ENDPOINT && attempt < 3) throw SnapshotFetchException("boom", status = 503)
             byteArrayOf(7)
         }
 
@@ -83,7 +83,7 @@ class BrapiSnapshotServiceTest : StringSpec({
         }
 
         report.chunksFetched shouldBe planned.size
-        source.attempts(STOCK_LIST_ENDPOINT) shouldBe 3
+        source.attempts(RENAMES_ENDPOINT) shouldBe 3
         delays shouldBe listOf(500L, 1_000L)
     }
 
@@ -91,7 +91,7 @@ class BrapiSnapshotServiceTest : StringSpec({
         val universe = singleChunkUniverse()
         val delays = mutableListOf<Long>()
         val source = FakeSource(universe) { attempt, endpoint, _ ->
-            if (endpoint == STOCK_LIST_ENDPOINT && attempt == 1) {
+            if (endpoint == RENAMES_ENDPOINT && attempt == 1) {
                 throw SnapshotFetchException("slow down", status = 429, retryAfterSeconds = 2)
             }
             byteArrayOf(7)
@@ -122,7 +122,7 @@ class BrapiSnapshotServiceTest : StringSpec({
     "records a chunk that keeps failing after the budget and reports an unclean run" {
         val universe = singleChunkUniverse()
         val source = FakeSource(universe) { _, endpoint, _ ->
-            if (endpoint == STOCK_LIST_ENDPOINT) throw SnapshotFetchException("down", status = 503)
+            if (endpoint == RENAMES_ENDPOINT) throw SnapshotFetchException("down", status = 503)
             byteArrayOf(1)
         }
         val store = FakeStore()
@@ -131,16 +131,16 @@ class BrapiSnapshotServiceTest : StringSpec({
 
         report.chunksFailed shouldBe 1
         report.succeeded shouldBe false
-        source.attempts(STOCK_LIST_ENDPOINT) shouldBe 3
+        source.attempts(RENAMES_ENDPOINT) shouldBe 3
         store.failures.keys shouldHaveSize 1
-        report.failures.single().dataset shouldBe SnapshotPlanner.STOCK_LIST_DATASET
+        report.failures.single().dataset shouldBe SnapshotPlanner.RENAMES_DATASET
     }
 
     "does not retry a non-retryable auth rejection" {
         val universe = singleChunkUniverse()
         val delays = mutableListOf<Long>()
         val source = FakeSource(universe) { _, endpoint, _ ->
-            if (endpoint == STOCK_LIST_ENDPOINT) throw SnapshotFetchException("forbidden", status = 403)
+            if (endpoint == RENAMES_ENDPOINT) throw SnapshotFetchException("forbidden", status = 403)
             byteArrayOf(1)
         }
 
@@ -148,7 +148,7 @@ class BrapiSnapshotServiceTest : StringSpec({
             service(source, FakeStore(), maxAttempts = 4, sleeper = { delays += it }).run()
         }
 
-        source.attempts(STOCK_LIST_ENDPOINT) shouldBe 1
+        source.attempts(RENAMES_ENDPOINT) shouldBe 1
         delays.shouldBeEmpty()
         report.chunksFailed shouldBe 1
     }
@@ -188,7 +188,7 @@ class BrapiSnapshotServiceTest : StringSpec({
     }
 })
 
-private const val STOCK_LIST_ENDPOINT = SnapshotPlanner.STOCK_LIST_ENDPOINT
+private const val RENAMES_ENDPOINT = SnapshotPlanner.RENAMES_ENDPOINT
 private val RUN_DATE = LocalDate(2026, 12, 13)
 private val FIXED_CLOCK: Clock = Clock.fixed(Instant.parse("2026-12-13T10:00:00Z"), ZoneOffset.UTC)
 
@@ -215,7 +215,7 @@ private fun universe(stockCount: Int) = SnapshotUniverse(
 )
 
 // A minimal universe (no stocks, FIIs, funds or treasury): the plan is the stock list, the renames
-// chunk and the two index chunks, so a retry test can target one endpoint's retries.
+// chunk and the two index chunks; renames is the single-chunk endpoint a retry test targets.
 private fun singleChunkUniverse() = universe(stockCount = 0)
 
 private class FakeSource(
