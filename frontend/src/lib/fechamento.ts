@@ -134,11 +134,7 @@ export function closeActionLabel(historical: boolean): string {
 }
 
 export type CloseNonBlockingKey =
-  | "orders"
-  | "gaps"
-  | "corporate-actions"
-  | "stale-quotes"
-  | "receivable-income";
+  "orders" | "gaps" | "corporate-actions" | "stale-quotes" | "receivable-income";
 
 export interface CloseNonBlockingInput {
   period: string;
