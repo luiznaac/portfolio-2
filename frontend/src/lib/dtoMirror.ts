@@ -443,11 +443,7 @@ export function backendDtoIndex(classes: readonly KotlinClass[]): BackendIndex {
 }
 
 export type MirrorDriftType =
-  | "no-backend"
-  | "ambiguous-backend"
-  | "missing-field"
-  | "extra-field"
-  | "stale-exception";
+  "no-backend" | "ambiguous-backend" | "missing-field" | "extra-field" | "stale-exception";
 
 export interface MirrorDrift {
   readonly type: MirrorDriftType;

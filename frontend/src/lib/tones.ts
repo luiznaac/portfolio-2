@@ -2,13 +2,7 @@
 // so the page, the derivation and the `Num` primitive all consume the same table. Callers name the
 // role (`deficit`, `surplus`, `return-up`, …), never a colour; the sign stays in the text.
 export type Tone =
-  | "default"
-  | "muted"
-  | "deficit"
-  | "surplus"
-  | "attention"
-  | "return-up"
-  | "return-down";
+  "default" | "muted" | "deficit" | "surplus" | "attention" | "return-up" | "return-down";
 
 const TONE_CLASSES: Record<Tone, string> = {
   default: "text-text",
