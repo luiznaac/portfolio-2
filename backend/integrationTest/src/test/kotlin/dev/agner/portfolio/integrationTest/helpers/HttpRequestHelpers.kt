@@ -64,7 +64,7 @@ suspend fun scheduleConsolidations() =
     postRequest<Map<String, List<Int>>> {
         path = "/consolidations/schedule"
     }.also {
-        it.onEach { (type, ids) ->
+        it.forEach { (type, ids) ->
             ids.forEach { id ->
                 consolidateProduct(type, id)
             }
