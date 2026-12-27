@@ -103,7 +103,7 @@ class BondPositionService(
         }
             .flatten()
             .chunked(100)
-            .onEach { repository.saveAll(it) }
+            .forEach { repository.saveAll(it) }
     }
 }
 

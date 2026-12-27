@@ -124,8 +124,7 @@ class MovementsImportServiceTest : StringSpec({
     "emits no signal when the file's transaction rolls back" {
         val rollingBack = object : ITransactionTemplate {
             override suspend fun <T> execute(block: suspend () -> T): T {
-                block()
-                throw IllegalStateException("rollback")
+                block().let { throw IllegalStateException("rollback") }
             }
         }
         val service = MovementsImportService(imports, incomeService, corporateActions, rollingBack, telemetry)
