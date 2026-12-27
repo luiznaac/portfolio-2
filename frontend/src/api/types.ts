@@ -88,21 +88,13 @@ export interface TickerRefreshResult {
 export type TradeSide = "BUY" | "SELL";
 
 export type ImportSource =
-  | "B3_TRADES"
-  | "B3_POSITION"
-  | "B3_MOVEMENTS"
-  | "XP_REPORT"
-  | "RICO_NOTES";
+  "B3_TRADES" | "B3_POSITION" | "B3_MOVEMENTS" | "XP_REPORT" | "RICO_NOTES";
 export type ImportStatus = "STAGED" | "REVIEWED" | "APPLIED" | "FAILED";
 
 // The object an import lands on. The kind is typed so the parked session, the resume strip and the
 // apply landing read the destination instead of inferring it from the file's source.
 export type ImportDestinationObject =
-  | "TRADES"
-  | "POSITIONS"
-  | "INCOME"
-  | "STRATEGY_EDITION"
-  | "CORPORATE_ACTIONS";
+  "TRADES" | "POSITIONS" | "INCOME" | "STRATEGY_EDITION" | "CORPORATE_ACTIONS";
 
 export interface ImportDestination {
   object_type: ImportDestinationObject;
@@ -280,10 +272,7 @@ export interface AttributionTransferCreation {
 // grouped per class, plus the Tickers it skips and why. `quantity` is the slice's new total (the
 // whole custody), never a delta.
 export type LegacyAttributionSkipReason =
-  | "UNCLASSIFIED"
-  | "NO_BUCKET"
-  | "HAS_ATTRIBUTION"
-  | "WRITE_FAILED";
+  "UNCLASSIFIED" | "NO_BUCKET" | "HAS_ATTRIBUTION" | "WRITE_FAILED";
 
 export interface LegacyAttributionAdd {
   ticker: string;
