@@ -3,12 +3,12 @@
 kotlinx-coroutines-version="1.11.0"
 springframework = "7.1.1"
 spring-boot-version = "4.2.1"
-kotest = "6.2.7"
+kotest = "6.3.0"
 jackson = "2.23.1"
 ktor = "3.6.3"
 exposed = "1.6.2"
 flyway = "13.15.0"
-opentelemetry = "1.68.0"
+opentelemetry = "1.69.1"
 opentelemetry-instrumentation = "2.34.0-alpha"
 logstash-logback-encoder = "8.1"
 
@@ -16,7 +16,7 @@ logstash-logback-encoder = "8.1"
 kotlin-reflect = { module = "org.jetbrains.kotlin:kotlin-reflect", version = "2.5.0" }
 kotlinx-coroutines-jdk8 = { module="org.jetbrains.kotlinx:kotlinx-coroutines-jdk8", version.ref="kotlinx-coroutines-version" }
 kotlinx-coroutines-core = { module="org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm", version.ref="kotlinx-coroutines-version" }
-kotlinx-datetime = { module="org.jetbrains.kotlinx:kotlinx-datetime", version="0.8.0" }
+kotlinx-datetime = { module="org.jetbrains.kotlinx:kotlinx-datetime", version="0.9.1" }
 
 ktor-netty = { module="io.ktor:ktor-server-netty", version.ref = "ktor"}
 ktor-core = { module="io.ktor:ktor-server-core", version.ref = "ktor"}
